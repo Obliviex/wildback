@@ -88,9 +88,13 @@ export function makeWater(town: Object3D[], skip: Object3D) {
         vec3 mirror = mix(uHaze, vec3(.30,.62,.80), smoothstep(.05, .5, rise));
         if (near > 0.) for (int i = 1; i < 12; i++) { float s = float(i * i) * .34; vec2 p = (q + rh * s) / ${SIDE} + .5; vec4 tall = texture2D(uTall, p); float grown = tall.g > tall.r ? texture2D(uHeal, p).r : 1.; if (texture2D(uLay, p).r + tall.a * 32. * grown > rise * s + .1) { mirror = mix(mirror, mix(texture2D(uPaint, p).rgb, tall.rgb, step(.02, tall.a)) * .62, near); break; } }
         clean = mix(clean, mirror, clamp(fres * .8 + .05, 0., .66) * smoothstep(.0, .9, dep + .25));
-        vec3 dirty = mix(vec3(.25,.21,.13), vec3(.085,.085,.08), smoothstep(.2, 3., wob));
-        float oil = smoothstep(.5, .62, soft(q * vec2(.09, .2) + w * .5 + t * .02)) * (1. - hl);
-        dirty = mix(dirty, .075 + vec3(.05,.035,.06) * cos(6.28 * (w * 1.5 + vec3(0.,.33,.67))), oil * .75);
+        float silt = soft(q * vec2(.16, .3) + vec2(t * .03, w * .8));
+        vec3 dirty = mix(vec3(.165,.135,.08), vec3(.085,.082,.052), smoothstep(.1, 1.8, wob)); dirty = mix(dirty, vec3(.05,.052,.042), smoothstep(1.6, 5., wob));
+        dirty = mix(dirty, dirty * vec3(1.35,1.3,1.1) + vec3(.012,.012,.0), smoothstep(.45, .7, silt) * .6);
+        dirty = mix(dirty, mix(uHaze, mirror, .5) * .7, clamp(fres * .5 + .03, 0., .45));
+        // a thin skin of oil in long slicks, seen best at a slant
+        float film = soft(q * vec2(.1, .26) + vec2(w * .7 + t * .015, 3.)), skin = smoothstep(.56, .72, film);
+        dirty = mix(dirty, dirty * .7 + (.5 + .5 * cos(6.28 * (film * 3.4 + w * .5 + vec3(0.,.3,.62))) - .3) * vec3(.05,.042,.06), skin * (.45 + fres * .5));
         vec3 c = mix(dirty, clean, hl);
 
         // how much foam lies here, 0 none to 1 solid: along the sand, behind each wave, and around whatever stands in the water
@@ -100,6 +104,8 @@ export function makeWater(town: Object3D[], skip: Object3D) {
         float ring = home > .5 ? texture2D(uEdge, q / ${SIDE} + .5).r : 0.;
         float thick = max(max(beach, set_ * .95), smoothstep(.12, 1., ring + (w - .5) * .35) * .9);
         // and now and then a loose scrap of it further out
+        // filthy water carries less foam, and that lies in torn brown scraps
+        thick *= mix(.42 + .5 * smoothstep(.35, .7, soft(q * .9 + t * .04)), 1., hl);
         thick = max(thick, smoothstep(.76, .84, soft(q * vec2(.12, .34) + vec2(t * .03, 0.))) * smoothstep(.55, .8, soft(q * vec2(.6, 1.3) - t * .05)) * .36 * home);
         // sunlight wavers over the shallow sand
         if (near > 0. && dep < 1.7 && hl > 0.) { vec2 g = cells(q * .85 + w * .7 + 40.); c += vec3(.038,.042,.028) * smoothstep(.2, .02, g.y) * smoothstep(1.7, .5, dep) * near * hl; }
@@ -109,8 +115,8 @@ export function makeWater(town: Object3D[], skip: Object3D) {
           float lace = max(smoothstep(hole - soften, hole + soften, e.x), smoothstep(web + soften, web - soften, e.y));
           // from far off the holes blur into an even white
           lace = mix(smoothstep(.16, 1., thick) * .8, lace, near);
-          vec3 white = mix(vec3(.42,.37,.27), vec3(.92,.95,.95) - smoothstep(.55, .3, w) * .05, hl);
-          c = mix(c, white, lace * mix(.55, 1., hl));
+          vec3 white = mix(mix(vec3(.20,.17,.10), vec3(.33,.30,.205), soft(q * 6.)), vec3(.92,.95,.95) - smoothstep(.55, .3, w) * .05, hl);
+          c = mix(c, white, lace * mix(.35 + .5 * smoothstep(.3, .5, soft(q * 4. + 3.)), 1., hl));
         }
         // the water stands a little darker just ahead of each wave
         c *= 1. - smoothstep(.9, 1., behind) * smoothstep(12., 4., out_) * smoothstep(.0, .5, dep) * .13 * strong * (1. - smoothstep(.2, .6, thick));
@@ -139,48 +145,77 @@ export function makeWater(town: Object3D[], skip: Object3D) {
   return { group, flow: stream.flow, sun: mat.uniforms.uSun.value as Vector3 }
 }
 
-/** A ribbon that follows its bed down from the hills. */
+/** The stream: a level sheet laid over its bed. The bed itself decides where the water ends, so the edges are as uneven as the banks. */
 function makeStream() {
-  const pos: number[] = [], idx: number[] = [], uv: number[] = [], v = new Vector3(), ACROSS = [-2.7, 0, 2.7], end = coast(streamX(20)) + 1.5
+  const pos: number[] = [], idx: number[] = [], uv: number[] = [], lie: number[] = [], v = new Vector3(), HALF = 4.4, WIDE = 8, end = coast(streamX(20)) + 5
+  const top = (z: number) => Math.max(0.03, height(streamX(z), z) + 0.42)
   let row = 0
   for (let z = -106; z < end; z += 1, row++) {
-    const x = streamX(z), h = Math.max(0.03, height(x, z) + 0.42)
-    for (const s of ACROSS) { toWorld(x + s, z, h, v); pos.push(v.x, v.y, v.z); uv.push(s / 5.4 + 0.5, end - z) }
-    if (row) for (let i = 0; i < 2; i++) { const k = row * 3 + i; idx.push(k - 3, k, k - 2, k - 2, k, k + 1) }
+    const x = streamX(z), h = top(z), drop = Math.max(0, (top(z - 1.5) - top(z + 1.5)) / 3)
+    for (let i = 0; i <= WIDE; i++) { const s = (i / WIDE - 0.5) * 2 * HALF; toWorld(x + s, z, h, v); pos.push(v.x, v.y, v.z); uv.push(s, end - z); lie.push(h, drop) }
+    if (row) for (let i = 0; i < WIDE; i++) { const k = row * (WIDE + 1) + i, up = k - WIDE - 1; idx.push(up, k, up + 1, up + 1, k, k + 1) }
   }
-  const g = new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)).setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2))
+  const g = new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)).setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2)).setAttribute('aLie', new BufferAttribute(new Float32Array(lie), 2))
   g.setIndex(idx)
   const flow = { value: 0 }
   const mesh = new Mesh(g, new ShaderMaterial({
+    transparent: true, depthWrite: false,
     uniforms: { ...uniforms, uFlow: flow },
-    vertexShader: 'varying vec2 vUv2; varying float vFar; varying vec3 vAt, vView; void main(){ vUv2 = uv; vAt = position; vView = cameraPosition - position; vec4 mv = modelViewMatrix * vec4(position,1.); vFar = length(mv.xyz); gl_Position = projectionMatrix * mv; }',
-    fragmentShader: `${GLSL}\n${HAZE_GLSL} varying vec2 vUv2; varying float vFar; varying vec3 vAt, vView; uniform float uFlow;
-      void main(){ vec2 q = townXZ(vAt); float side = (vUv2.x - .5) * 5.4, e = abs(side) / 2.7, t = uTime; vec3 up = ${UP}, v = normalize(vView);
-      // along the stream and across it, bent a little so nothing runs dead straight
-      vec2 r = vec2(side + (soft(q * .7) - .5) * .9, vUv2.y); float fast = 1.15 - e * .55;
-      float slow = soft(vec2(r.x * .9, r.y * .32 + t * .32 * fast)), quick = soft(vec2(r.x * 2.6, r.y * .5 + t * .75 * fast) + 20.);
-      float bank = e + (soft(vec2(q.y * .9, side > 0. ? 3. : 8.)) - .5) * .5;
-      // green and glassy, with the reeds and houses standing on their heads in it
-      vec3 rd = reflect(-v, normalize(up + vec3(slow - .5, 0., quick - .5) * .07)); float rise = max(dot(rd, up), .05); vec2 rh = normalize((rd - up * dot(rd, up)).xz + 1e-5);
-      vec3 mirror = mix(uHaze, vec3(.36,.64,.76), smoothstep(.05, .5, rise));
-      for (int i = 1; i < 7; i++) { float s = float(i * i) * .5; vec2 p = (q + rh * s) / ${SIDE} + .5; vec4 tall = texture2D(uTall, p); if (tall.a * 32. * texture2D(uHeal, p).r > rise * s + .6) { mirror = tall.rgb * .6; break; } }
-      float fres = pow(1. - clamp(dot(v, up), 0., 1.), 2.);
-      vec3 clean = mix(vec3(.15,.33,.27), vec3(.27,.43,.29), smoothstep(.35, .95, bank));
-      clean *= 1. - smoothstep(.55, .6, slow) * .13;
-      clean = mix(clean, mirror, .1 + fres * .34);
-      // reeds darken the edges, broken into blades
-      float reed = smoothstep(.02, -.02, soft(vec2(q.x * 3.2 + q.y * 2.6, 3.)) * .5 + .52 - (bank - .3)); clean = mix(clean, vec3(.09,.16,.075), reed * .72);
-      // flat flecks of sky carried along, and a thin white line where it meets the bank
-      float fleck = smoothstep(.735, .755, quick) * smoothstep(.95, .6, bank); clean = mix(clean, vec3(.74,.87,.87), fleck * .85);
-      float rim = smoothstep(.055, .035, abs(e - .8 - (soft(vec2(vUv2.y * .8 + t * .35, side > 0. ? 1. : 5.)) - .5) * .16)) * smoothstep(.42, .5, soft(vec2(vUv2.y * .55 + t * .3, side)));
-      clean = mix(clean, vec3(.86,.92,.90), rim * .8);
-      // it breaks up into foam where it runs into the sea
-      float mouth = smoothstep(9., 1., vUv2.y); clean = mix(clean, vec3(.235,.50,.46), mouth * .7);
-      clean = mix(clean, vec3(.92,.95,.95), smoothstep(.02, -.02, .78 - quick * .5 - mouth * .42) * mouth);
-      float s = sin(vUv2.y * 1.6 + t * 2.2 + sin(vUv2.x * 9.) * 1.3) * .5 + .5;
-      vec3 dirty = mix(vec3(.2,.19,.08), vec3(.36,.36,.1), smoothstep(.7, 1., s));
-      gl_FragColor = vec4(hazed(mix(dirty, clean, uFlow), vFar), 1.);
-      #include <colorspace_fragment>
+    vertexShader: 'attribute vec2 aLie; varying vec2 vWay, vLie; varying float vFar; varying vec3 vAt, vView; void main(){ vWay = uv; vLie = aLie; vAt = position; vView = cameraPosition - position; vec4 mv = modelViewMatrix * vec4(position,1.); vFar = length(mv.xyz); gl_Position = projectionMatrix * mv; }',
+    fragmentShader: `${GLSL}\n${HAZE_GLSL} varying vec2 vWay, vLie; varying float vFar; varying vec3 vAt, vView; uniform float uFlow;
+      // Carried along faster in the middle than by the banks. Two copies take turns starting over, so nothing smears however long it runs.
+      float carried(vec2 p, vec2 size, float speed, float seed){
+        float a = fract(uTime * .11 + seed), b = fract(a + .5), k = abs(a * 2. - 1.);
+        return mix(soft(p * size + vec2(seed * 31., (a - .5) * speed * 9. * uWind * size.y)), soft(p * size + vec2(seed * 31. + 17., (b - .5) * speed * 9. * uWind * size.y)), k); }
+      void main(){
+        vec2 q = townXZ(vAt); float side = vWay.x, along = vWay.y, t = uTime; vec3 up = ${UP}, v = normalize(vView);
+        float rough = (soft(q * 1.3) - .5) * .22 + (soft(q * 3.7 + 5.) - .5) * .1, deep = vLie.x - texture2D(uLay, q / ${SIDE} + .5).r + rough * smoothstep(5., 10., along);
+        float wet = smoothstep(.0, .13, deep) * smoothstep(4.3, 3.5, abs(side) + rough * 2.); if (wet < .01) discard;
+        float hl = smoothstep(.05, .7, healOf(q)), near = smoothstep(120., 45., vFar), speed = mix(.25, 1., smoothstep(.0, .42, deep)) * (1. + vLie.y * 3.), shallow = smoothstep(.34, .04, deep);
+        vec2 p = vec2(side + (soft(q * .6) - .5) * 1.1, along);
+        float slow = carried(p, vec2(.8, .3), speed * .7, .13), quick = carried(p, vec2(2.4, .55), speed, .57), fine = carried(p, vec2(5.5, 1.5), speed, .81);
+
+        // what stands on the banks, on its head and pulled into streaks
+        float fres = pow(1. - clamp(dot(v, up), 0., 1.), 2.2);
+        vec3 rd = reflect(-v, normalize(up + vec3(quick - .5, 0., fine - .5) * .05)); float rise = max(dot(rd, up), .05); vec2 rh = normalize((rd - up * dot(rd, up)).xz + 1e-5);
+        vec3 sky = mix(uHaze, vec3(.27,.50,.55), smoothstep(.05, .5, rise) * hl), mirror = sky;
+        for (int i = 1; i < 7; i++) { float s = float(i * i) * .5; vec2 m = (q + rh * s) / ${SIDE} + .5; vec4 tall = texture2D(uTall, m); float grown = tall.g > tall.r ? texture2D(uHeal, m).r : 1.; if (tall.a * 32. * grown > rise * s + .6) { mirror = mix(tall.rgb * .5, vec3(.12,.17,.11), .45); break; } }
+
+        // ---- healed: dark green glass, weed under the surface, reeds mirrored in long broken strokes ----
+        vec3 bed = texture2D(uPaint, q / ${SIDE} + .5).rgb;
+        vec3 clean = mix(bed * vec3(.50,.62,.42), vec3(.06,.135,.095), smoothstep(.04, .36, deep + (slow - .5) * .12));
+        float weed = smoothstep(.55, .61, soft(q * vec2(.75, .5) + 3.) + (fine - .5) * .16) * smoothstep(.08, .2, deep); clean = mix(clean, mix(vec3(.12,.19,.06), vec3(.20,.27,.09), step(.52, fine)), weed * .75);
+        clean = mix(clean, mirror, clamp(.12 + fres * .5, 0., .62) * (1. - shallow * .6) * (1. - weed * .5));
+        float strokes = smoothstep(.5, .56, soft(vec2(side * 3.1 + quick * 1.4, along * .16))) * smoothstep(1.2, 3., abs(side) + (soft(vec2(along * .5, 4.)) - .5) * 1.6); clean = mix(clean, vec3(.055,.095,.055), strokes * .6 * (1. - shallow));
+        float glint = smoothstep(.69, .72, quick) * smoothstep(.42, .55, fine); clean = mix(clean, sky * 1.1, glint * .22 * near * (1. - weed));
+        // white water only where it drops
+        float fall = smoothstep(.2, .42, vLie.y); clean = mix(clean, vec3(.84,.90,.87), fall * smoothstep(.5, .6, quick * .6 + fine * .4) * .85);
+
+        // ---- sewer: thick and dull, nothing to be seen of the bottom ----
+        float mud = slow * .6 + quick * .4;
+        vec3 dirty = mix(vec3(.066,.062,.036), vec3(.125,.108,.062), smoothstep(.3, .68, mud));
+        dirty = mix(dirty, vec3(.105,.115,.05), smoothstep(.52, .74, soft(q * .22 + 11.)) * .6); // a sickly green in places
+        dirty = mix(dirty, vec3(.15,.115,.07), shallow * .75); // stirred-up silt by the banks
+        dirty = mix(dirty, mix(uHaze, mirror, .5) * .7, clamp(.04 + fres * .42, 0., .4) * (1. - shallow * .7));
+        // a thin skin of oil, only seen at a slant, drawn out by the current
+        float film = carried(p, vec2(.55, .22), speed * .6, .37), skin = smoothstep(.52, .66, film) * (1. - shallow);
+        vec3 sheen = .5 + .5 * cos(6.28 * (film * 3.2 + fine * .22 + vec3(0., .3, .62))); dirty += (sheen - .42) * vec3(.075,.06,.085) * skin * (.35 + fres);
+        // scum: it gathers in the still water along the banks, and drifts down the middle in torn rafts
+        float froth = carried(p, vec2(3.2, 2.2), speed * .5, .69), raft = smoothstep(.64, .74, carried(p, vec2(.7, .28), speed * .6, .23));
+        float scum = smoothstep(.44, .58, froth * .55 + shallow * .34 + raft * .24 + (soft(q * vec2(.5, .35)) - .5) * .5);
+        float holes = smoothstep(.34, .42, soft(q * 7. + vec2(0., slow * 3.))); dirty = mix(dirty, mix(vec3(.21,.185,.115), vec3(.34,.31,.215), fine), scum * mix(.45, .85, holes) * (1. - uFlow * .5));
+        // leaves, scraps and bits of plastic turning slowly as they pass
+        vec2 o = vec2(side * 1.25, along * .8 + t * .16 * uWind), c = floor(o); float k = speck(c + 7.), w = k * 6.28 + t * .15 * (k - .5); vec2 l = fract(o) - .5 - (vec2(speck(c), speck(c + 3.)) - .5) * .5; l = mat2(cos(w), -sin(w), sin(w), cos(w)) * l;
+        float bit = step(.80, k) * smoothstep(.02, -.01, max(abs(l.x) - .05 - speck(c + 5.) * .06, abs(l.y) - .035)) * near * (1. - shallow * .5); float hue = speck(c + 11.);
+        dirty = mix(dirty, hue < .55 ? vec3(.055,.045,.028) : hue < .8 ? vec3(.42,.40,.34) : hue < .9 ? vec3(.34,.09,.06) : vec3(.09,.20,.24), bit);
+
+        vec3 col = mix(dirty, clean, hl);
+        // it runs out into the sea
+        float mouth = smoothstep(9., 4., along + (slow - .5) * 4.);
+        col = mix(col, mix(vec3(.15,.125,.075), vec3(.235,.50,.46), hl), mouth * .85);
+        // the thinnest edge is only wet ground
+        gl_FragColor = vec4(hazed(col, vFar), wet * mix(.97, mix(.72, .95, smoothstep(.05, .3, deep)), hl) * smoothstep(.2, 4.5, along + (slow - .5) * 2.));
+        #include <colorspace_fragment>
       }`,
   }))
   return { mesh, flow }
