@@ -92,6 +92,8 @@ export function makePeople() {
     group.add(mesh)
     return { mesh, step, mood }
   })
+  /** Animals on the ground, put here by creatures.ts: people walk round them. `long` is half of one's length. */
+  const animals: { at: Spot & { shown: number }; long: number }[] = []
   for (let n = 0; n < KINDS * EACH; n++) {
     const road = ROADS[Math.floor(rand() * ROADS.length)], leg = Math.floor(rand() * (road.length - 1)), t = rand(), kid = n % 7 === 3
     const w: Who = {
@@ -129,6 +131,11 @@ export function makePeople() {
       if (o === w || Math.abs(o.x - x) > APART || Math.abs(o.z - z) > APART) continue
       const d = Math.hypot(o.x - x, o.z - z)
       if (d < APART && d <= Math.hypot(o.x - w.x, o.z - w.z)) return true
+    }
+    for (const { at, long } of animals) {
+      if (!at.shown || Math.abs(at.x - x) > long + ROOM || Math.abs(at.z - z) > long + ROOM) continue
+      const d = Math.hypot(at.x - x, at.z - z)
+      if (d < long + ROOM && d <= Math.hypot(at.x - w.x, at.z - w.z)) return true
     }
     return false
   }
@@ -216,6 +223,12 @@ export function makePeople() {
             const f = ox * head.x + oz * head.z, side = oz * head.x - ox * head.z
             if (f > 0 && f < 1.7 && Math.abs(side) < 0.55) push -= (side < -0.12 ? -1 : 1) * (1 - f / 1.8) * 1.1
           }
+          for (const { at, long } of animals) {
+            const ox = at.x - w.x, oz = at.z - w.z, wide = long + ROOM + 0.15, far = wide + 1.4
+            if (!at.shown || Math.abs(ox) > far || Math.abs(oz) > far) continue
+            const f = ox * head.x + oz * head.z, side = oz * head.x - ox * head.z
+            if (f > 0 && f < far && Math.abs(side) < wide) push -= (side < 0 ? -1 : 1) * (1 - f / far) * 1.8
+          }
           if (push) bend(head, push)
           turnTo(w, Math.atan2(head.x, head.z), dt * 4)
           const nx = Math.sin(w.turn) * 0.1, nz = Math.cos(w.turn) * 0.1
@@ -261,5 +274,5 @@ export function makePeople() {
     bubbles.instanceMatrix.needsUpdate = true
     for (const [k, o] of meshes.entries()) { o.mesh.count = used[k]; o.mesh.instanceMatrix.needsUpdate = true; o.step.needsUpdate = true; o.mood.needsUpdate = true }
   }
-  return { group, step, everyone, meshes: meshes.map((o) => o.mesh), kinds: KINDS }
+  return { group, step, everyone, animals, meshes: meshes.map((o) => o.mesh), kinds: KINDS }
 }
