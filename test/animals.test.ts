@@ -5,6 +5,7 @@ import { footAt } from '../src/world/beast.ts'
 import { BENCHES, makeTown } from '../src/world/buildings.ts'
 import { LAND, makeCreatures, models, RETURNS, type Species } from '../src/world/creatures.ts'
 import { coast, height } from '../src/world/globe.ts'
+import { uniforms } from '../src/world/heal.ts'
 import * as L from '../src/world/layout.ts'
 import { TREES, makePlants } from '../src/world/plants.ts'
 
@@ -33,8 +34,11 @@ test('animals never walk through anything, slide sideways or leave their own gro
     for (const f of life.flocks) if (LAND[f.kind]) for (const b of f.list) if (life.people.everyone.some((p) => Math.hypot(p.x - b.x, p.z - b.z) < 1)) wrong.set(`${city} ${f.kind} starts on top of somebody`, 1)
     for (let i = 0; i < 90 / dt; i++) {
       const was = life.flocks.map((f) => f.list.map((b) => [b.x, b.z]))
+      if (i % 300 === 150) life.flocks.forEach((f) => f.list.forEach((b, n) => { if (n % 3 === 0) b.hop = 1 })) // some of them get excited
+      uniforms.uTime.value += dt
       life.step(dt, 200, null, eye)
       life.flocks.forEach((f, k) => {
+        if (f.kind === 'dolphin' && f.list.some((b) => [-3, 3].some((x) => [-3, 3].some((z) => Math.hypot(L.RIG.x + x - b.x, L.RIG.z + z - b.z) < 0.9)))) wrong.set(`${city} dolphin swims into the platform`, 1)
         if (!LAND[f.kind]) return
         f.list.forEach((b, n) => {
           const bad = (why: string) => wrong.set(`${city} ${f.kind} ${why}`, (wrong.get(`${city} ${f.kind} ${why}`) ?? 0) + 1)
