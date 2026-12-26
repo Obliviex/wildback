@@ -437,7 +437,7 @@ export function makeCreatures() {
         if (d < near) { near = d; best = { kind: f.kind, tall: f.size, being: b } }
       })
       for (const w of people.everyone) {
-        const d = project(toWorld(w.x, w.z, Math.max(0, height(w.x, w.z)) + 1.1, point))
+        const d = project(toWorld(w.x, w.z, ground(w.x, w.z) + 1.1, point))
         if (d < near) { near = d; best = { kind: 'person', tall: 1.4, being: w } }
       }
       return best as { kind: Species | 'person'; tall: number; being: { x: number; z: number; hop: number } } | null

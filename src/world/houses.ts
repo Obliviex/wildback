@@ -126,7 +126,7 @@ class Breeze {
         // gusts roll across the town, so neighbours never quite move together
         vec3 blown(){
           vec3 at = (modelMatrix * vec4(position, 1.)).xyz; float ph = aMove.w;
-          if (ph >= ${DROP.toFixed(1)}) { float t = fract(uTime * 1.35 + ph); return aMove.xyz * t * .74 - normalize(at + vec3(0., ${R.toFixed(1)}, 0.)) * 3.65 * t * t * .5476; }
+          if (ph >= ${DROP.toFixed(1)}) { float t = fract(uTime * (uWind < .5 ? .5 : 1.35) + ph); return aMove.xyz * t * .74 - normalize(at + vec3(0., ${R.toFixed(1)}, 0.)) * 3.65 * t * t * .5476; }
           float gust = .5 + .5 * soft(vec2(uTime * .42 - at.x * .07, at.z * .07)) + .25 * sin(uTime * .6 - at.x * .1 - at.z * .06);
           return aMove.xyz * (sin(uTime * 2.4 + ph) * .62 + sin(uTime * 4.3 + ph * 1.7) * .26 + .3) * gust * uWind;
         }

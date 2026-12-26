@@ -76,6 +76,8 @@ export function person(i: number) {
 }
 
 type Who = {
+  /** How high they stand: it follows the ground smoothly over kerbs and ramps. */
+  y: number
   x: number; z: number; turn: number; face: number; road: Spot[]; leg: number; dir: number; tx: number; tz: number; speed: number; size: number; seed: number
   phase: number; walk: number; talk: number; sit: number; wave: number; hop: number; shown: number
   state: 'walk' | 'rest' | 'talk' | 'sit'; left: number; friends: Who[]; voice: number; shy: number; skip: boolean; lane: number; stuck: number; goal: number; via: 0 | 1 | 2
@@ -100,7 +102,7 @@ export function makePeople() {
     const road = ROADS[Math.floor(rand() * ROADS.length)], leg = Math.floor(rand() * (road.length - 1)), t = rand(), kid = n % 7 === 3
     const w: Who = {
       x: mix(road[leg].x, road[leg + 1].x, t), z: mix(road[leg].z, road[leg + 1].z, t), turn: 0, face: 0, road, leg, dir: 1, tx: 0, tz: 0, speed: kid ? 0.68 : 0.75 + rand() * 0.25, size: kid ? 0.47 : 0.69 + rand() * 0.05, seed: rand(),
-      phase: rand() * 6, walk: 0, talk: 0, sit: 0, wave: 0, hop: 0, shown: 1, state: 'walk', left: 0, friends: [], voice: 0, shy: rand() * 20, skip: kid, lane: (0.2 + rand() * 0.75) * (rand() < 0.5 ? -1 : 1), stuck: 0, goal: 1e9, via: 0, host: null, speech: 0, quiet: false, look: 0, held: 0, bye: null, skips: 0, spell: rand() * 6 - 2,
+      phase: rand() * 6, walk: 0, talk: 0, sit: 0, wave: 0, hop: 0, shown: 1, state: 'walk', left: 0, friends: [], voice: 0, shy: rand() * 20, skip: kid, lane: (0.2 + rand() * 0.75) * (rand() < 0.5 ? -1 : 1), stuck: 0, goal: 1e9, via: 0, host: null, speech: 0, quiet: false, look: 0, held: 0, bye: null, y: 0, skips: 0, spell: rand() * 6 - 2,
     }
     everyone.push(w)
     for (let k = 0; k < 200 && !(solid.free(w.x, w.z, ROOM) && !crowded(w, w.x, w.z)); k++) {
@@ -127,6 +129,7 @@ export function makePeople() {
       break
     }
   }
+  for (const w of everyone) w.y = ground(w.x, w.z)
   /** Would this spot put them on top of somebody? Stepping away from someone is always allowed. */
   function crowded(w: Who, x: number, z: number) {
     for (const o of everyone) {
@@ -153,7 +156,9 @@ export function makePeople() {
     const to = w.road[w.dir > 0 ? w.leg + 1 : w.leg], from = w.road[w.dir > 0 ? w.leg : w.leg + 1], dx = to.x - from.x, dz = to.z - from.z, l = Math.hypot(dx, dz) || 1
     w.tx = to.x - (dz / l) * w.lane * w.dir; w.tz = to.z + (dx / l) * w.lane * w.dir
     if (Math.hypot(to.x - PLAZA.x, to.z - PLAZA.z) < 1) { w.tx = PLAZA.x + Math.cos(w.seed * 44) * 3.6; w.tz = PLAZA.z + Math.sin(w.seed * 44) * 3.6 }
-    way.x = w.tx; way.z = w.tz; solid.clear(way, 0.3); w.tx = way.x; w.tz = way.z
+    way.x = w.tx; way.z = w.tz; solid.clear(way, 0.3)
+    for (let k = 0; k < 12 && !solid.free(way.x, way.z, 0.1); k++) { way.x = mix(way.x, from.x, 0.12); way.z = mix(way.z, from.z, 0.12) } // a street that ends in the water
+    w.tx = way.x; w.tz = way.z
     w.goal = 1e9; w.stuck = 0; w.via = 0
   }
   /** Takes up the closest street, so nobody sets off through the houses. */
@@ -312,7 +317,7 @@ export function makePeople() {
       w.talk += ((w.speech > 0 || (w.state === 'talk' && w.voice > 0) ? 1 : 0) - w.talk) * Math.min(1, dt * 7)
       w.held += ((you ? 1 : 0) - w.held) * Math.min(1, dt * 5)
       if (w.quiet && !w.host && !w.speech && w.talk < 0.1) w.quiet = false
-      const { mesh, step, mood } = meshes[n % KINDS], y = ground(w.x, w.z) + 0.02
+      const { mesh, step, mood } = meshes[n % KINDS], y = (w.y += clamp(ground(w.x, w.z) - w.y, -dt * 2.6, dt * 2.6)) + 0.02
       if (!inView(toWorld(w.x, w.z, y, p), 2)) return
       const i = used[n % KINDS]++
       mesh.setMatrixAt(i, stand(w.x, w.z, y, w.turn, w.size, w.size, w.size, m))

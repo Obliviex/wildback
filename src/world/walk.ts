@@ -1,7 +1,7 @@
 // Finding a way through the city: what is solid, how to walk around it, and where nobody can stand.
 import { BENCHES } from './buildings.ts'
-import { coast, streamX } from './globe.ts'
-import { CHURCH, FACTORY, HOUSES, JUNK, LIGHTHOUSE, OBSTACLES, PLAZA, RUIN, TOWERS, roadDistance, type Spot } from './layout.ts'
+import { coast, height, streamX } from './globe.ts'
+import { BRIDGES, DECK, RAMP, deckAt, CHURCH, FACTORY, HOUSES, JUNK, LIGHTHOUSE, OBSTACLES, PLAZA, RUIN, TOWERS, roadDistance, type Spot } from './layout.ts'
 import { TREES } from './plants.ts'
 
 type Thing = Spot & { r: number; w: number; d: number; turn: number; junk: number }
@@ -26,7 +26,14 @@ export function obstacles() {
   for (const t of TREES) round(t, 0.35)
   for (const b of BENCHES) add({ x: b.x, z: b.z, r: 0.92, w: 0.87, d: 0.33, turn: b.turn, junk: -1 })
   for (const o of OBSTACLES) round(o, o.r)
+  // the railings of a bridge, so nobody steps on or off it halfway
+  for (const b of BRIDGES) for (let i = 2; i < b.length - 1; i += 2) for (const side of [-DECK, DECK]) { const p = b[i - 1], q = b[Math.min(i + 1, b.length - 1)], long = Math.hypot(q.x - p.x, q.z - p.z) / 2; add({ x: (p.x + q.x) / 2 - b[i].dz * side, z: (p.z + q.z) / 2 + b[i].dx * side, r: long + 0.1, w: long, d: 0.08, turn: Math.atan2(-(q.z - p.z), q.x - p.x), junk: -1 }) }
   for (const j of JUNK) round(j, 0.8 * j.size, j.id)
+  // and the open sides of the ramps, where they stand too high to step onto
+  for (const b of BRIDGES) for (const [p, way] of [[b[0], -1], [b[b.length - 1], 1]] as const) for (const side of [-DECK, DECK]) for (const k of [0.15, 0.45, 0.75, 1.05]) {
+    const f = k * RAMP * way, x = p.x + p.dx * f - p.dz * side, z = p.z + p.dz * f + p.dx * side
+    if ((deckAt(x, z) ?? -9) - height(x + (x - p.x - p.dx * f) * 0.15, z + (z - p.z - p.dz * f) * 0.15) > 0.2) round({ x, z }, 0.2)
+  }
   const near = (x: number, z: number) => cells.get(cellOf(x, z)) ?? none
 
   /** How deep a spot is inside something, and the shortest way out in `out`. */
@@ -41,7 +48,7 @@ export function obstacles() {
     const s = b < 0 ? -1 : 1; out.x = s * sn; out.z = s * cs
     return eb
   }
-  const wet = (x: number, z: number) => coast(x) - z < 1 || (Math.abs(x - streamX(z)) < 1.95 && roadDistance(x, z) > 1.9)
+  const wet = (x: number, z: number) => coast(x) - z < 1 || (Math.abs(x - streamX(z)) < 1.95 && deckAt(x, z) === undefined)
   /** Can someone this wide stand here? `swims` for those at home in the water. */
   function free(x: number, z: number, room: number, swims = false) {
     for (const t of near(x, z)) if (depth(t, x, z, room) > 0.001) return false
