@@ -59,7 +59,7 @@ export function obstacles() {
   function move(w: Spot, dx: number, dz: number, room: number, swims = false) {
     const by = Math.hypot(dx, dz)
     to.x = w.x + dx; to.z = w.z + dz
-    if (clear(to, room) && Math.hypot(to.x - w.x, to.z - w.z) > by * 1.5 + 0.004) return false
+    if (clear(to, room) && Math.hypot(to.x - w.x, to.z - w.z) > by * 1.05 + 0.002) return false
     if (!free(to.x, to.z, room, swims)) return false
     w.x = to.x; w.z = to.z
     return true
