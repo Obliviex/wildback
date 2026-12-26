@@ -97,13 +97,13 @@ export function stepHeal(dt: number) {
 }
 /** Plants that have not sprouted and litter that has gone are left out entirely, which saves most of the work.
     The list is only rebuilt when a piece is cleared. */
-type Thin = { mesh: InstancedMesh; all: Matrix4[]; at: Vector3[]; keep: (heal: number, i: number) => boolean; colors: Float32Array | null; starts: Float32Array | null; cells: number[]; alive: number[]; reach: number }
+type Thin = { mesh: InstancedMesh; all: Matrix4[]; at: Vector3[]; keep: (heal: number, i: number) => boolean; colors: Float32Array | null; starts: Float32Array | null; cells: number[]; alive: number[]; reach: number; from: number; sharp: boolean }
 const thins: Thin[] = []
 const cell = (x: number, z: number) => clamp(Math.floor(((z + PATCH) / (2 * PATCH)) * N), 0, N - 1) * N + clamp(Math.floor(((x + PATCH) / (2 * PATCH)) * N), 0, N - 1)
-/** `reach` is how far away small things are still worth drawing. */
-export function thin(mesh: InstancedMesh, all: Matrix4[], keep: Thin['keep'], reach = Infinity) {
+/** `reach` is how far away most of them are still drawn. With `from` or `sharp` it is exact: nothing nearer than `from`, nothing beyond `reach`. */
+export function thin(mesh: InstancedMesh, all: Matrix4[], keep: Thin['keep'], reach = Infinity, from = 0, sharp = from > 0) {
   const at = all.map((m) => new Vector3().setFromMatrixPosition(m))
-  thins.push({ mesh, all, at, keep, reach, alive: all.map((_, i) => i), cells: at.map((p) => cell(...fromWorld(p))), colors: mesh.instanceColor ? (mesh.instanceColor.array as Float32Array).slice() : null, starts: (mesh.geometry.attributes.aStart?.array as Float32Array | undefined)?.slice() ?? null })
+  thins.push({ mesh, all, at, keep, reach, from, sharp, alive: all.map((_, i) => i), cells: at.map((p) => cell(...fromWorld(p))), colors: mesh.instanceColor ? (mesh.instanceColor.array as Float32Array).slice() : null, starts: (mesh.geometry.attributes.aStart?.array as Float32Array | undefined)?.slice() ?? null })
 }
 let everything = false
 /** While comparing before and after, both halves need their own things, so nothing is left out. */
@@ -143,12 +143,14 @@ export function lookFrom(camera: PerspectiveCamera, dist: number) {
   frustum.setFromProjectionMatrix(both.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
   for (const t of thins) {
     let n = 0
-    const to = t.mesh.instanceMatrix.array as Float32Array, far = t.reach * t.reach
+    const to = t.mesh.instanceMatrix.array as Float32Array, far = t.reach * t.reach, close = t.from * t.from
     for (const i of t.alive) {
       const p = t.at[i]
       // the far side of the planet is hidden behind the near side
       const beyond = (p.x * (eye.x - p.x) + (p.y + R) * (eye.y - p.y) + p.z * (eye.z - p.z)) / R
-      if (!everything && (beyond < -45 || !inView(p) || (i % 4 && eye.distanceToSquared(p) > far))) continue
+      if (beyond < -45 || !inView(p)) continue
+      const d = eye.distanceToSquared(p)
+      if (d < close || (d >= far && (t.sharp || i % 4))) continue
       to.set(t.all[i].elements, n * 16)
       if (t.colors) t.mesh.instanceColor!.array.set(t.colors.subarray(i * 3, i * 3 + 3), n * 3)
       if (t.starts) t.mesh.geometry.attributes.aStart.array[n] = t.starts[i]
