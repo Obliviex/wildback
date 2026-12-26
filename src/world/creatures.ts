@@ -1,5 +1,5 @@
 // People, animals, birds and sea life. Animals come home in groups as the bay heals.
-import { Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Vector3, type Quaternion } from 'three'
+import { Float32BufferAttribute, Group, IcosahedronGeometry, InstancedBufferAttribute, InstancedMesh, Matrix4, Vector3, type Quaternion } from 'three'
 import { clamp, coast, height, R, rng, stand, streamX, toWorld } from './globe.ts'
 import { plan } from './plan.ts'
 import { healAt, inView, material, shadowMaterial, uniforms } from './heal.ts'
@@ -168,7 +168,7 @@ export const models: Record<Species, () => Beast> = {
   },
 }
 
-type Being = { x: number; z: number; tx: number; tz: number; turn: number; wait: number; step: number; hop: number; home: Spot; seed: number; shown: number; moving: number; feed: number; look: number; shy: number; near: Map<Spot, number>; slot: number }
+type Being = { x: number; z: number; tx: number; tz: number; turn: number; wait: number; step: number; hop: number; home: Spot; seed: number; shown: number; moving: number; feed: number; look: number; shy: number; play: number; spin: number; high: number; near: Map<Spot, number>; slot: number }
 type Flock = { kind: Species; mesh: InstancedMesh; step: InstancedBufferAttribute; going: InstancedBufferAttribute; leaning: InstancedBufferAttribute; lean: number; sink: number; list: Being[]; size: number; at: number }
 /** `scale` turns a model into real size (1 unit is about 1.35 m), `size` is how tall that makes it, `stride` the ground covered by one full stride, `bob` how far its back rises, and `feeds` how often it puts its head down. */
 type Life = { n: number; scale: number; size: number; speed: number; stride: number; bob: number; rock: number; feeds: number; long: number }
@@ -180,12 +180,16 @@ export const LAND: Partial<Record<Species, Life>> = {
 }
 const LEAPS = new Set<Species>(['rabbit', 'squirrel']), WADES = new Set<Species>(['flamingo', 'heron'])
 
+/** Animals that race round in a circle when they are happy: how many bounds a second, and how high. */
+const PLAYS: Partial<Record<Species, [number, number]>> = { rabbit: [3.2, 0.3], squirrel: [3.7, 0.26], cat: [2.9, 0.24], fox: [2.7, 0.3], deer: [2, 0.5] }
+const PLAY = 1.9, TAU = Math.PI * 2, DROPS = 72
+
 export function makeCreatures() {
   const group = new Group(), flocks: Flock[] = [], rand = rng(61)
   const make = (kind: Species, s: Beast, n: number, size: number, scale: number, at: number, being: (i: number) => Partial<Being> & Spot) => {
     const k = { limbs: 'beast', clean: true } as const
     const mesh = new InstancedMesh(s.build(scale), material(k), n), step = new InstancedBufferAttribute(new Float32Array(n * 4), 4), going = new InstancedBufferAttribute(new Float32Array(n * 3), 3)
-    const leaning = new InstancedBufferAttribute(new Float32Array(n * 2), 2)
+    const leaning = new InstancedBufferAttribute(new Float32Array(n * 3), 3)
     mesh.geometry.setAttribute('aLean', leaning); mesh.geometry.setAttribute('aStep', step); mesh.geometry.setAttribute('aGoing', going)
     mesh.castShadow = true
     mesh.customDepthMaterial = shadowMaterial(k)
@@ -193,7 +197,7 @@ export function makeCreatures() {
     group.add(mesh)
     const list = Array.from({ length: n }, (_, i): Being => {
       const b = being(i)
-      return { tx: b.x, tz: b.z, turn: rand() * 6.28, wait: 0.5 + rand() * 6, step: rand(), hop: 0, home: { x: b.x, z: b.z }, seed: rand(), shown: 0, moving: 0, feed: 0, look: 0, slot: -1, shy: rand() * 0.2, near: new Map(), ...b }
+      return { tx: b.x, tz: b.z, turn: rand() * 6.28, wait: 0.5 + rand() * 6, step: rand(), hop: 0, home: { x: b.x, z: b.z }, seed: rand(), shown: 0, moving: 0, feed: 0, look: 0, slot: -1, shy: rand() * 0.2, play: 0, spin: 1, high: 0, near: new Map(), ...b }
     })
     flocks.push({ kind, mesh, step, going, leaning, lean: s.lean, sink: s.lean * s.hips * scale, list, size, at })
   }
@@ -229,6 +233,32 @@ export function makeCreatures() {
   group.add(people.group)
   for (const f of flocks) if (LAND[f.kind]) for (const at of f.list) people.animals.push({ at, long: LAND[f.kind]!.long * 0.5 })
 
+  // splashes: round white drops, full size at once, that fly up and shrink away
+  const round = new IcosahedronGeometry(1, 1)
+  round.setAttribute('color', new Float32BufferAttribute(new Array(round.attributes.position.count * 3).fill(0.94), 3))
+  const drops = new InstancedMesh(round, material({ clean: true }), DROPS), wet = Array.from({ length: DROPS }, () => ({ x: 0, z: 0, y: 0, vx: 0, vz: 0, vy: 0, r: 0, age: 9, life: 1 }))
+  drops.frustumCulled = false; drops.count = 0
+  group.add(drops)
+  let next = 0
+  const splash = (x: number, z: number, big: number) => {
+    for (let k = 0; k < 11; k++) {
+      const a = Math.random() * TAU, out = (0.4 + Math.random() * 1.1) * big
+      Object.assign(wet[next], { x: x + Math.cos(a) * 0.25 * big, z: z + Math.sin(a) * 0.25 * big, y: 0.05, vx: Math.cos(a) * out, vz: Math.sin(a) * out, vy: (1.6 + Math.random() * 2.4) * Math.sqrt(big), r: (0.07 + Math.random() * 0.13) * big, age: 0, life: 0.6 + Math.random() * 0.35 })
+      next = (next + 1) % DROPS
+    }
+  }
+  /** Off it goes, if there is room for a lap. True if there was. */
+  const celebrate = (kind: Species, b: Being) => {
+    const r = LAND[kind]!.long * 0.6 + 0.22
+    for (const spin of b.seed > 0.5 ? [1, -1] : [-1, 1]) {
+      const cx = b.x + Math.cos(b.turn) * r * spin, cz = b.z - Math.sin(b.turn) * r * spin
+      let free = true
+      for (let k = 0; k < 8 && free; k++) { const x = cx + Math.cos((k * TAU) / 8) * r, z = cz + Math.sin((k * TAU) / 8) * r; free = ok(x, z) && clear(people.everyone, x, z, 0.8) }
+      if (free) { b.play = PLAY; b.spin = spin; b.tx = b.x; b.tz = b.z; b.wait = 1.5 + Math.random() * 2; return true }
+    }
+    return false
+  }
+
   const m = new Matrix4(), pitch = new Matrix4(), HIDE = new Matrix4().makeScale(0, 0, 0)
   const point = new Vector3()
   function step(dt: number, cleared: number, scare: Spot | null, eye: { position: Vector3; quaternion: Quaternion }, visitor: Spot | null = null) {
@@ -238,12 +268,16 @@ export function makeCreatures() {
       const here = cleared >= f.at
       let n = 0
       f.list.forEach((b, i) => {
+        const before = b.shown
         b.shown = clamp(b.shown + (here ? dt * (0.7 + b.seed) : -dt * 3))
+        if (before < 1 && before > 0 && b.shown === 1 && b.seed < 0.5 && PLAYS[f.kind]) celebrate(f.kind, b) // glad to be back
         b.slot = -1
         if (b.shown <= 0) return
         let beat = 0, much = 0, bob = 0, rock = 0
         const s0 = b.shown - 1, pop = 1 + 2.7 * s0 * s0 * s0 + 1.7 * s0 * s0, size = (0.92 + b.seed * 0.16) * pop
+        if (b.hop > 0.55 && PLAYS[f.kind] && (b.play > 0 || celebrate(f.kind, b))) b.hop = 0
         b.hop = Math.max(0, b.hop - dt * 1.7)
+        let long = 0, whip = 0, leap = 0
         const jump = Math.abs(Math.sin((1 - b.hop) * Math.PI * 2)) * b.hop * 1.6
         if (f.kind === 'gull' || f.kind === 'songbird') {
           const gull = f.kind === 'gull', flockN = i % (gull ? 4 : 3), cx = gull ? [LIGHTHOUSE.x - 6, -5, 20, -34][flockN] : [8, -28, 28][flockN], cz = gull ? [16, 26, 40, 20][flockN] : [-16, -28, -30][flockN]
@@ -256,10 +290,14 @@ export function makeCreatures() {
           b.step += dt * (gull ? 1.1 : 2.7) * (1 + b.hop)
           beat = b.step; much = glide
         } else if (f.kind === 'dolphin' || f.kind === 'whale') {
-          const big = f.kind === 'whale', a = time * (big ? 0.055 : 0.17) + (big ? 1 : i * 0.13 + (i % 2) * 0.05), cx = big ? -24 : 4, cz = (big ? 56 : 41) + plan.out, rx = big ? 20 : 27, rz = big ? 9 : 7
+          const big = f.kind === 'whale', a = time * (big ? 0.055 : 0.17) + (big ? 1 : i * 0.13 + (i % 2) * 0.05), cx = big ? -24 : 4, cz = (big ? 56 : 40) + plan.out, rx = big ? 20 : 27, rz = big ? 9 : 6
           b.x = cx + Math.cos(a) * rx; b.z = cz + Math.sin(a) * rz
-          const wave = time * (big ? 0.4 : 1.35) + i * 0.8, up = big ? -0.5 + Math.sin(wave) * 1.3 : -0.75 + Math.sin(wave) * 1.35
-          stand(b.x, b.z, up + b.hop * 2, Math.atan2(-Math.sin(a) * rx, Math.cos(a) * rz), size, size, size, m).multiply(pitch.makeRotationX(-Math.cos(wave) * (big ? 0.12 : 0.62)))
+          // from deep to deep; now and then a dolphin goes right up on its tail
+          const pace = big ? 0.4 : 1.35, wave = time * pace + i * 0.8, turn = Math.floor((wave + Math.PI / 2) / TAU), leaps = !big && (turn * 7 + i * 3) % 5 === 0, rise = big ? 1.3 : leaps ? 2.7 : 1.35
+          const high = (big ? -1.8 : -2.1) + (Math.sin(wave) + 1) * rise, climb = Math.cos(wave) * (big ? 0.12 : leaps ? 1.15 : 0.62)
+          if (b.high * high < 0 && b.shown > 0.5 && dt > 0) splash(b.x, b.z, (big ? 2 : leaps ? 1.5 : 0.8) * (high < 0 ? 1 : 0.6))
+          b.high = high
+          stand(b.x, b.z, high + b.hop * 2, Math.atan2(-Math.sin(a) * rx, Math.cos(a) * rz), size, size, size, m).multiply(pitch.makeRotationX(-climb))
         } else {
           const life = LAND[f.kind]!, leaps = LEAPS.has(f.kind)
           if (scare && f.kind !== 'cat' && Math.hypot(scare.x - b.x, scare.z - b.z) < 2.4 && b.wait > 0.2) b.wait = 0.05
@@ -272,7 +310,21 @@ export function makeCreatures() {
           }
           let dx = b.tx - b.x, dz = b.tz - b.z, want = 0, feeding = 0
           const d = Math.hypot(dx, dz)
-          if (b.wait > 0) {
+          if (b.play > 0) {
+            // a lap at full tilt, always facing the way it runs, slowing into the last bound
+            const [rate, high] = PLAYS[f.kind]!, r = life.long * 0.6 + 0.22, laps = f.kind === 'deer' ? 1 : 2, ease = clamp(b.play / 0.35) * clamp((PLAY - b.play) / 0.2 + 0.3), go = ((laps * TAU) / PLAY) * ease
+            b.play -= dt
+            b.turn += b.spin * go * dt
+            const x = b.x + Math.sin(b.turn) * go * r * dt, z = b.z + Math.cos(b.turn) * go * r * dt
+            const mate = f.list.some((o) => { if (o === b || o.shown <= 0) return false; const near = Math.hypot(o.x - x, o.z - z); return near < life.long * 0.8 + 0.1 && near < Math.hypot(o.x - b.x, o.z - b.z) })
+            if (!mate && ok(x, z, 0.3) && clear(people.everyone, x, z, 0.6)) { b.x = x; b.z = z } else b.play = 0
+            b.tx = b.x; b.tz = b.z
+            want = 1
+            b.moving = Math.max(b.moving, 0.8)
+            b.step += rate * dt
+            const swing = Math.sin((b.step - 0.22) * TAU)
+            leap = Math.max(0, swing) * high * life.size * ease; long = swing * 0.15 * ease; whip = 0.55 * ease
+          } else if (b.wait > 0) {
             b.wait -= dt
             feeding = b.wait > 0.9 && b.wait < 7 && b.seed * 7 % 1 < life.feeds ? 1 : 0
             if (b.wait <= 0 && !choose(f.kind, b)) b.wait = 1 + Math.random() * 2
@@ -294,26 +346,41 @@ export function makeCreatures() {
           }
           b.moving += clamp(want - b.moving, -dt * 3.5, dt * 2.5)
           b.feed += clamp(feeding - b.feed, -dt * 1.6, dt * 0.9)
-          b.look += (Math.sin(time * 0.31 + b.seed * 60) * Math.sin(time * 0.13 + b.seed * 90) * 1.1 * (1 - b.moving) - b.look) * Math.min(1, dt * 1.5)
+          // a resting animal lifts its head and watches whoever comes close
+          const ex = eye.position.x - b.x, ez = eye.position.z - b.z, face = Math.atan2(ex, ez) - b.turn, aside = Math.atan2(Math.sin(face), Math.cos(face)), watch = b.play <= 0 && b.moving < 0.3 && Math.hypot(ex, ez, eye.position.y - 1) < 7 && Math.abs(aside) < 2
+          if (watch) { b.look += (clamp(aside, -1.15, 1.15) - b.look) * Math.min(1, dt * 7); b.feed = Math.max(0, b.feed - dt * 2.6) }
+          else b.look += (Math.sin(time * 0.31 + b.seed * 60) * Math.sin(time * 0.13 + b.seed * 90) * 1.1 * (1 - b.moving) - b.look) * Math.min(1, dt * 1.5)
           beat = b.step; much = b.moving
-          if (leaps) { bob = life.bob * Math.max(0, Math.sin((b.step - 0.22) * 6.2832)); rock = -Math.cos((b.step - 0.22) * 6.2832) * life.rock }
+          if (b.play > 0 && !leaps) { bob = 0; rock = -Math.cos((b.step - 0.22) * TAU) * 0.2 }
+          else if (leaps) { if (!long) { long = Math.sin((b.step - 0.22) * TAU) * 0.08 * b.moving; whip = 0.22 * b.moving }; bob = life.bob * Math.max(0, Math.sin((b.step - 0.22) * 6.2832)); rock = -Math.cos((b.step - 0.22) * 6.2832) * life.rock }
           else { bob = Math.sin(b.step * 12.5664) * life.bob; rock = Math.sin(b.step * 12.5664 + 1) * life.rock }
           const place = toWorld(b.x, b.z, 0, point)
           if (!inView(place, f.size + 1)) return
           const low = WADES.has(f.kind) ? -0.3 : 0, floor = (x: number, z: number) => Math.max(low, height(x, z)), sx = Math.sin(b.turn) * life.long * 0.4, sz = Math.cos(b.turn) * life.long * 0.4
           const front = floor(b.x + sx, b.z + sz), back = floor(b.x - sx, b.z - sz), float = f.kind === 'duck' ? Math.sin(time * 1.4 + i * 2) * 0.012 : 0.01
-          stand(b.x, b.z, (front + back) / 2 + float + jump * f.size * 0.6, b.turn, size, size, size, m).multiply(pitch.makeRotationX(-Math.atan2(front - back, life.long * 0.8)))
+          stand(b.x, b.z, (front + back) / 2 + float + jump * f.size * 0.6 + leap, b.turn, size * (1 - long * 0.35), size * (1 - long * 0.55), size * (1 + long), m).multiply(pitch.makeRotationX(-Math.atan2(front - back, life.long * 0.8)))
         }
         if (!inView(point.setFromMatrixPosition(m), f.size)) return
-        b.slot = n; f.step.setXYZW(n, beat, much, b.feed, b.seed); f.going.setXYZ(n, bob, rock, b.look); f.leaning.setXY(n, f.lean * b.feed, f.sink * b.feed); f.mesh.setMatrixAt(n++, m)
+        b.slot = n; f.step.setXYZW(n, beat, much, b.feed, b.seed); f.going.setXYZ(n, bob, rock, b.look); f.leaning.setXYZ(n, f.lean * b.feed, f.sink * b.feed, whip); f.mesh.setMatrixAt(n++, m)
       })
       f.mesh.count = n
       f.mesh.instanceMatrix.needsUpdate = true
       f.step.needsUpdate = f.going.needsUpdate = f.leaning.needsUpdate = true
     }
+    let up = 0
+    for (const o of wet) {
+      if (o.age >= o.life) continue
+      o.age += dt; o.vy -= 7 * dt; o.x += o.vx * dt; o.z += o.vz * dt; o.y += o.vy * dt
+      const left = 1 - o.age / o.life
+      if (left <= 0 || o.y < -0.3) { o.age = o.life; continue }
+      const r = o.r * Math.sqrt(left)
+      drops.setMatrixAt(up++, stand(o.x, o.z, o.y, 0, r, r, r, m))
+    }
+    drops.count = up
+    if (up) drops.instanceMatrix.needsUpdate = true
   }
   return {
-    group, step, flocks, people,
+    group, step, flocks, people, celebrate,
     /** The animal or person nearest a point on screen, measured by `project`. */
     pick(project: (p: Vector3) => number) {
       let best: { kind: Species | 'person'; being: { x: number; z: number; hop: number } } | null = null, near = 30

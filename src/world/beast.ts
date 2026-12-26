@@ -129,8 +129,8 @@ export function footAt(turns: number, { stride, duty, lift }: Gait) {
   return { z: stride * duty * (t * t * (3 - 2 * t) - 0.5), y: lift * Math.sin(t * Math.PI) }
 }
 
-/** aStep: how far through its strides (in turns), how much it is moving, how far its head is down, and a number of its own. aGoing: hop height, body pitch and which way it looks. aLean: how far the body tips forward to feed, and how far it sinks. */
-export const BEAST = /* glsl */ `attribute vec4 aLimb, aJoint, aGait, aStep; attribute vec3 aGoing; attribute vec2 aLean;
+/** aStep: how far through its strides (in turns), how much it is moving, how far its head is down, and a number of its own. aGoing: hop height, body pitch and which way it looks. aLean: how far the body tips forward to feed, how far it sinks, and how hard the tail whips. */
+export const BEAST = /* glsl */ `attribute vec4 aLimb, aJoint, aGait, aStep; attribute vec3 aGoing; attribute vec3 aLean;
 vec2 cmul(vec2 a, vec2 b){ return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
 vec2 cdiv(vec2 a, vec2 b){ return vec2(dot(a, b), a.y * b.x - a.x * b.y) / max(dot(b, b), 1e-6); }
 vec2 turned(vec2 q, vec2 o, float a){ return o + cmul(q - o, vec2(cos(a), sin(a))); }
@@ -169,7 +169,7 @@ vec3 beast(vec3 p){
   }
   if (part == 3.) {
     float w = aLimb.y, a = sin(t * aGait.y * (1. + move) + seed - w * 1.6) * aGait.x * w; vec2 q = p.xz - vec2(0., aJoint.y);
-    p.xz = vec2(0., aJoint.y) + cmul(q, vec2(cos(a), sin(a))); p.yz = turned(p.yz, aJoint.xy, (aGait.z * move + sin(t * .7 + seed) * .06) * w);
+    p.xz = vec2(0., aJoint.y) + cmul(q, vec2(cos(a), sin(a))); p.yz = turned(p.yz, aJoint.xy, (aGait.z * move + sin(t * .7 + seed) * .06 + aLean.z * cos((aStep.x - .3 - w * .28) * 6.2832)) * w); // the tail always arrives a moment after the body
   }
   if (part == 0.) p.x *= 1. + sin(t * 2.2 + seed) * .012;
   p.yz = trunk(p.yz);

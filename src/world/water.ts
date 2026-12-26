@@ -100,7 +100,7 @@ export function makeWater(town: Object3D[], skip: Object3D) {
         // how much foam lies here, 0 none to 1 solid: along the sand, behind each wave, and around whatever stands in the water
         float wave = roll(q, out_), behind = fract(wave), strong = .55 + .45 * sin(floor(wave) * 2.4 + q.x * .06);
         float set_ = smoothstep(.0, .035, behind) * smoothstep(.72, .08, behind) * smoothstep(17., 6., out_) * strong;
-        float beach = smoothstep(1.02, .05, dep + (soft(q * .19 + t * .03) - .5) * .8);
+        float beach = smoothstep(1.4, .1, dep + (soft(q * .19 + t * .03) - .5) * .8);
         float ring = home > .5 ? texture2D(uEdge, q / ${SIDE} + .5).r : 0.;
         float thick = max(max(beach, set_ * .95), smoothstep(.12, 1., ring + (w - .5) * .35) * .9);
         // and now and then a loose scrap of it further out
@@ -111,8 +111,10 @@ export function makeWater(town: Object3D[], skip: Object3D) {
         if (near > 0. && dep < 1.7 && hl > 0.) { vec2 g = cells(q * .85 + w * .7 + 40.); c += vec3(.038,.042,.028) * smoothstep(.2, .02, g.y) * smoothstep(1.7, .5, dep) * near * hl; }
         if (thick > .16) {
           vec2 e = cells(q * vec2(.5, .7) + (vec2(w, soft(q * .7 + 7.)) - .5) * .7);
-          float soften = .012 + vFar * .0009, hole = mix(.86, .05, smoothstep(.16, .92, thick)), web = smoothstep(.16, .75, thick) * .24;
+          float soften = .012 + vFar * .0009, hole = mix(.86, .05, smoothstep(.16, .92, thick)), web = mix(.07, .3, smoothstep(.2, .8, thick));
           float lace = max(smoothstep(hole - soften, hole + soften, e.x), smoothstep(web + soften, web - soften, e.y));
+          // the net tears into short scraps before it is gone, it never thins to a thread
+          lace *= smoothstep(-.02, .02, thick - .17 - .42 * soft(q * vec2(.55, .8) - t * .03) * soft(q * 1.7 + 21.) * 2.);
           // from far off the holes blur into an even white
           lace = mix(smoothstep(.16, 1., thick) * .8, lace, near);
           vec3 white = mix(mix(vec3(.20,.17,.10), vec3(.33,.30,.205), soft(q * 6.)), vec3(.92,.95,.95) - smoothstep(.55, .3, w) * .05, hl);
@@ -181,13 +183,19 @@ function makeStream() {
         vec3 sky = mix(uHaze, vec3(.27,.50,.55), smoothstep(.05, .5, rise) * hl), mirror = sky;
         for (int i = 1; i < 7; i++) { float s = float(i * i) * .5; vec2 m = (q + rh * s) / ${SIDE} + .5; vec4 tall = texture2D(uTall, m); float grown = tall.g > tall.r ? texture2D(uHeal, m).r : 1.; if (tall.a * 32. * grown > rise * s + .6) { mirror = mix(tall.rgb * .5, vec3(.12,.17,.11), .45); break; } }
 
-        // ---- healed: dark green glass, weed under the surface, reeds mirrored in long broken strokes ----
+        // ---- healed: a still green marsh. Flat colour, leaves of weed just under it, and the reeds hanging sharp in the mirror ----
         vec3 bed = texture2D(uPaint, q / ${SIDE} + .5).rgb;
-        vec3 clean = mix(bed * vec3(.50,.62,.42), vec3(.06,.135,.095), smoothstep(.04, .36, deep + (slow - .5) * .12));
-        float weed = smoothstep(.55, .61, soft(q * vec2(.75, .5) + 3.) + (fine - .5) * .16) * smoothstep(.08, .2, deep); clean = mix(clean, mix(vec3(.12,.19,.06), vec3(.20,.27,.09), step(.52, fine)), weed * .75);
-        clean = mix(clean, mirror, clamp(.12 + fres * .5, 0., .62) * (1. - shallow * .6) * (1. - weed * .5));
-        float strokes = smoothstep(.5, .56, soft(vec2(side * 3.1 + quick * 1.4, along * .16))) * smoothstep(1.2, 3., abs(side) + (soft(vec2(along * .5, 4.)) - .5) * 1.6); clean = mix(clean, vec3(.055,.095,.055), strokes * .6 * (1. - shallow));
-        float glint = smoothstep(.69, .72, quick) * smoothstep(.42, .55, fine); clean = mix(clean, sky * 1.1, glint * .22 * near * (1. - weed));
+        vec3 clean = mix(bed * vec3(.50,.62,.42), vec3(.10,.165,.075), smoothstep(.03, .3, deep));
+        float cover = smoothstep(.44, .66, soft(q * vec2(.42, .3) + 3.)) * .5 + smoothstep(.36, .1, deep) * .42, leaf = soft(q * vec2(9.5, 7.) + vec2(sin(t * .35 + q.y) * .12, 0.));
+        float weed = smoothstep(-.02, .02, cover - leaf) * smoothstep(.03, .1, deep); clean = mix(clean, mix(vec3(.15,.235,.085), vec3(.20,.30,.105), smoothstep(.3, .33, soft(q * 4.3 + 9.))), weed);
+        clean = mix(clean, mirror, clamp(.04 + fres * .5, 0., .55) * (1. - shallow * .5) * (1. - weed * .55));
+        // how far the bank behind this spot is, and the leaves that hang down from it towards you
+        float to = 9., was = deep; for (int i = 1; i < 8; i++) { float s = float(i) * .45, now = vLie.x - texture2D(uLay, (q + rh * s) / ${SIDE} + .5).r; if (now < 0.) { to = s - .45 * (1. - was / max(was - now, .001)); break; } was = now; }
+        if (to < 4. && near > 0.) { float reed = 0.; for (int i = 0; i < 2; i++) { float layer = float(i) * 7.3, a = dot(q, vec2(-rh.y, rh.x)) * (1.7 + float(i) * .8) + layer + sin(to * 5. - t * 1.1 + layer) * .035 * uWind, col = floor(a), k = speck(vec2(col, layer)), len = .7 + 2.6 * k;
+            float bend = (speck(vec2(col, layer + 2.)) - .5) * .5 * (to / len) * (to / len); reed = max(reed, smoothstep(.03, -.03, abs(fract(a) - .5 - bend) - .34 * sqrt(max(0., 1. - to / len)) * smoothstep(-.6, .5, to))); }
+          clean = mix(clean, vec3(.075,.125,.05), reed * .85 * near * smoothstep(.04, .12, deep)); }
+        // only a hair of a ripple passes now and then
+        float ripple = smoothstep(.02, .0, abs(soft(vec2(side * .5, along * 1.5 + t * .12 * uWind)) - .5)) * smoothstep(.6, .7, soft(q * .5 + t * .03)); clean = mix(clean, sky * 1.05, ripple * .3 * near * (1. - weed));
         // white water only where it drops
         float fall = smoothstep(.2, .42, vLie.y); clean = mix(clean, vec3(.84,.90,.87), fall * smoothstep(.5, .6, quick * .6 + fine * .4) * .85);
 
