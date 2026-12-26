@@ -6,7 +6,7 @@ import { LEAF, makeClouds, makeEffects, PARTY } from './effects.ts'
 import { R, clamp, coast, dirAt, fromWorld, height, mix, smooth, stand, toWorld } from './globe.ts'
 import { clearness, makeFarCities, makeGround, mixPaints, makeSky, makeWater } from './ground.ts'
 import { clearLand, healAt, healed, lookFrom, material, setGift, setHealed, showEverything, stepHeal, uniforms, untouched } from './heal.ts'
-import { CHURCH, FACTORY, LIGHTHOUSE, RUIN, GIFT, HOUSES, JUNK, TOWERS, nextPiece, PIECES, type Junk } from './layout.ts'
+import { CHURCH, FACTORY, LIGHTHOUSE, OBSTACLES, RUIN, GIFT, HOUSES, JUNK, TOWERS, nextPiece, PIECES, type Junk } from './layout.ts'
 import { makeJunk, models } from './junk.ts'
 import { makeLawn, paintGround, paintTall } from './lawn.ts'
 import { plan } from './plan.ts'
@@ -108,7 +108,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   const count = () => cleared.size
   function paint(c: number, m: number[], space: number) {
     uniforms.uHaze.value.copy(dirtyHaze).lerp(goldHaze, clamp(c * 2)).lerp(cleanHaze, clamp(c * 2 - 1)).lerp(blue, space * 0.5)
-    uniforms.uHazeAmount.value = mix(mix(0.0074, 0.0050, c), 0.00005, Math.sqrt(space))
+    uniforms.uHazeAmount.value = mix(mix(0.0074, 0.0050, c) / (1 + Math.max(0, cam.dist - 55) / 75), 0.00005, Math.sqrt(space)) // it thins out as you rise above it
     sun.color.copy(dirtySun).lerp(cleanSun, c)
     sun.intensity = mix(2, 2.55, c)
     sky.intensity = mix(0.95, 1.02, c)
@@ -348,7 +348,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   /** Finds a spot down among the trees with a clear view of a piece of junk. */
   function viewOf(j: { x: number; z: number }) {
     let best = { yaw: 0.35, dist: 18, pitch: 0.24 }, least = Infinity
-    const base = Math.max(0, height(j.x, j.z)) + 1.1, close = <T extends { x: number; z: number }>(l: T[]) => l.filter((o) => Math.hypot(o.x - j.x, o.z - j.z) < 46), homes = close(HOUSES), towers = close([...TOWERS, { ...FACTORY, r: 9, floors: 6 }, { x: FACTORY.x, z: FACTORY.z - 6, r: 7, floors: 6 }, { ...CHURCH, r: 5, floors: 4 }, { ...RUIN, r: 6, floors: 4 }, { ...LIGHTHOUSE, r: 2, floors: 5 }]), trees = close(TREES).filter((o) => healAt(o.x, o.z) > 0.2)
+    const base = Math.max(0, height(j.x, j.z)) + 1.1, close = <T extends { x: number; z: number }>(l: T[]) => l.filter((o) => Math.hypot(o.x - j.x, o.z - j.z) < 46), homes = close(HOUSES), towers = close([...TOWERS, { ...FACTORY, r: 9, floors: 6 }, { x: FACTORY.x, z: FACTORY.z - 6, r: 7, floors: 6 }, { ...CHURCH, r: 5, floors: 4 }, { ...RUIN, r: 6, floors: 4 }, { ...LIGHTHOUSE, r: 2, floors: 5 }]), posts = close(OBSTACLES), trees = close(TREES).filter((o) => healAt(o.x, o.z) > 0.2)
     for (const dist of [13, 17, 22]) for (const pitch of [0.13, 0.22, 0.34]) for (let yaw = -2.8; yaw < 3.4; yaw += 0.22) {
       let bad = Math.abs(yaw - 0.35) * 0.22 + (coast(j.x + Math.sin(yaw) * dist) - j.z - Math.cos(yaw) * dist < 2 ? 1.6 : 0) + pitch * 2.2 + Math.abs(dist - 16) * 0.03
       for (let t = 0.12; t <= 1; t += 0.08) {
@@ -356,6 +356,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
         if (up < 1.2) bad += 3
         for (const o of homes) if (Math.hypot(o.x - x, o.z - z) < 3.6 && up < o.floors * 2.35 + 2.6) bad += 3
         for (const o of towers) if (Math.hypot(o.x - x, o.z - z) < o.r + 1 && up < o.floors * 2.5 + 4) bad += 3
+        for (const o of posts) if (up < 4.8 && Math.abs(o.x - x) < 0.8 && Math.abs(o.z - z) < 0.8) bad += t > 0.55 ? 1.5 : 0.4
         for (const o of trees) if (up > 1.8 && up < 7.4 && Math.abs(o.x - x) < 2.8 && Math.abs(o.z - z) < 2.8) bad += t > 0.8 ? 2 : 1
       }
       if (bad < least) { least = bad; best = { yaw, dist, pitch } }

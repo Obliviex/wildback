@@ -15,7 +15,7 @@ export const SHOTS: Shot[] = [
   { time: 5, from: { x: FACTORY.x, z: FACTORY.z, yaw: 0.95, pitch: 0.1, dist: 40 }, to: { x: FACTORY.x, z: FACTORY.z - 3, yaw: 0.5, pitch: 0.16, dist: 54 }, line: 'And the animals went quiet.', cue: 'boom', cut: true },
   { time: 5, from: { ...GIFT, yaw: 0.05, pitch: 0.15, dist: 14 }, to: { ...GIFT, yaw: 0.3, pitch: 0.2, dist: 9 }, line: 'But it isn’t too late.', cue: 'hush', cut: true },
   { time: 6.5, from: { ...GIFT, yaw: 0.3, pitch: 0.2, dist: 9 }, to: { ...GIFT, yaw: 0.6, pitch: 0.22, dist: 13 }, line: 'Every minute you focus clears one piece away.', cue: 'clear' },
-  { time: 6, from: { ...GIFT, yaw: 0.6, pitch: 0.22, dist: 13 }, to: { x: 2, z: 2, yaw: 0.45, pitch: 0.16, dist: 62 }, line: 'The rest is up to you.' },
+  { time: 6, from: { ...GIFT, yaw: 0.6, pitch: 0.22, dist: 13 }, to: { x: 2, z: 2, yaw: 0.12, pitch: 0.16, dist: 58 }, line: 'The rest is up to you.' },
 ]
 const ease = (t: number) => t * t * (3 - 2 * t)
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))

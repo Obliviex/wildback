@@ -55,6 +55,13 @@ export function makeStreets() {
     at(x, z, 0); table(n % 2 === 0); solid(x, z, 0.85); n++
   }
 
+  // ---- Lanterns along the promenade, in the gaps between the benches ----
+  for (let x = -70; x < 64; x += 8) {
+    const z = coast(x) - 10.3
+    if (Math.round(x / 8) % 2 || Math.abs(x - streamX(z)) < 5 || Math.hypot(x - GIFT.x, z - GIFT.z) < 4.5) continue
+    at(x, z, 0); lamp(); solid(x, z, 0.2)
+  }
+
   // ---- Along every street ----
   const poles: Vector3[][] = []
   for (const [n, road] of ROADS.entries()) {
