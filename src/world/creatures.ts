@@ -199,9 +199,10 @@ export function makeCreatures() {
   }
   const clear = (list: readonly Spot[], x: number, z: number, r: number) => { for (const o of list) if (Math.abs(o.x - x) < r && Math.abs(o.z - z) < r && Math.hypot(o.x - x, o.z - z) < r) return false; return true }
   const ok = (x: number, z: number, room = 0.4) => Math.hypot(x - PLAZA.x, z - PLAZA.z) > 3 && !blocked(x, z, room) && Math.abs(x - streamX(z)) > 2.8 && clear(TREES, x, z, 0.8) && clear(BENCHES, x, z, 0.9) && !OBSTACLES.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + 0.35) && !JUNK.some((j) => Math.hypot(j.x - x, j.z - z) < 1.3 && healAt(j.x, j.z) < 0.6)
+  const people = makePeople()
   const taken: Spot[] = [] // everyone starts with some room of their own, less where the shore is crowded
   const find = (test: (x: number, z: number, d: number) => boolean): Spot => {
-    for (let i = 0; i < 16000; i++) { const x = (rand() - 0.5) * 150, z = (rand() - 0.5) * 150; if (Math.hypot(x, z) < 86 && test(x, z, coast(x) - z) && ok(x, z, 0.8) && clear(taken, x, z, Math.max(0.6, 1.6 - i / 4000))) { const at = { x, z }; taken.push(at); return at } }
+    for (let i = 0; i < 16000; i++) { const x = (rand() - 0.5) * 150, z = (rand() - 0.5) * 150; if (Math.hypot(x, z) < 86 && test(x, z, coast(x) - z) && ok(x, z, 0.8) && clear(people.everyone, x, z, 1.3) && clear(taken, x, z, Math.max(0.6, 1.6 - i / 4000))) { const at = { x, z }; taken.push(at); return at } }
     return { x: 0, z: 0 }
   }
   const wants: Partial<Record<Species, (x: number, z: number, d: number) => boolean>> = {
@@ -225,8 +226,8 @@ export function makeCreatures() {
     }
     return false
   }
-  const people = makePeople()
   group.add(people.group)
+  for (const f of flocks) if (LAND[f.kind]) for (const at of f.list) people.animals.push({ at, long: LAND[f.kind]!.long * 0.5 })
 
   const m = new Matrix4(), pitch = new Matrix4(), HIDE = new Matrix4().makeScale(0, 0, 0)
   const point = new Vector3()

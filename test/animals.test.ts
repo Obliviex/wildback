@@ -30,6 +30,7 @@ test('animals never walk through anything, slide sideways or leave their own gro
   for (const city of [0, 36, 101]) {
     L.buildCity(city); makeTown(); makePlants()
     const life = makeCreatures(), dt = 1 / 20, gone: Partial<Record<Species, number>> = {}
+    for (const f of life.flocks) if (LAND[f.kind]) for (const b of f.list) if (life.people.everyone.some((p) => Math.hypot(p.x - b.x, p.z - b.z) < 1)) wrong.set(`${city} ${f.kind} starts on top of somebody`, 1)
     for (let i = 0; i < 90 / dt; i++) {
       const was = life.flocks.map((f) => f.list.map((b) => [b.x, b.z]))
       life.step(dt, 200, null, eye)
