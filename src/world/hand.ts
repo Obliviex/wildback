@@ -64,9 +64,10 @@ function palm() {
   return s.build()
 }
 /** A forearm that starts at the wrist and runs back along +z into a rolled-up sleeve. */
-function forearm() {
+function forearm(sleeve = true) {
   const s = new Shape(true)
-  s.add(loft([[0, 0, -0.012, 0.0195, 0.0165], [0, 0, 0.012, 0.0205, 0.0172], [0, 0, 0.055, 0.0255, 0.0225], [0, 0, 0.1, 0.032, 0.03], [0, 0, 0.15, 0.035, 0.034]], 12, 1, [0, 1, 0], [true, false]), SKIN)
+  s.add(loft([[0, 0, -0.012, 0.0195, 0.0165], [0, 0, 0.012, 0.0205, 0.0172], [0, 0, 0.055, 0.0255, 0.0225], [0, 0, 0.1, 0.032, 0.03], [0, 0, 0.15, 0.035, 0.034], [0, 0, 0.3, 0.038, 0.038]].slice(0, sleeve ? 5 : 6) as Slice[], 12, 1, [0, 1, 0], [true, false]), SKIN)
+  if (!sleeve) return s.build()
   // two turns of cloth, then the loose sleeve with its creases
   s.add(loft([[0, 0, 0.128, 0.0345, 0.0335], [0, 0, 0.126, 0.0395, 0.0385], [0, 0, 0.133, 0.0425, 0.0415], [0, 0, 0.15, 0.0428, 0.042], [0, 0, 0.158, 0.041, 0.04]], 14, 1, [0, 1, 0], [false, false]), SHIRT)
   s.add(loft([[0, 0, 0.152, 0.0405, 0.0395], [0, 0, 0.1535, 0.0455, 0.0445], [0, 0, 0.162, 0.0475, 0.047], [0, 0, 0.18, 0.047, 0.047], [0, 0, 0.187, 0.0445, 0.0445]], 14, 1, [0, 1, 0], [false, false]), SHIRT)
@@ -149,11 +150,14 @@ function rubbish() {
 }
 
 const ease = (t: number) => { t = clamp(t); return t * t * (3 - 2 * t) }
+/** Runs a little past the end and settles back, so movement has a snap to it. */
+const spring = (t: number, past = 1.5) => { t = clamp(t) - 1; return 1 + (past + 1) * t * t * t + past * t * t }
 /** Where the handle is, then how far the pole points up, left, and how far the wrist is turned. */
 type Pose = [number, number, number, number, number, number]
 const REST: Pose = [0.215, -0.2, -0.5, -0.36, 0.3, 0.06], AIM: Pose = [0.18, -0.185, -0.53, -0.1, 0.22, 0], REACH: Pose = [0.135, -0.165, -0.66, -0.06, 0.17, -0.05], BAG: Pose = [0.2, -0.125, -0.44, -0.12, 0.86, 0.3]
 const between = (a: Pose, b: Pose, t: number) => a.map((v, i) => mix(v, b[i], t)) as Pose
-const SEIZE = 0.24, SHUT = 0.34, OVER = 0.56, LAND = 0.7, BACK = 1.05, WAVE = 1.9
+const PUFF = new Shape(true).ball('#f5f1e6', [0, 0, 0], [0.4, 0.4, 0.4]).build()
+const SEIZE = 0.25, SHUT = 0.31, OVER = 0.54, LAND = 0.7, BACK = 1.05, WAVE = 1.9
 
 export function makeHand() {
   const group = new Group(), arm = new Group(), jaws = new Group(), bag = new Group(), greet = new Group()
@@ -174,11 +178,15 @@ export function makeHand() {
   const cloak = sack(), body = put(bag, cloak.g, cloth), inside = put(bag, rubbish()), hold = new Group()
   put(hold, closed).scale.x = -1
   hold.position.set(-0.055, 0.006, 0.108); hold.rotation.set(0.25, -0.42, -Math.PI / 2 + 0.25, 'YXZ'); bag.add(hold)
-  const other = put(group, limb), waving = put(group, limb)
+  const other = put(group, forearm(false)), waving = put(group, limb)
   put(greet, palm())
   group.add(arm, bag, greet)
 
-  let clock = 0, aim = 0, pace = 0, shown = 0, drawn = -1, wave = WAVE, queued = false, bounce = 0
+  // round white puffs jump out of the sack when something lands in it
+  const puffs = [[0.5, 1, 0.026], [1.7, 0.75, 0.02], [2.9, 1.1, 0.03], [4.2, 0.8, 0.018], [5.4, 0.95, 0.024]].map(([turn, far, r]) => { const m = put(bag, PUFF); m.visible = false; return { m, turn, far, r } })
+  let puff = 9, drop = 0, fall = 0, leaning = 0
+
+  let clock = 0, aim = 0, eager = 0, pace = 0, shown = 0, drawn = -1, wave = WAVE, queued = false
   let job: { t: number; piece: Object3D | null; done: () => void; size: Vector3; small: number; from: Vector3; start?: Vector3; stage: number } | null = null, back = BACK
   const v = new Vector3(), w = new Vector3(), box = new Box3(), MOUTH = new Vector3(0, -0.07, 0)
   /** Lays a forearm from a wrist towards an elbow that stays out of sight. */
@@ -187,7 +195,8 @@ export function makeHand() {
     if (!job) return
     const { piece, done, size, t } = job
     if (piece) { piece.removeFromParent(); piece.scale.copy(size) }
-    back = Math.max(LAND, t); job = null; bounce = 1
+    back = Math.max(LAND, t); job = null
+    if (piece && t >= LAND) { puff = 0; fall -= 0.62 } else fall -= 0.2
     done()
   }
 
@@ -198,24 +207,34 @@ export function makeHand() {
     step(dt: number, s: { pace: number; stride: number; aim: number }) {
       dt = Math.min(dt, 0.1); clock += dt
       const soft = (rate: number) => 1 - Math.exp(-dt * rate)
-      aim += (clamp(s.aim) - aim) * soft(9); pace += (clamp(s.pace) - pace) * soft(7); shown += (clamp(hand.full) - shown) * soft(5); bounce *= Math.exp(-dt * 6)
+      pace += (clamp(s.pace) - pace) * soft(7); shown += (clamp(hand.full) - shown) * soft(5);
+      // aiming and the sack both hang on springs, so they overshoot a touch and settle
+      for (let left = dt; left > 1e-6; left -= 0.008) {
+        const h = Math.min(left, 0.008)
+        eager += ((clamp(s.aim) - aim) * 210 - eager * 19) * h; aim += eager * h
+        fall += (-drop * 300 - fall * 12) * h; drop += fall * h
+      }
 
       // reach, close, swing over the sack, let go, come back
       const ready = between(REST, AIM, aim)
-      let p = ready, open = mix(0.2, 0.5, aim)
+      let p = ready, open = mix(0.2, 0.5, clamp(aim)), snap = 0
       if (job) {
         job.t += dt
-        const t = job.t, over = ease((t - SHUT) / (OVER - SHUT))
-        p = between(between(ready, REACH, ease(t / SEIZE)), BAG, over)
-        p[1] += Math.sin(over * Math.PI) * 0.035
+        const t = job.t, over = spring((t - SHUT - 0.03) / (OVER - SHUT), 0.9)
+        // draw back for a moment, dart out, bite, then swing it home
+        const dart = spring((t - 0.06) / (SEIZE - 0.08), 1.3) * (t > 0.06 ? 1 : 0) - Math.sin(clamp(t / 0.09) * Math.PI) * 0.16
+        p = between(between(ready, REACH, dart), BAG, over)
+        snap = t > SEIZE ? Math.exp(-(t - SEIZE) * 16) : 0
+        p[1] += Math.sin(clamp(over) * Math.PI) * 0.045; p[2] += snap * 0.022; p[5] -= Math.sin(clamp((t - SHUT) / (OVER - SHUT)) * Math.PI) * 0.22
         const grip = ease((t - SEIZE) / (SHUT - SEIZE))
         open = t < OVER ? mix(mix(open, 0.62, ease(t / SEIZE)), job.piece ? 0.24 : 0.02, grip) : 0.55
-      } else if (back < BACK) { back += dt; p = between(BAG, ready, ease((back - LAND) / (BACK - LAND))) }
+      } else if (back < BACK) { back += dt; p = between(BAG, ready, spring((back - LAND) / (BACK - LAND), 0.8)) }
 
       // the body rocks with each step, and breathes when it stands still
       const step = Math.abs(Math.sin(s.stride)), breath = Math.sin(clock * 1.5) * 0.0022 * (1 - pace), calm = job ? 0.35 : 1
       arm.position.set(p[0] + Math.sin(s.stride) * 0.009 * pace * calm, p[1] + breath - step * 0.011 * pace * calm, p[2] + Math.cos(s.stride) * 0.012 * pace * calm)
-      arm.rotation.set(p[3] + Math.sin(s.stride * 2) * 0.014 * pace * calm + breath * 2, p[4] + Math.sin(s.stride) * 0.022 * pace * calm, p[5], 'YXZ')
+      leaning += (Math.sin(s.stride - 0.5) * pace - leaning) * soft(10)
+      arm.rotation.set(p[3] + snap * 0.05 + Math.sin(s.stride * 2) * 0.014 * pace * calm + breath * 2, p[4] + Math.sin(s.stride) * 0.022 * pace * calm, p[5], 'YXZ')
       right.rotation.y = -open; left.rotation.y = open
       trigger.rotation.x = -0.25 * (1 - clamp(open / 0.5))
       reach(sleeve, w.set(...WRIST).applyEuler(arm.rotation).add(arm.position), 0.3, -0.36, -0.06)
@@ -223,13 +242,19 @@ export function makeHand() {
       // the other hand
       if (queued && !job) { queued = false; wave = 0 }
       if (wave < WAVE) wave += dt
-      const up = ease(wave / 0.4) * ease((WAVE - wave) / 0.4), hidden = wave < WAVE ? ease(wave / 0.25) * ease((WAVE - wave) / 0.25) : 0
+      const up = wave < WAVE ? spring(wave / 0.38, 1.6) * ease((WAVE - wave) / 0.3) : 0, hidden = wave < WAVE ? ease(wave / 0.25) * ease((WAVE - wave) / 0.25) : 0
       const heavy = 1 + shown * 0.5
-      bag.position.set(-0.262 + Math.sin(s.stride + 0.5) * 0.008 * pace, -0.262 - shown * 0.01 + breath - Math.abs(Math.sin(s.stride + 0.35)) * 0.01 * pace * heavy - Math.sin(bounce * Math.PI) * 0.016 - hidden * 0.42, -0.6)
-      bag.rotation.set(0.2 + Math.cos(s.stride + 0.4) * 0.035 * pace, 0.12, Math.sin(s.stride + 0.5) * 0.045 * pace - 0.04, 'YXZ')
+      bag.position.set(-0.262 + Math.sin(s.stride + 0.5) * 0.008 * pace, -0.262 - shown * 0.01 + breath - Math.abs(Math.sin(s.stride + 0.35)) * 0.01 * pace * heavy + drop - hidden * 0.42, -0.6)
+      bag.rotation.set(0.2 + Math.cos(s.stride + 0.4) * 0.035 * pace, 0.12, leaning * 0.05 - 0.04 + drop * 0.9, 'YXZ')
       bag.visible = other.visible = hidden < 0.98
       if (Math.abs(shown - drawn) > 0.004) { drawn = shown; cloak.fill(shown); inside.position.y = mix(-0.2, -0.018, shown); inside.scale.setScalar(mix(0.86, 1.02, shown)) }
-      body.scale.set(1 + bounce * 0.05, 1, 1 + bounce * 0.05)
+      body.scale.set(1 - drop * 1.6, 1 + drop * 2.4, 1 - drop * 1.6)
+      puff += dt
+      for (const { m, turn, far, r } of puffs) {
+        const k = clamp(puff / (0.42 + r * 5)); m.visible = k < 1
+        if (!m.visible) continue
+        const out = 1 - (1 - k) ** 3; m.position.set(Math.cos(turn) * 0.13 * far * out, 0.01 + out * 0.085 * far, Math.sin(turn) * 0.1 * far * out); m.scale.setScalar(r / 0.4 * spring(puff / 0.12, 2) * (1 - ease((k - 0.35) / 0.65)))
+      }
       bag.updateMatrix(); hold.updateMatrix()
       reach(other, w.set(-WRIST[0], WRIST[1], WRIST[2]).applyMatrix4(hold.matrix).applyMatrix4(bag.matrix), -0.36, -0.46 - hidden * 0.4, -0.04)
       greet.visible = waving.visible = up > 0.001
@@ -251,7 +276,7 @@ export function makeHand() {
             from.copy(piece.position); job.start = piece.scale.clone()
           }
           const k = job.start!
-          if (t < OVER) { const e = ease((t - SEIZE) / (SHUT - SEIZE + 0.08)); piece.position.lerpVectors(from, v.set(0, -0.004, -0.085), e); piece.scale.copy(k).multiplyScalar(mix(1, job.small, e)) }
+          if (t < OVER) { const e = ease((t - SEIZE) / (SHUT - SEIZE + 0.07)); piece.position.lerpVectors(from, v.set(0, -0.004, -0.085), e); piece.scale.copy(k).multiplyScalar(mix(1, job.small, e)) }
           else {
             if (job.stage === 1) { job.stage = 2; group.updateWorldMatrix(true, true); bag.attach(piece); from.copy(piece.position); job.start = piece.scale.clone() }
             const e = clamp((t - OVER) / (LAND - OVER)); piece.position.lerpVectors(from, MOUTH, e); piece.position.y = mix(from.y, MOUTH.y, e * e); piece.rotation.x += dt * 5; piece.scale.copy(job.start!).multiplyScalar(mix(1, 0.8, e))
