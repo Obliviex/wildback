@@ -4,7 +4,7 @@ import { makeTown } from './buildings.ts'
 import { makeCreatures, RETURNS, type Species } from './creatures.ts'
 import { LEAF, makeClouds, makeEffects, PARTY } from './effects.ts'
 import { R, clamp, coast, dirAt, fromWorld, height, mix, smooth, stand, toWorld } from './globe.ts'
-import { clearness, makeFarCities, makeGround, mixPaints, makeSky, makeWater } from './ground.ts'
+import { clearness, makeFarCities, makeGround, mixPaints, makeSky } from './ground.ts'
 import { clearLand, healAt, healed, lookFrom, material, setGift, setHealed, showEverything, stepHeal, uniforms, untouched } from './heal.ts'
 import { CHURCH, FACTORY, LIGHTHOUSE, OBSTACLES, RUIN, GIFT, HOUSES, JUNK, TOWERS, nextPiece, PIECES, type Junk } from './layout.ts'
 import { makeJunk, models } from './junk.ts'
@@ -12,6 +12,7 @@ import { makeLawn, paintGround, paintTall } from './lawn.ts'
 import { plan } from './plan.ts'
 import { makeStreets } from './street.ts'
 import { makePlants, TREES } from './plants.ts'
+import { makeWater } from './water.ts'
 
 export type Mode = 'idle' | 'focus' | 'paused' | 'break'
 type Events = {
@@ -43,7 +44,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   const streets = makeStreets(); took('streets')
   const plants = makePlants(); took('plants')
   paintGround(); took('paint')
-  const junk = makeJunk(), water = makeWater(), air = makeSky(), life = makeCreatures(), fx = makeEffects(), clouds = makeClouds(), cities = makeFarCities()
+  const junk = makeJunk(), water = makeWater([town.group, streets.group], town.derrick), air = makeSky(), life = makeCreatures(), fx = makeEffects(), clouds = makeClouds(), cities = makeFarCities()
   took('rest'); paintTall(); took('tall')
   water.sun.copy(sunDir); air.u.uSun.value.copy(sunDir)
   scene.add(air.sky, makeGround(), water.group, cities.group, town.group, streets.group, plants, lawn, junk.group, junk.all, junk.litter, life.group, clouds.group, fx.group, air.air)
