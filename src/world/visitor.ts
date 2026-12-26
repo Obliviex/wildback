@@ -5,7 +5,7 @@ import { floorAt, type Spot } from './layout.ts'
 import { obstacles } from './walk.ts'
 
 /** Something you could reach for. `at` is where it is in the world. */
-export type Target = { kind: 'person' | 'animal' | 'bit' | 'junk'; id: number; name: string; at: Vector3; thing: unknown }
+export type Target = { kind: 'person' | 'animal' | 'bit' | 'junk' | 'bin'; id: number; name: string; at: Vector3; thing: unknown }
 type Hooks = {
   still(): boolean
   /** The best thing to reach for along a line of sight. */

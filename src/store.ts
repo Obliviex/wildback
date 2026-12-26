@@ -18,7 +18,7 @@ export type Data = {
   /** Cities healed before the one you are in now. */
   planet: { healed: number }
   /** Small litter picked up by hand: how much in all, and which bits in the city you are in. */
-  litter: { city: number; ids: number[]; total: number; v: number }
+  litter: { city: number; ids: number[]; total: number; v: number; /** How many are in your bag right now. */ bag?: number }
   days: Record<string, number>
   sessions: Session[]
   pads: Pad[]

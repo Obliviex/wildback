@@ -51,6 +51,7 @@ const makeWorld = () => createWorld($<HTMLCanvasElement>('#world'), {
   aim: (t, x, y) => stroll.aim(t, x, y),
   met: (w) => stroll.talk(w),
   picked: (id, name) => stroll.picked(id, name),
+  full: () => stroll.full(), emptied: () => stroll.emptied(),
   stepped: () => sound.step(), jumped: () => sound.jump(),
   placed(place) { data.bay.at = place; save(data); if (data.timer.phase !== 'break') toast('Cleaning here next', 'spot') },
 }, still)

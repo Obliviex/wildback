@@ -1,6 +1,6 @@
 // The screen while you walk around: what is within reach, the sack, and talking to people.
-import { Footprints, Trash2, X } from 'lucide'
-import { $, h, plural, svg } from './dom.ts'
+import { ArrowUp, Footprints, Trash2, X } from 'lucide'
+import { $, h, svg } from './dom.ts'
 import type { Sound } from './music.ts'
 import type { Data } from './store.ts'
 import { chat, who, type Line, type Place } from './talk.ts'
@@ -9,18 +9,25 @@ import type { Someone, World } from './world/world.ts'
 import type { Target } from './world/visitor.ts'
 
 type Needs = { world(): World; data: Data; sound: Sound; still(): boolean; place(): Place; changed(): void; save(): void }
-const FULL = 40
+/** How many pieces fit in the bag. */
+export const FULL = 25
 export function makeStroll(o: Needs) {
   const box = $('#stroll'), touch = matchMedia('(pointer: coarse)')
   const reach = h('div', { class: 'reach', hidden: true }, h('i'), h('span')), dot = h('i', { class: 'dot', 'aria-hidden': 'true' }), sack = h('b'), hint = h('span', { class: 'hint' })
   const bar = h('div', { class: 'card strollbar' }, h('span', { class: 'sack' }, svg(Trash2), sack), hint, h('button', { class: 'round', 'aria-label': 'Stop walking', 'data-tip': 'Stop walking', onclick: () => { o.sound.click(); leave() } }, svg(X)))
+  const arrow = h('i', { class: 'way', 'aria-hidden': 'true' }, svg(ArrowUp)), far = h('span', { class: 'far' })
+  const warn = h('div', { class: 'card fullbag', hidden: true }, svg(Trash2), h('div', { role: 'status' }), h('span', { class: 'to' }, arrow, far))
   const met = new Map<string, number>()
   let talking: Someone | null = null, shown = '', half = 60
 
   function count() {
-    const n = o.data.litter.ids.length
-    sack.textContent = String(n); sack.setAttribute('aria-label', `${plural(n, 'piece')} of litter picked up here`)
-    if (o.world().walk.on) o.world().walk.sack = n ? 0.12 + 0.88 * ((n % FULL) / FULL) : 0
+    const n = Math.min(FULL, o.data.litter.bag ?? 0), full = n >= FULL
+    sack.textContent = `${n}/${FULL}`; sack.setAttribute('aria-label', `${n} of ${FULL} pieces in your bag`)
+    if (o.world().walk.on) o.world().walk.sack = n ? 0.12 + 0.88 * (n / FULL) : 0
+    if (full === warn.hidden) {
+      warn.hidden = !full; bar.classList.toggle('brim', full)
+      warn.querySelector('[role=status]')!.replaceChildren(...(full ? [h('b', {}, 'Your bag is full'), 'Empty your trash in a trash can'] : []))
+    }
   }
   function hints() {
     const idle = o.data.timer.phase === 'idle'
@@ -29,7 +36,7 @@ export function makeStroll(o: Needs) {
   function enter() {
     const w = o.world()
     if (w.walk.on) return
-    box.replaceChildren(dot, reach, bar); box.hidden = false
+    box.replaceChildren(dot, reach, bar, warn); box.hidden = false
     document.body.classList.add('walking')
     w.walk.enter(); count(); hints()
     addEventListener('keydown', keys, true)
@@ -53,7 +60,11 @@ export function makeStroll(o: Needs) {
   /** Points out what you could reach for. Called every frame. */
   function aim(t: Target | null, x: number, y: number) {
     if (!o.world().walk.on || !box.isConnected) return
-    dot.hidden = !o.world().walk.centred
+    dot.hidden = !o.world().walk.centred; reach.classList.toggle('mid', !dot.hidden)
+    if (!warn.hidden) {
+      const b = o.world().walk.bin
+      if (b) { arrow.style.transform = `rotate(${b.turn.toFixed(2)}rad)`; const s = b.far < 3 ? 'Right here' : `${Math.round(b.far)} m away`; if (far.textContent !== s) far.textContent = s }
+    }
     if (!t || talking) { if (shown) { shown = ''; reach.hidden = true; dot.classList.remove('on') } return }
     const key = `${t.kind}${t.id}${o.data.timer.phase}${o.data.timer.running}`
     if (key !== shown) {
@@ -63,6 +74,7 @@ export function makeStroll(o: Needs) {
         t.kind === 'person' ? ['Talk to ', h('b', {}, who(w.seed, w.skip).name)]
         : t.kind === 'animal' ? ['Say hello to the ', h('b', {}, t.name === 'songbird' ? 'bird' : t.name)]
         : t.kind === 'bit' ? ['Pick up the ', h('b', {}, t.name)]
+        : t.kind === 'bin' ? [h('b', {}, 'Empty your trash'), ' here']
         : [h('b', {}, t.name), running ? ' · clean this next' : ' · takes a minute of focus']))
       reach.hidden = false; reach.dataset.kind = t.kind; half = reach.querySelector('span')!.offsetWidth / 2 + 14; dot.classList.add('on')
     }
@@ -105,10 +117,13 @@ export function makeStroll(o: Needs) {
     toggle() { if (o.world().walk.on) leave(); else enter() },
     picked(id: number, _name: string) {
       const l = o.data.litter
-      if (!l.ids.includes(id)) { l.ids.push(id); l.total++ }
+      if (!l.ids.includes(id)) { l.ids.push(id); l.total++; l.bag = Math.min(FULL, (l.bag ?? 0) + 1); if (l.bag === FULL) o.sound.grow() }
       o.sound.pick(); o.save(); count()
       sack.parentElement!.animate?.([{ transform: 'scale(1.25)' }, { transform: 'none' }], o.still() ? 0 : 320)
     },
+    /** There is no room for another piece. */
+    full() { o.sound.clank(); warn.animate?.([{ transform: 'none' }, { transform: 'translateX(-9px)' }, { transform: 'translateX(9px)' }, { transform: 'none' }], o.still() ? 0 : 260) },
+    emptied() { o.data.litter.bag = 0; o.sound.clank(); o.sound.pop(1); o.save(); count() },
     /** The animals that have come back so far. */
     home: (cleared: number) => RETURNS.filter((r) => cleared >= r.at).map((r) => r.name),
   }

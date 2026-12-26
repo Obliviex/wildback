@@ -3,7 +3,7 @@ import { Group, Matrix4, Mesh, Vector3 } from 'three'
 import { coast, height, rng, stand, streamX } from './globe.ts'
 import { BEDS } from './buildings.ts'
 import { material } from './heal.ts'
-import { GIFT, HOUSES, LIGHTHOUSE, OBSTACLES, PLAZA, ROADS, blocked, nearPier, roadDistance } from './layout.ts'
+import { BINS, GIFT, HOUSES, LIGHTHOUSE, OBSTACLES, PLAZA, ROADS, blocked, nearPier, roadDistance } from './layout.ts'
 import { plan } from './plan.ts'
 import { Shape, type V3 } from './shape.ts'
 
@@ -93,7 +93,7 @@ export function makeStreets() {
         at(x, z, face + (side > 0 ? Math.PI : 0) + (rand() - 0.5) * 0.3)
         const w = rand()
         if (w < 0.4) { const many = 1 + Math.floor(rand() * 3); for (let k = 0; k < many; k++) { const px = (k - (many - 1) / 2) * 0.46, size = 0.8 + rand() * 0.6, p = new Vector3(px, 0, 0).applyMatrix4(big.base); pot(px, 0, size); BEDS.push({ x: x + (p.x - x), z: z + (p.z - z), h: height(x, z) + 0.33 * size, size: 0.26 * size, kind: rand() < 0.5 ? 'flowers' : 'bush', start: 0.25 + rand() * 0.35 }) } solid(x, z, 0.28 + many * 0.16) }
-        else if (w < 0.55) { bicycle(); solid(x, z, 0.5) } else if (w < 0.68) { crates(); solid(x, z, 0.5) } else if (w < 0.78) { bins(); solid(x, z, 0.5) } else if (w < 0.9) { barrel(); solid(x, z, 0.3) } else { sign(); solid(x, z, 0.15) }
+        else if (w < 0.55) { bicycle(); solid(x, z, 0.5) } else if (w < 0.68) { crates(); solid(x, z, 0.5) } else if (w < 0.78) { bins(); solid(x, z, 0.5); BINS.push({ x, z }) } else if (w < 0.9) { barrel(); solid(x, z, 0.3) } else { sign(); solid(x, z, 0.15) }
       }
     }
     if (line.length > 1) poles.push(line)
@@ -117,6 +117,15 @@ export function makeStreets() {
     const x = -62 + rand() * 124, z = coast(x) - 3.4 - rand() * 2.4
     if (nearPier(x, 4.5) || Math.abs(x - streamX(z)) < 8 || Math.abs(x - GIFT.x) < 7 || Math.hypot(x - LIGHTHOUSE.x, z - LIGHTHOUSE.z) < 12 || !free(x, z, 1.6)) continue
     at(x, z, rand() * 6.3, 0.02); boat(pick(['#4f7f8c', '#a5523f', '#c9a352', '#5f7a55'])); solid(x, z, 1.1); n++
+  }
+  // ---- More trash cans, so there is always one a short walk away ----
+  for (const road of ROADS) for (let i = 1; i < road.length; i++) {
+    const a = road[i - 1], b = road[i], len = Math.hypot(b.x - a.x, b.z - a.z), dx = (b.x - a.x) / len, dz = (b.z - a.z) / len
+    for (let s = 0.4; s < len; s += 0.8) for (const side of [1, -1]) {
+      const x = a.x + dx * s - dz * side * 1.95, z = a.z + dz * s + dx * side * 1.95
+      if (coast(x) - z < 9.2 || Math.hypot(x, z) > 90 || BINS.some((o) => Math.hypot(o.x - x, o.z - z) < 20) || roadDistance(x, z) < 1.7 || !free(x, z, 0.5)) continue
+      at(x, z, Math.atan2(-dz, dx) + (side > 0 ? Math.PI : 0)); bins(); solid(x, z, 0.5); BINS.push({ x, z })
+    }
   }
   function boat(c: string) {
     const ribs = 9, half = (t: number) => 0.52 * Math.sin(Math.PI * Math.min(1, t * 0.86 + 0.14)) ** 0.75

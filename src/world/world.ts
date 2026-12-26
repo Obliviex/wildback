@@ -6,7 +6,7 @@ import { LEAF, makeClouds, PUFF_HIDES, makeEffects, PARTY } from './effects.ts'
 import { R, clamp, coast, dirAt, fromWorld, height, mix, smooth, stand, toWorld } from './globe.ts'
 import { clearness, makeFarCities, makeGround, mixPaints, makeSky } from './ground.ts'
 import { clearLand, healAt, healed, lookFrom, material, setGift, setHealed, showEverything, stepHeal, uniforms, untouched } from './heal.ts'
-import { FACTORY, floorAt, OBSTACLES, GIFT, JUNK, ROADS, nextPiece, PIECES, type Junk } from './layout.ts'
+import { BINS, FACTORY, floorAt, OBSTACLES, GIFT, JUNK, ROADS, nextPiece, PIECES, type Junk } from './layout.ts'
 import { makeJunk, models } from './junk.ts'
 import { makeLawn, paintGround, paintTall } from './lawn.ts'
 import { plan } from './plan.ts'
@@ -33,6 +33,8 @@ type Events = {
   met?(w: Someone): void
   /** On foot: you picked up a bit of litter, and it landed in the sack. */
   picked?(id: number, name: string): void
+  /** On foot: the sack is too full for another bit, or was just emptied into a trash can. */
+  full?(): void; emptied?(): void
   stepped?(): void; jumped?(): void
 }
 
@@ -359,6 +361,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   // ---- On foot ----
   const KINDS = ['Old tires', 'Oil drums', 'Trash bags', 'Wrecked car', 'Boxes and crates', 'Heap of bottles', 'Broken fridge', 'Dead TVs', 'Paint cans', 'Shopping cart']
   const hand = makeHand(), shift = makeShift(camera), aimed = new Vector3(), toThing = new Vector3()
+  const CRUMBS = ['#c9b48f', '#8a9a7a', '#b8694f', '#d9d2c0'].map((c) => new Color(c))
   let reachable: Target | null = null
   // drawn in the nearest slice of depth, so your arm never pokes into a wall
   hand.group.traverse((o) => { if (!(o instanceof Mesh)) return; o.onBeforeRender = () => renderer.getContext().depthRange(0, 0.05); o.onAfterRender = () => renderer.getContext().depthRange(0, 1) })
@@ -379,6 +382,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
       life.people.everyone.forEach((w, i) => { if (w.shown) consider('person', i, '', w.x, w.z, floorAt(w.x, w.z) + w.size * (w.sit ? 1.1 : 1.45), 3.1, 0.24, w) })
       for (const f of life.flocks) f.list.forEach((b, i) => { if (b.shown > 0.5) consider('animal', i, f.kind, b.x, b.z, Math.max(0, height(b.x, b.z)) + f.size * 0.5, 3.4, 0.16, b) })
       for (const b of junk.loose.near(mx - Math.sin(visit.me.yaw) * 0.9, mz - Math.cos(visit.me.yaw) * 0.9, 1.7)) consider('bit', b.id, b.name, b.x, b.z, b.h + b.size * 0.3, 2.3, 0.26, b)
+      if (hand.full > 0 && !hand.tipping) BINS.forEach((b, i) => consider('bin', i, '', b.x, b.z, height(b.x, b.z) + 0.75, 3, 0.34, b))
       for (const j of JUNK) if (!cleared.has(j.id)) consider('junk', j.id, KINDS[j.kind], j.x, j.z, j.h + 0.5, 3.6, 0.3, j)
       return best
     },
@@ -386,6 +390,13 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
       if (t.kind === 'person') { life.people.hail(t.thing as Someone, visit.me); hand.wave(); visit.face(t.thing as Someone); on.met?.(t.thing as Someone) }
       else if (t.kind === 'animal') { const b = t.thing as Someone; b.hop = 1; on.touched(t.name as Species); if (!still()) fx.burst(t.at.clone(), 7, 2.2, [PARTY[1], PARTY[0]], 0.12) }
       else if (t.kind === 'junk') { choose(t.thing as Junk); on.placed(work); on.touched('junk') }
+      else if (t.kind === 'bin') {
+        if (hand.tipping) return
+        const top = t.at.clone()
+        hand.tip(() => { on.emptied?.(); if (!still()) fx.burst(top, 16, 1.6, CRUMBS, 0.09) })
+      }
+      else if (hand.tipping) return
+      else if (hand.full >= 0.999) on.full?.()
       else {
         const bit = t.thing as { id: number; name: string; x: number; z: number; h: number; size: number }, piece = junk.loose.take(bit.id)
         stand(bit.x, bit.z, bit.h + bit.size * 0.3, 0).decompose(piece.position, piece.quaternion, piece.scale)
@@ -514,6 +525,13 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
       say(w: Someone, seconds: number) { life.people.speak(w, seconds) },
       bye(w: Someone) { if (!still()) joy.heart(toWorld(w.x, w.z, floorAt(w.x, w.z) + w.size * 2, new Vector3()), 0.3, 0.4); life.people.bye(w); hand.wave(); visit.face(null) },
       set sack(v: number) { hand.full = v },
+      /** The nearest trash can: how far, and how much to turn right to face it. */
+      get bin() {
+        const { x, z, yaw } = visit.me, b = BINS.reduce<(typeof BINS)[number] | null>((a, o) => (!a || Math.hypot(o.x - x, o.z - z) < Math.hypot(a.x - x, a.z - z) ? o : a), null)
+        if (!b) return null
+        const dx = b.x - x, dz = b.z - z, s = Math.sin(yaw), c = Math.cos(yaw)
+        return { far: Math.hypot(dx, dz), turn: Math.atan2(dx * c - dz * s, -dx * s - dz * c) }
+      },
       me: visit.me, debug: visit, reach: () => reachable,
     },
     litter: { total: junk.loose.total, set taken(ids: number[]) { junk.loose.setTaken(ids); setHealed(cleared, true) } },

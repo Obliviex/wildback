@@ -15,6 +15,8 @@ export type House = Spot & { turn: number; w: number; d: number; floors: number;
 export const TOWERS: (Spot & { floors: number; r: number; style: 'round' | 'slab' | 'steps' })[] = [], HOUSES: House[] = []
 /** Small things that people and animals have to walk around. */
 export const OBSTACLES: (Spot & { r: number })[] = []
+/** Trash cans, where a full bag can be emptied. */
+export const BINS: Spot[] = []
 export type Junk = Spot & { id: number; kind: number; h: number; turn: number; tilt: number; size: number }
 export const JUNK: Junk[] = []
 // ---- Rubbish: one piece for each minute of focus ----
@@ -40,7 +42,7 @@ const HALL: Record<Hall, number> = { church: 6, glasshouse: 7, clock: 5, wheel: 
 /** Lays out one city, replacing whatever stood here before. */
 export function buildCity(city: number) {
   usePlan(city)
-  for (const list of [PIERS, TURBINES, MEET, ROADS, TOWERS, HOUSES, JUNK, OBSTACLES, BRIDGES, solid]) list.length = 0
+  for (const list of [PIERS, TURBINES, MEET, ROADS, TOWERS, HOUSES, JUNK, OBSTACLES, BINS, BRIDGES, solid]) list.length = 0
   Object.assign(LIGHTHOUSE, plan.light)
   Object.assign(RIG, { x: 20, z: 50 + plan.out })
   const promenade: Spot[] = []

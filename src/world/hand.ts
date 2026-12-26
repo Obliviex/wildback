@@ -184,6 +184,9 @@ export function makeHand() {
 
   // round white puffs jump out of the sack when something lands in it
   const puffs = [[0.5, 1, 0.026], [1.7, 0.75, 0.02], [2.9, 1.1, 0.03], [4.2, 0.8, 0.018], [5.4, 0.95, 0.024]].map(([turn, far, r]) => { const m = put(bag, PUFF); m.visible = false; return { m, turn, far, r } })
+  /** Seconds it takes to tip the sack out, and when everything has fallen. */
+  const TIP_OUT = 1.5, FALLEN = 0.62
+  let tipping = TIP_OUT, spilt: (() => void) | null = null
   let puff = 9, drop = 0, fall = 0, leaning = 0
 
   let clock = 0, aim = 0, eager = 0, pace = 0, shown = 0, drawn = -1, wave = WAVE, queued = false
@@ -246,6 +249,13 @@ export function makeHand() {
       const heavy = 1 + shown * 0.5
       bag.position.set(-0.262 + Math.sin(s.stride + 0.5) * 0.008 * pace, -0.262 - shown * 0.01 + breath - Math.abs(Math.sin(s.stride + 0.35)) * 0.01 * pace * heavy + drop - hidden * 0.42, -0.6)
       bag.rotation.set(0.2 + Math.cos(s.stride + 0.4) * 0.035 * pace, 0.12, leaning * 0.05 - 0.04 + drop * 0.9, 'YXZ')
+      other.scale.z = 1
+      if (tipping < TIP_OUT) { // held up and turned over sideways
+        tipping += dt
+        const k = ease(tipping / 0.42) * ease((TIP_OUT - tipping) / 0.45), shake = k * Math.sin(tipping * 34) * 0.02
+        bag.position.x += 0.1 * k; bag.position.y += 0.17 * k + shake; bag.position.z -= 0.12 * k; bag.rotation.z -= 1.95 * k; bag.rotation.x -= 0.25 * k; other.scale.z = 1 + k
+        if (tipping > FALLEN && spilt) { const f = spilt; spilt = null; f() }
+      }
       bag.visible = other.visible = hidden < 0.98
       if (Math.abs(shown - drawn) > 0.004) { drawn = shown; cloak.fill(shown); inside.position.y = mix(-0.2, -0.018, shown); inside.scale.setScalar(mix(0.86, 1.02, shown)) }
       body.scale.set(1 - drop * 1.6, 1 + drop * 2.4, 1 - drop * 1.6)
@@ -291,6 +301,9 @@ export function makeHand() {
       if (wave < WAVE) wave = Math.max(wave, WAVE - 0.25)
       job = { t: 0, piece, done, size: piece ? piece.scale.clone() : new Vector3(), small: 1, from: new Vector3(), stage: 0 }
     },
+    /** Turns the sack over; `done` is called when it has emptied. */
+    tip(done: () => void) { finish(); tipping = 0; spilt = done },
+    get tipping() { return tipping < TIP_OUT },
     wave() { if (wave >= WAVE) queued = true },
   }
   hand.step(0, { pace: 0, stride: 0, aim: 0 })
