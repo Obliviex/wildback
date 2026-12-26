@@ -11,11 +11,12 @@ import { almond, core, cypress, leaves, oak, palm, pine, wood, type Clump, type 
 
 /** Broad flat blades in a clump; tall ones carry a loose diamond of seed. */
 function reeds(n: number, h: number, w: number, spread: number, low: string, high: string, seed: number, heads?: string) {
+  w *= 0.58; n = Math.round(n * 1.3)
   const r = rng(seed), pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], a = new Color(low), b = new Color(high), s = new Color(heads ?? '#fff')
   const put = (p: number[][], cs: Color[]) => p.forEach((q, i) => { pos.push(...q); nor.push(0, 1, 0); uv.push(0, 0); cs[i].toArray(col, col.length) })
   for (let i = 0; i < n; i++) {
     const t = (i / n) * 6.283 + r(), out = r() * spread, x = Math.cos(t) * out, z = Math.sin(t) * out, H = h * (0.6 + r() * 0.5), lean = (0.1 + r() * 0.28) * H, dx = Math.cos(t) * lean, dz = Math.sin(t) * lean, f = r() * 6.283, sx = Math.cos(f) * w, sz = Math.sin(f) * w
-    const m = a.clone().lerp(b, 0.45), l = [x - sx * 0.5, 0, z - sz * 0.5], k = [x + sx * 0.5, 0, z + sz * 0.5], l2 = [x + dx * 0.35 - sx, H * 0.55, z + dz * 0.35 - sz], k2 = [x + dx * 0.35 + sx, H * 0.55, z + dz * 0.35 + sz], tip = [x + dx, H, z + dz]
+    const m = a.clone().lerp(b, 0.45), l = [x - sx * 0.5, 0, z - sz * 0.5], k = [x + sx * 0.5, 0, z + sz * 0.5], l2 = [x + dx * 0.25 - sx, H * 0.42, z + dz * 0.25 - sz], k2 = [x + dx * 0.25 + sx, H * 0.42, z + dz * 0.25 + sz], tip = [x + dx, H, z + dz]
     put([l, k, k2, l, k2, l2, l2, k2, tip], [a, a, m, a, m, m, m, m, b])
     if (heads && i % 3 === 0) { const g = f + 1.4, u = Math.cos(g), o = Math.sin(g), y = H * (0.3 + r() * 0.3), px = x + dx * 0.3, pz = z + dz * 0.3; put([[px, y, pz], [px + u * 0.36 - o * 0.09, y + 0.34, pz + o * 0.36 + u * 0.09], [px + u * 0.36 + o * 0.09, y + 0.3, pz + o * 0.36 - u * 0.09], [px + u * 0.36 - o * 0.09, y + 0.34, pz + o * 0.36 + u * 0.09], [px + u * 0.95, y + 0.36, pz + o * 0.95], [px + u * 0.36 + o * 0.09, y + 0.3, pz + o * 0.36 - u * 0.09]], [m, m, m, m, b, m]) }
     if (heads && i % 2 === 0) for (let j = 0; j < 5; j++) {

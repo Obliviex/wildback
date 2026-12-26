@@ -1,6 +1,8 @@
 // What the app remembers, kept on this Mac only.
 import { MINUTE, idle, type TimerState } from './timer.ts'
 import { CITIES, PIECES, buildCity, nextPiece } from './world/layout.ts'
+/** Raise this when a change to the cities or to where litter lies gives the bits other numbers: what was picked up is then forgotten, but still counted. */
+export const LITTER = 1
 
 export type Session = { at: number; task: string; ms: number; done: boolean; pieces: number }
 export type Pad = { id: string; name: string; color: string; sites: { name: string; url: string }[]; apps: { name: string; path: string }[] }
@@ -12,7 +14,7 @@ export type Data = {
   /** Cities healed before the one you are in now. */
   planet: { healed: number }
   /** Small litter picked up by hand: how much in all, and which bits in the city you are in. */
-  litter: { city: number; ids: number[]; total: number }
+  litter: { city: number; ids: number[]; total: number; v: number }
   days: Record<string, number>
   sessions: Session[]
   pads: Pad[]
@@ -22,7 +24,7 @@ export type Data = {
 const KEY = 'wildback'
 const fresh = (): Data => ({
   version: 1, focus: 25, rest: 5, task: '', pad: '', music: 0.6, sounds: true, calm: null, autoBreak: false,
-  bay: { ms: 0, cleared: [] }, planet: { healed: 0 }, litter: { city: 0, ids: [], total: 0 }, days: {}, sessions: [], timer: idle(), seen: false,
+  bay: { ms: 0, cleared: [] }, planet: { healed: 0 }, litter: { city: 0, ids: [], total: 0, v: LITTER }, days: {}, sessions: [], timer: idle(), seen: false,
   pads: [
     { id: 'school', name: 'School', color: '#ffc93c', sites: [{ name: 'Google Docs', url: 'https://docs.google.com' }, { name: 'Wikipedia', url: 'https://www.wikipedia.org' }], apps: [] },
     { id: 'editing', name: 'Editing', color: '#ff7e67', sites: [{ name: 'YouTube', url: 'https://www.youtube.com' }], apps: [] },

@@ -79,8 +79,8 @@ export function setHealed(cleared: ReadonlySet<number>, instantly = false) {
   for (const s of SEA) if (n >= s.at) paint(s, s.r, 1)
   if (n >= PIECES) for (let k = 0; k < N * N; k++) target[k] = Math.max(target[k], smooth(136, 108, Math.hypot(at(k % N), at(Math.floor(k / N)))))
   moving = true
-  thinAll()
   if (instantly) { now.set(target); write() }
+  thinAll()
 }
 function write() {
   const data = healed.image.data as Uint8Array

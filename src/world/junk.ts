@@ -1,7 +1,7 @@
 // 200 pieces of rubbish, one for each minute, and the litter and heaps that fade with them.
 import { BufferGeometry, CircleGeometry, Color, Euler, Group, IcosahedronGeometry, InstancedMesh, LatheGeometry, Matrix4, Mesh, type Object3D, PlaneGeometry, Vector2, Vector3 } from 'three'
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
-import { coast, height, rng, stand } from './globe.ts'
+import { clamp, coast, height, rng, stand } from './globe.ts'
 import { healAt, material, shadowMaterial, thin } from './heal.ts'
 import { blocked, HOUSES, JUNK, PLAZA, roadDistance } from './layout.ts'
 import { Shape, type V3 } from './shape.ts'
@@ -48,11 +48,12 @@ const lay = (s: Shape, n: number, color: string, at: V3, size: V3, turn?: V3) =>
 const pick = <T,>(r: () => number, list: readonly T[]) => list[Math.floor(r() * list.length)]
 
 /** Dirt gathers low down, dust settles on top and paint fades unevenly, so nothing looks new. */
-function worn(s: Shape, n = 0, dirt = 0.5, reach = 0.42): BufferGeometry {
-  const g = s.build().scale(METRE, METRE, METRE), p = g.attributes.position, c = g.attributes.color, m = g.attributes.normal, k = new Color(), dust = new Color('#a8977d'), mud = new Color('#54483c')
+function worn(s: Shape, n = 0, dirt = 0.5, reach = 0.42, rusty = false): BufferGeometry {
+  const g = s.build().scale(METRE, METRE, METRE), p = g.attributes.position, c = g.attributes.color, m = g.attributes.normal, k = new Color(), dust = new Color('#a8977d'), mud = new Color('#54483c'), rust = new Color('#7d4428')
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i), low = Math.max(0, 1 - y / reach), blot = swell(x * 1.6, y * 1.9, z * 1.6, n + 4)
     k.fromBufferAttribute(c, i).lerp(mud, Math.min(0.8, low * low * dirt + Math.max(0, blot) * 0.18)).lerp(dust, Math.max(0, m.getY(i)) * 0.16 + 0.04).multiplyScalar(1 + blot * 0.09)
+    if (rusty) k.lerp(rust, clamp((swell(x * 4.3, y * 1.3, z * 4.3, n + 11) - 0.05) * 3) * 0.75) // in streaks, down the sides
     c.setXYZ(i, k.r, k.g, k.b)
   }
   return g
@@ -295,7 +296,7 @@ const second = [
   () => trolley(true),
 ]
 /** The first version of each kind, and then the second. */
-export const models = [...built, ...second].map((make, k) => ({ build: () => worn(make(), k) }))
+export const models = [...built, ...second].map((make, k) => ({ build: () => worn(make(), k, 0.5, 0.42, k % 10 === 1 || k % 10 === 9) }))
 const version = (j: { id: number; kind: number }) => j.kind + (j.id % 2) * 10
 
 /** A small thing lying about that can be picked up by hand. `h` is the ground (or water) it lies on, `size` its longest side. */

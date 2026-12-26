@@ -2,7 +2,7 @@
 import { Color, DirectionalLight, HemisphereLight, Mesh, PCFShadowMap, PerspectiveCamera, Quaternion, Raycaster, Scene, Vector2, Vector3, WebGLRenderer } from 'three'
 import { makeTown } from './buildings.ts'
 import { makeCreatures, RETURNS, type Species } from './creatures.ts'
-import { LEAF, makeClouds, makeEffects, PARTY } from './effects.ts'
+import { LEAF, makeClouds, PUFF_HIDES, makeEffects, PARTY } from './effects.ts'
 import { R, clamp, coast, dirAt, fromWorld, height, mix, smooth, stand, toWorld } from './globe.ts'
 import { clearness, makeFarCities, makeGround, mixPaints, makeSky } from './ground.ts'
 import { clearLand, healAt, healed, lookFrom, material, setGift, setHealed, showEverything, stepHeal, uniforms, untouched } from './heal.ts'
@@ -15,6 +15,8 @@ import { makeStreets } from './street.ts'
 import { makePlants, TREES } from './plants.ts'
 import { makeWater } from './water.ts'
 import { makeHand } from './hand.ts'
+import { makeJoy } from './joy.ts'
+import { setCleared } from './walk.ts'
 import { LENS, makeShift, makeVisitor, type Target } from './visitor.ts'
 
 export type Someone = ReturnType<typeof makeCreatures>['people']['everyone'][number]
@@ -57,9 +59,10 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   paintGround(); took('paint')
   const junk = makeJunk(), water = makeWater([town.group, streets.group], town.derrick), air = makeSky(), life = makeCreatures(), fx = makeEffects(), clouds = makeClouds(), cities = makeFarCities()
   took('rest'); paintTall(); took('tall')
+  const joy = makeJoy()
   const sight = makeSight([town.group]); took('sight')
   water.sun.copy(sunDir); air.u.uSun.value.copy(sunDir)
-  scene.add(air.sky, makeGround(), water.group, cities.group, town.group, streets.group, plants, lawn, junk.group, junk.all, junk.litter, life.group, clouds.group, fx.group, air.air)
+  scene.add(air.sky, makeGround(), water.group, cities.group, town.group, streets.group, plants, lawn, junk.group, junk.all, junk.litter, life.group, clouds.group, fx.group, joy.group, air.air)
 
   const giftPiece = new Mesh(models[0].build(), material({ clean: true }))
   giftPiece.castShadow = true
@@ -68,6 +71,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   let frames = 0, film = false, giftTime = -1
 
   let cleared = new Set<number>(), work = { x: 6, z: 4 }, current: Junk | undefined, minute = 0, mode: Mode = 'idle'
+  setCleared(cleared)
   let clear = 0, slow = 1, time = 0, compare: number | null = null, lastTouch = -99, clock = 0
   const STEP = PIECES / 6
   const reached = [0, 0, 0, 0, 0, 0] // each sixth of the job, easing from 0 to 1
@@ -175,14 +179,18 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     for (const p of popping) {
       p.t += dt
       const t = p.t, j = p.j
-      if (t < 0.28) { const k = t / 0.28; junk.pose(j.id, 1.5 - k * 0.35, 1.4, 1 + k * 0.12, 1 - k * 0.3) }
-      else if (t < 0.85) { const k = (t - 0.28) / 0.57; junk.pose(j.id, 1.15 + k * (2 - k) * 5.5, 1.4 + k * 9, Math.max(0.01, 1 - k * k), 1.25 - k * 0.25) }
+      // down it comes with a thump, a cloud covers it, and the cloud opens on clean ground
+      if (t < 0.12) { const k = t / 0.12; junk.pose(j.id, 1.5 - k * k * 1.4, 1.4, 1 + k * 0.1, 1 - k * k * 0.25) }
+      else if (t < 0.12 + PUFF_HIDES) junk.pose(j.id, 0.1, 1.4, 1.1, 0.75)
       else junk.pose(j.id, 0, 0, 0)
-      if (t > 0.3 && !p.done) {
+      if (t > 0.12 && !p.done) {
         p.done = true
         setHealed(cleared)
-        fx.burst(toWorld(j.x, j.z, j.h + 1, at), mode === 'focus' ? 14 : 24, 6, LEAF, 0.42)
-        fx.ring(j.x, j.z, 7, 1.3)
+        if (!still()) {
+          fx.puff(j.x, j.z, j.kind === 3 ? 3.4 : 2.1, 0.55)
+          fx.burst(toWorld(j.x, j.z, j.h + 1, at), 9, 4, LEAF, 0.34)
+          joy.heart(toWorld(j.x, j.z, j.h + 2, at), 0.95)
+        }
         on.popped(j, count())
       }
     }
@@ -204,6 +212,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     town.wheels.forEach((w) => { w.m.rotation.z -= d * w.speed * (still() ? 0.2 : 1) * smooth(0.1, 0.6, clear) })
     town.boats.forEach((b, i) => { toWorld(b.x, b.z, Math.sin(time * 1.1 + i * 2) * 0.14 - 0.05, b.m.position); b.m.quaternion.copy(b.m.userData.home as Quaternion); b.m.rotateZ(Math.sin(time * 0.9 + i) * 0.06); b.m.rotateX(Math.sin(time * 0.7 + i * 3) * 0.04) })
     life.step(still() ? d * 0.4 : d, count(), uniforms.uPointer.value.y > -900 ? { x: uniforms.uPointer.value.x, z: uniforms.uPointer.value.z } : null, camera, visit.on ? visit.me : null)
+    joy.step(dt, camera.position)
     fx.step(dt, (hard) => on.touched('ball', hard))
 
     shift.step(dt)
@@ -290,7 +299,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     if (gone) return
     requestAnimationFrame(loop) // the browser stops calling this while the window is hidden
     // full speed only while something is being played with; a steady, cool pace the rest of the time
-    const lively = film || visit.on || shift.moving || clock - lastTouch < 4 || fx.busy || Math.abs(goal.dist - cam.dist) > 2 || Math.hypot(goal.x - cam.x, goal.z - cam.z) > 1
+    const lively = film || visit.on || shift.moving || clock - lastTouch < 4 || fx.busy || joy.busy || Math.abs(goal.dist - cam.dist) > 2 || Math.hypot(goal.x - cam.x, goal.z - cam.z) > 1
     if (!lively && t < due) return
     due = t + 1000 / 30 - 6
     const dt = Math.min(0.06, (t - last) / 1000 || 0.016)
@@ -326,6 +335,8 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   const KINDS = ['Old tires', 'Oil drums', 'Trash bags', 'Wrecked car', 'Boxes and crates', 'Heap of bottles', 'Broken fridge', 'Dead TVs', 'Paint cans', 'Shopping cart']
   const hand = makeHand(), shift = makeShift(camera), aimed = new Vector3(), toThing = new Vector3()
   let reachable: Target | null = null
+  // drawn in the nearest slice of depth, so your arm never pokes into a wall
+  hand.group.traverse((o) => { if (!(o instanceof Mesh)) return; o.onBeforeRender = () => renderer.getContext().depthRange(0, 0.05); o.onAfterRender = () => renderer.getContext().depthRange(0, 1) })
   scene.add(camera); camera.add(hand.group); hand.group.visible = false
   const visit = makeVisitor(canvas, {
     still, ground, others: life.people.everyone, stepped: () => on.stepped?.(),
@@ -471,7 +482,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
       free: visit.free,
       /** Somebody talks for this long. */
       say(w: Someone, seconds: number) { life.people.speak(w, seconds) },
-      bye(w: Someone) { life.people.bye(w); hand.wave(); visit.face(null) },
+      bye(w: Someone) { if (!still()) joy.heart(toWorld(w.x, w.z, floorAt(w.x, w.z) + w.size * 2, new Vector3()), 0.3, 0.4); life.people.bye(w); hand.wave(); visit.face(null) },
       set sack(v: number) { hand.full = v },
       me: visit.me, debug: visit, reach: () => reachable,
     },
@@ -494,7 +505,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     /** Shows a saved bay straight away. */
     load(ids: number[], from?: { x: number; z: number }) {
       for (const j of JUNK) junk.pose(j.id, 0, 0, ids.includes(j.id) ? 0 : 1)
-      cleared = new Set(ids)
+      cleared = new Set(ids); setCleared(cleared)
       popping.length = 0
       if (from) work = from
       setHealed(cleared, true)

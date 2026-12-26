@@ -5,7 +5,7 @@ import { BookOpen, Check, ChevronsLeftRight, Globe, Layers, Minus, Music, Pause,
 import { $, duration, h, plural, svg } from './dom.ts'
 import { playFilm, SHOTS } from './film.ts'
 import { makeSound } from './music.ts'
-import { dayKey, lastWeek, load, save, streak, travel, type Pad } from './store.ts'
+import { LITTER, dayKey, lastWeek, load, save, streak, travel, type Pad } from './store.ts'
 import { makeStroll } from './stroll.ts'
 import { clock, finished, idle, MINUTE, pause, remaining, resume, settle, start } from './timer.ts'
 import * as layout from './world/layout.ts'
@@ -371,7 +371,7 @@ async function film() {
 function settleIn(fromSpace: boolean) {
   inSpace = false
   world.gift('keep')
-  if (data.litter.city !== data.planet.healed) data.litter = { city: data.planet.healed, ids: [], total: data.litter.total }
+  if (data.litter.city !== data.planet.healed || data.litter.v !== LITTER) data.litter = { city: data.planet.healed, ids: [], total: data.litter.total, v: LITTER }
   world.load(data.bay.cleared, data.bay.at)
   world.litter.taken = data.litter.ids
   world.minute = (data.bay.ms % MINUTE) / MINUTE
