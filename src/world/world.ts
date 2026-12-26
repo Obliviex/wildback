@@ -10,6 +10,7 @@ import { CHURCH, FACTORY, LIGHTHOUSE, RUIN, GIFT, HOUSES, JUNK, TOWERS, nextPiec
 import { makeJunk, models } from './junk.ts'
 import { makeLawn, paintGround, paintTall } from './lawn.ts'
 import { plan } from './plan.ts'
+import { makeStreets } from './street.ts'
 import { makePlants, TREES } from './plants.ts'
 
 export type Mode = 'idle' | 'focus' | 'paused' | 'break'
@@ -39,12 +40,13 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   clearLand(); mixPaints()
   const lawn = makeLawn()
   const town = makeTown(); took('town')
+  const streets = makeStreets(); took('streets')
   const plants = makePlants(); took('plants')
   paintGround(); took('paint')
   const junk = makeJunk(), water = makeWater(), air = makeSky(), life = makeCreatures(), fx = makeEffects(), clouds = makeClouds(), cities = makeFarCities()
   took('rest'); paintTall(); took('tall')
   water.sun.copy(sunDir); air.u.uSun.value.copy(sunDir)
-  scene.add(air.sky, makeGround(), water.group, cities.group, town.group, plants, lawn, junk.group, junk.all, junk.litter, life.group, clouds.group, fx.group, air.air)
+  scene.add(air.sky, makeGround(), water.group, cities.group, town.group, streets.group, plants, lawn, junk.group, junk.all, junk.litter, life.group, clouds.group, fx.group, air.air)
 
   const giftPiece = new Mesh(models[0].build(), material({ clean: true }))
   giftPiece.castShadow = true
@@ -93,7 +95,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1
     camera.setViewOffset(w, h, -w * aside, h * lift, w, h)
     camera.updateProjectionMatrix()
-    lookFrom(camera, cam.dist)
+    lookFrom(camera, cam.dist); streets.near(camera.position)
     const space = smooth(230, 1240, camera.position.distanceTo(centre) - R)
     air.u.uSpace.value = space
     air.u.uUp.value.copy(camera.position).sub(centre).normalize()

@@ -15,6 +15,11 @@ const kindOf = (i: number) => KIND[(i + Math.floor(i / 40)) % 5]
 /** What the cities are called. The second word is also the shape of the coast. */
 export const cityName = (i: number) => `${FIRST[i % 40]} ${kindOf(i)}`
 
+/** Sun-faded paint: every colour leans a little towards the same warm grey, so that a whole town belongs together. */
+const faded = (hex: string, much: number) => {
+  const n = parseInt(hex.slice(1), 16), to = [0xb9, 0xa8, 0x92]
+  return '#' + [n >> 16, (n >> 8) & 255, n & 255].map((v, i) => Math.round(v + (to[i] - v) * much).toString(16).padStart(2, '0')).join('')
+}
 type Look = { walls: string[]; roofs: string[]; trim: string[]; tower: string[]; glass: [string, string]; ledge: string; flat: number }
 const LOOKS: Look[] = [
   { walls: ['#fff6e6', '#ffe7c4', '#ffd9b0', '#fbc9a4', '#f7e3b4', '#ffffff', '#ffc9ae', '#cfe8e4', '#ffe08f'], roofs: ['#e8744a', '#d9623f', '#ef8a55', '#c9573d'], trim: ['#2f9c95', '#3b7dbd', '#e2574c', '#f2a63b', '#4b9e5f', '#7566b8'], tower: ['#f3dcb8', '#9fbcc4', '#f0b896', '#f7ecd8'], glass: ['#7cc3cf', '#8ed0d4'], ledge: '#fff3dd', flat: 0.42 },
@@ -29,6 +34,7 @@ const LOOKS: Look[] = [
   // warm sandstone
   { walls: ['#ecd3ac', '#e2c396', '#f3e0c0', '#d8b48c', '#f0cfb0'], roofs: ['#c98f62', '#b87c54', '#d6a274'], trim: ['#2f8f8a', '#1f7a80', '#a85a3c', '#4a8f9c'], tower: ['#ead2aa', '#dcbb8e', '#f3e3c6', '#cfa884'], glass: ['#5fb0ac', '#7fc4bc'], ledge: '#f8ead0', flat: 0.88 },
 ]
+for (const l of LOOKS) { l.walls = l.walls.map((c) => faded(c, 0.14)); l.roofs = l.roofs.map((c) => faded(c, 0.2)); l.trim = l.trim.map((c) => faded(c, 0.3)); l.tower = l.tower.map((c) => faded(c, 0.18)); l.ledge = faded(l.ledge, 0.12); l.glass = [faded(l.glass[0], 0.3), faded(l.glass[1], 0.25)] }
 type Land = { grass: [string, string, string]; lush: [string, string]; sand: string; wet: string; path: string; clay: string; rock: string }
 const GOLD: Land = { grass: ['#efbe58', '#e5ad4a', '#f5cb70'], lush: ['#bdb052', '#97994a'], sand: '#ecd09c', wet: '#cfb48e', path: '#ecc48e', clay: '#dfa878', rock: '#c9a58c' }
 const LANDS: Land[] = [
