@@ -2,92 +2,176 @@
 import { Color, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Quaternion, Vector3 } from 'three'
 import { BENCHES } from './buildings.ts'
 import { clamp, coast, height, mix, rng, stand, toWorld } from './globe.ts'
-import { healAt, inView, material, shadowMaterial } from './heal.ts'
-import { MEET, PLAZA, ROADS, type Spot } from './layout.ts'
+import { ARM, EYE, HEAD, LEG, MOUTH, REACH, SKIRT, TORSO, strideOf, personShadow, personSkin, skin } from './body.ts'
+import { healAt, inView, material } from './heal.ts'
+import { JUNK, MEET, OBSTACLES, PLAZA, ROADS, type Spot } from './layout.ts'
+import { bend, obstacles } from './walk.ts'
 import { Shape } from './shape.ts'
 
-const SHIRTS = ['#e2574c', '#f3b63f', '#3f8fa8', '#f0855d', '#7b6bb0', '#5d8a5a'], SKIN = ['#e3a67c', '#b9744c', '#8a5539', '#f0bf98', '#6b4230'], HAIR = ['#33262a', '#6d4230', '#c98d45', '#d9d2cb'], LOWER = ['#3f5f9a', '#c9a878', '#5b4a5c', '#e8dcc4']
-// which part of the body a vertex belongs to; the shader moves each part around its joints
-const TORSO = 0, THIGH = 1, SHIN = 2, UPPER = 3, FORE = 4, HEAD = 5, MOUTH = 6
+const SHIRTS = ['#e2574c', '#f3b63f', '#3f8fa8', '#f0855d', '#7b6bb0', '#5d8a5a', '#f4ead6', '#d9688a', '#4f6fa8'], SKIN = ['#e3a67c', '#b9744c', '#8a5539', '#f0bf98', '#6b4230', '#cf8f63'], HAIR = ['#33262a', '#6d4230', '#c98d45', '#cfc7c0', '#4a2f28', '#a5502f'], LOWER = ['#3f5f9a', '#c9a878', '#5b4a5c', '#e8dcc4', '#4f6b58']
+const shade = (color: string, k: number) => '#' + new Color(color).multiplyScalar(k).getHexString()
 
-function person(i: number) {
-  const s = new Shape(), shirt = SHIRTS[i % 6], skin = SKIN[(i * 3) % 5], hair = HAIR[(i * 7) % 4], lower = LOWER[(i * 5) % 4], nose = '#' + new Color(skin).multiplyScalar(0.84).getHexString(), skirt = i % 4 === 2
-  const part = (id: number, side = 0) => { s.limb = [id, side, 0, 0] }
-  const long = i % 3 === 1, shoe = ['#4a5f8f', '#a5523f', '#5b4a44', '#f6ecd8'][i % 4]
+/** One of the twelve people of the town, 1.8 tall. */
+export function person(i: number) {
+  const s = new Shape(), shirt = SHIRTS[(i * 4) % 9], flesh = SKIN[(i * 5 + 3) % 6], hair = i === 5 || i === 11 ? HAIR[0] : HAIR[(i * 7 + (i >> 1)) % 6], lower = LOWER[(i * 3) % 5]
+  const dress = i % 4 === 2, long = !dress && i % 3 === 1, sleeves = i % 5 === 1, shoe = ['#4a5f8f', '#a5523f', '#5b4a44', '#f1e6d2', '#d9a441'][i % 5], woman = i % 2 === 0, w = woman ? 0.93 : 1.04
+  const stripes = i % 6 === 4 ? (t: number) => (Math.floor(t * 13) % 2 ? '#fbf3e2' : shirt) : null
+  const plain = (part: number, side = 0): [number, number, number, number] => [part, side, 0, 0]
   for (const side of [-1, 1]) {
-    const x = side * 0.12
-    part(THIGH, side)
-    s.ball(lower, [x, 0.76, 0], [0.13, 0.12, 0.13]).tube(lower, [x, long ? 0.6 : 0.63, 0], long ? 0.1 : 0.135, long ? 0.34 : 0.27, 0.122, 10).ball(long ? lower : skin, [x, 0.44, 0], [0.092, 0.1, 0.092])
-    if (!long) s.tube(skin, [x, 0.5, 0], 0.086, 0.16, 0.094, 9)
-    part(SHIN, side)
-    s.tube(long ? lower : skin, [x, 0.3, 0], long ? 0.095 : 0.07, 0.3, 0.092, 9)
-    if (!long) s.tube('#fbf6ec', [x, 0.19, 0], 0.078, 0.15, 0.086, 9)
-    s.orb(shoe, [x, 0.075, 0.055], [0.1, 0.085, 0.175]).box('#efe6d8', [x, 0.018, 0.055], [0.16, 0.03, 0.3])
-    part(UPPER, side); s.ball(shirt, [side * 0.235, 1.3, 0], [0.105, 0.11, 0.11]).tube(shirt, [side * 0.268, 1.2, 0], 0.112, 0.19, 0.092, 10).tube(skin, [side * 0.272, 1.08, 0], 0.056, 0.15, 0.062, 8).ball(skin, [side * 0.272, 1.015, 0], [0.058, 0.058, 0.058])
-    part(FORE, side); s.tube(skin, [side * 0.272, 0.9, 0], 0.05, 0.22, 0.058, 8).ball(skin, [side * 0.272, 0.765, 0.01], [0.072, 0.09, 0.08]).ball(skin, [side * 0.205, 0.79, 0.045], [0.032, 0.055, 0.032])
+    // legs: hip, thigh, knee, calf, ankle
+    const x = side * 0.088, L = plain(LEG, side), cloth = long ? 1.12 : 1
+    skin(s, [[x * 0.92, long ? 0.94 : 0.84, 0, long ? 0.088 : 0.07, long ? 0.1 : 0.08], [x, long ? 0.84 : 0.78, 0.004, 0.098 * cloth, 0.108 * cloth], [x, 0.66, 0.008, 0.078 * cloth, 0.086 * cloth], [x, 0.5, 0.012, 0.06 * cloth, 0.066 * cloth], [x, 0.4, -0.006, 0.058 * cloth, 0.068 * cloth], [x, 0.27, -0.012, 0.05 * cloth * cloth, 0.056 * cloth * cloth], [x, 0.12, 0, long ? 0.056 : 0.036, long ? 0.062 : 0.042]], long ? lower : (t) => (t > 0.9 ? '#fbf6ec' : flesh), L, 9, 2)
+    if (!long && !dress) skin(s, [[x * 0.92, 0.93, 0, 0.088, 0.102], [x * 1.04, 0.78, 0.004, 0.112, 0.118], [x * 1.06, 0.6, 0.008, 0.11, 0.115], [x * 1.06, 0.592, 0.008, 0.094, 0.098]], (t) => (t > 0.9 ? shade(lower, 0.86) : lower), L, 10, 2)
+    // shoes with a sole, a toe and a heel
+    skin(s, [[x, 0.052, -0.075, 0.03, 0.03], [x, 0.066, -0.05, 0.046, 0.052], [x, 0.072, 0, 0.048, 0.056], [x * 1.04, 0.056, 0.075, 0.052, 0.042], [x * 1.06, 0.045, 0.145, 0.045, 0.03], [x * 1.04, 0.04, 0.178, 0.022, 0.018]], shoe, L, 8, 2)
+    s.limb = L; s.box('#efe6d8', [x * 1.03, 0.012, 0.045], [0.092, 0.024, 0.235])
+    // arms: shoulder, upper arm, elbow, forearm, wrist, then a hand with a thumb
+    const a = plain(ARM, side), ax = (y: number) => side * (0.176 * w + (1.4 - y) * 0.1)
+    skin(s, [[ax(1.42) - side * 0.055, 1.426, -0.004, 0.024, 0.043], [ax(1.4) - side * 0.016, 1.402, 0, 0.046, 0.056], [ax(1.35), 1.355, 0, 0.056, 0.061], [ax(1.24), 1.24, -0.002, 0.046, 0.05], [ax(1.12), 1.12, -0.004, 0.038, 0.041], [ax(1.03), 1.03, 0, 0.039, 0.042], [ax(0.88), 0.875, 0.004, 0.026, 0.03]], sleeves ? shirt : flesh, a, 8, 2)
+    if (!sleeves) skin(s, [[ax(1.42) - side * 0.055, 1.428, -0.004, 0.026, 0.045], [ax(1.4) - side * 0.016, 1.408, -0.002, 0.05, 0.06], [ax(1.35), 1.355, 0, 0.063, 0.068], [ax(1.26), 1.265, -0.001, 0.064, 0.067], [ax(1.2), 1.205, -0.002, 0.066, 0.069], [ax(1.2), 1.198, -0.002, 0.05, 0.053]], stripes ? (t) => stripes(t * 0.7) : (t) => (t > 0.86 ? shade(shirt, 0.88) : shirt), a, 9, 2)
+    skin(s, [[ax(0.88), 0.885, 0.004, 0.025, 0.03], [ax(0.84), 0.84, 0.008, 0.024, 0.043], [ax(0.79), 0.79, 0.014, 0.021, 0.041], [ax(0.74), 0.745, 0.022, 0.015, 0.031], [ax(0.72), 0.722, 0.028, 0.008, 0.015]], flesh, a, 7, 2)
+    skin(s, [[ax(0.85), 0.85, 0.036, 0.012, 0.012], [ax(0.82) - side * 0.006, 0.815, 0.06, 0.012, 0.012], [ax(0.8) - side * 0.01, 0.785, 0.066, 0.006, 0.006]], flesh, a, 5, 1)
   }
-  part(TORSO)
-  s.tube(shirt, [0, 1.09, 0], 0.215, 0.5, 0.185, 14).ball(shirt, [0, 1.32, 0], [0.2, 0.11, 0.155]).ball(lower, [0, 0.83, 0], [0.215, 0.12, 0.19])
-  if (skirt) s.tube(shirt, [0, 0.72, 0], 0.31, 0.36, 0.2, 14)
-  if (i % 3 === 0) s.ball('#5a6f4a', [0, 1.13, -0.23], [0.17, 0.22, 0.13]).box('#5a6f4a', [0.12, 1.2, 0.165], [0.05, 0.34, 0.03]).box('#5a6f4a', [-0.12, 1.2, 0.165], [0.05, 0.34, 0.03])
-  part(HEAD)
-  s.base.makeScale(1.17, 1.17, 1.17).setPosition(0, -0.17 * 1.44, 0) // big heads carry the expression
-  s.tube(skin, [0, 1.43, 0], 0.07, 0.14, 0.07, 8).orb(skin, [0, 1.7, 0.005], [0.255, 0.25, 0.24]).cone(nose, [0, 1.69, 0.262], 0.05, 0.12, 4, [0.35, 0.785, 0])
-  for (const x of [-1, 1]) s.ball(skin, [x * 0.25, 1.68, 0], [0.045, 0.06, 0.04]).ball('#2a2026', [x * 0.095, 1.73, 0.222], [0.024, 0.034, 0.018]).box(hair === '#d9d2cb' ? '#a59b94' : hair, [x * 0.097, 1.795, 0.222], [0.07, 0.016, 0.02], [0, x * 0.35, -x * 0.12])
-  const top = i % 6
-  s.orb(hair, [0, 1.78, -0.045], [0.268, 0.222, 0.25])
-  if (top === 1 || top === 4) s.ball(hair, [0, 1.6, -0.17], [0.22, 0.28, 0.12])
-  if (top === 2) s.ball(hair, [0, 1.72, -0.31], [0.1, 0.1, 0.1]).ball(hair, [0, 1.55, -0.36], [0.08, 0.17, 0.08])
-  if (top === 0) s.orb('#cf3a35', [0, 1.85, -0.02], [0.28, 0.185, 0.27]).orb('#fff6e6', [0, 1.885, 0.1], [0.2, 0.15, 0.175]).ball('#cf3a35', [0, 2.035, 0], [0.035, 0.025, 0.035]).box('#d8433b', [0, 1.83, 0.31], [0.32, 0.035, 0.24], [0.14, 0, 0])
-  if (top === 3) s.tube('#ecc98a', [0, 1.87, -0.01], 0.45, 0.035, 0.45, 18, [-0.06, 0, 0]).tube('#ecc98a', [0, 1.96, -0.01], 0.255, 0.18, 0.2, 14).tube('#c25a48', [0, 1.9, -0.01], 0.262, 0.05, 0.255, 14)
-  if (top === 5) s.tube('#a08a5a', [0, 1.86, 0], 0.37, 0.1, 0.26, 16).tube('#a08a5a', [0, 1.95, 0], 0.255, 0.14, 0.19, 14)
-  for (const x of [-1, 1]) s.box('#74382f', [x * 0.05, 1.606, 0.226], [0.045, 0.013, 0.02], [0, x * 0.2, x * 0.55])
-  part(MOUTH); s.ball('#7a2f33', [0, 1.6, 0.222], [0.042, 0.034, 0.022])
-  s.base.identity()
+  // the trunk, from the seat to the collar
+  const T = plain(TORSO), waist = woman ? 0.122 : 0.14
+  skin(s, [[0, 0.8, 0, 0.06, 0.07], [0, 0.84, -0.004, 0.152, 0.112], [0, 0.92, -0.004, 0.156, 0.11], [0, 0.99, 0, 0.11, 0.08]], dress ? shirt : lower, T, 12, 2)
+  skin(s, [[0, 0.875, 0, 0.198, 0.132], [0, 0.882, 0, 0.214, 0.146], [0, 0.95, 0, 0.196, 0.136], [0, 1.08, 0.002, (waist + 0.016) * w, 0.104], [0, 1.22, 0.008, 0.163 * w, 0.116], [0, 1.33, 0, 0.18 * w, 0.112], [0, 1.4, -0.006, 0.168 * w, 0.088], [0, 1.435, -0.008, 0.11 * w, 0.074], [0, 1.452, -0.008, 0.07, 0.062], [0, 1.468, -0.006, 0.056, 0.054]],
+    stripes ?? ((t, up, x) => (t > 0.96 ? shade(shirt, 0.8) : i % 6 === 3 && up > 0.75 && Math.abs(x) < 0.28 ? '#fff6e6' : t < 0.05 ? shade(shirt, 0.86) : shirt)), T, 14, 2)
+  if (dress) skin(s, [[0, 0.99, 0, 0.142, 0.106], [0, 0.88, 0, 0.18, 0.146], [0, 0.72, 0, 0.222, 0.19], [0, 0.585, 0, 0.246, 0.214], [0, 0.58, 0, 0.2, 0.17]], (t) => (t > 0.78 && t < 0.93 ? shade(shirt, 1.18) : shirt), plain(SKIRT), 16, 2)
+  if (i % 3 === 0) { // a backpack, with its straps over the shoulders
+    const bag = ['#5a6f4a', '#c9713f', '#3f6d8a', '#8a5a44'][(i / 3) % 4]
+    skin(s, [[0, 1.36, -0.16, 0.07, 0.045], [0, 1.32, -0.185, 0.112, 0.074], [0, 1.16, -0.195, 0.126, 0.09], [0, 1.02, -0.18, 0.112, 0.074], [0, 1, -0.17, 0.08, 0.05]], (t) => (t < 0.3 ? shade(bag, 0.84) : bag), T, 10, 2)
+    skin(s, [[0, 1.17, -0.275, 0.07, 0.02], [0, 1.09, -0.285, 0.08, 0.03], [0, 1.03, -0.265, 0.07, 0.02]], shade(bag, 1.15), T, 8, 1)
+    for (const x of [-0.088, 0.088]) skin(s, [[x, 1.3, -0.12, 0.018, 0.012], [x, 1.42, -0.05, 0.02, 0.012], [x, 1.41, 0.058, 0.02, 0.012], [x * 1.06, 1.28, 0.124, 0.02, 0.01], [x * 1.25, 1.12, 0.088, 0.018, 0.01]], shade(bag, 0.76), T, 5, 2)
+  }
+  // neck, then a face with cheeks, a jaw and a real nose
+  const H = plain(HEAD)
+  skin(s, [[0, 1.42, -0.012, 0.05, 0.052], [0, 1.5, -0.006, 0.043, 0.047], [0, 1.54, 0, 0.044, 0.05]], shade(flesh, 0.93), H, 9, 1)
+  skin(s, [[0, 1.464, 0.05, 0.022, 0.018], [0, 1.482, 0.036, 0.06, 0.062], [0, 1.53, 0.014, 0.098, 0.1], [0, 1.6, 0.004, 0.121, 0.124], [0, 1.68, -0.004, 0.126, 0.132], [0, 1.755, -0.01, 0.106, 0.114], [0, 1.8, -0.012, 0.055, 0.06], [0, 1.808, -0.012, 0.015, 0.015]], flesh, H, 16, 2)
+  skin(s, [[0, 1.636, 0.124, 0.009, 0.006], [0, 1.6, 0.139, 0.015, 0.016], [0, 1.576, 0.143, 0.021, 0.018], [0, 1.562, 0.128, 0.012, 0.01]], shade(flesh, 0.95), H, 6, 2)
+  for (const x of [-1, 1]) {
+    skin(s, [[x * 0.12, 1.66, -0.004, 0.012, 0.02], [x * 0.134, 1.632, -0.01, 0.015, 0.03], [x * 0.126, 1.592, -0.002, 0.01, 0.015]], shade(flesh, 0.94), H, 6, 1)
+    const E = plain(EYE, x), oval = (cx: number, cy: number, cz: number, r: number, color: string) => skin(s, [[cx, cy + r * 1.4, cz, r * 0.2, r * 0.12], [cx, cy + r * 0.8, cz, r * 0.86, r * 0.45], [cx, cy - r * 0.2, cz, r, r * 0.5], [cx, cy - r * 1.15, cz, r * 0.55, r * 0.3], [cx, cy - r * 1.4, cz, r * 0.15, r * 0.1]], color, E, 8, 1)
+    oval(x * 0.048, 1.625, 0.115, 0.0165, '#2b1d1c'); oval(x * 0.048 + 0.006, 1.634, 0.1235, 0.0045, '#fffaf2')
+    s.limb = H; s.box(hair === '#cfc7c0' ? '#a59b94' : shade(hair, 0.85), [x * 0.05, 1.663, 0.122], [0.042, 0.0095, 0.012], [0, x * 0.32, x * 0.07])
+  }
+  s.limb = plain(MOUTH); s.ball('#8a3a38', [0, 1.535, 0.114], [0.024, 0.009, 0.008])
+  s.limb = H; for (const x of [-1, 1]) s.box(shade(flesh, 0.7), [x * 0.024, 1.5375, 0.1125], [0.016, 0.005, 0.008], [0, x * 0.3, x * 0.42])
+  // hair grows as one shape, open at the face
+  const style = i % 6, cap = (grow: number, brow: number, nape: number) => skin(s, [[0, nape, -0.05, 0.075, 0.05], [0, nape + 0.035, -0.045, 0.108 * grow, 0.085 * grow], [0, 1.64, -0.036, 0.13 * grow, 0.108 * grow], [0, brow, -0.026, 0.134 * grow, 0.126 * grow], [0, brow + 0.04, -0.008, 0.129 * grow, 0.138 * grow], [0, 1.785, -0.01, 0.106 * grow, 0.118 * grow], [0, 1.815, -0.014, 0.075 * grow, 0.086 * grow], [0, 1.835, -0.016, 0.02, 0.02]], (t, up) => (up > 0.4 && t > 0.62 ? shade(hair, 1.12) : hair), H, 14, 2)
+  if (style === 1) { cap(1.05, 1.7, 1.47); skin(s, [[0, 1.76, -0.07, 0.1, 0.07], [0, 1.6, -0.095, 0.13, 0.062], [0, 1.44, -0.1, 0.125, 0.05], [0, 1.33, -0.105, 0.1, 0.034], [0, 1.29, -0.1, 0.05, 0.018]], (t) => shade(hair, 1.05 - t * 0.15), H, 10, 2) } // long and loose
+  else if (style === 2) { cap(1.03, 1.71, 1.52); skin(s, [[0, 1.7, -0.13, 0.028, 0.028], [0, 1.69, -0.185, 0.05, 0.05], [0, 1.58, -0.215, 0.046, 0.044], [0, 1.45, -0.2, 0.026, 0.024], [0, 1.41, -0.19, 0.008, 0.008]], hair, H, 8, 2); s.ring('#e2574c', [0, 1.7, -0.142], 0.028, 0.009, [0.2, 0, 0], 5, 10) } // ponytail
+  else if (style === 4) { for (let k = 0; k < 20; k++) { const a = k * 2.4, y = 1.68 + (k / 20) * 0.14, q = Math.sqrt(Math.max(0, 1 - ((y - 1.66) / 0.19) ** 2)) * 0.122; s.ball(k % 3 ? hair : shade(hair, 1.15), [Math.cos(a) * q, y, Math.sin(a) * q - 0.03], [0.056, 0.05, 0.056]) } cap(0.98, 1.72, 1.54) } // curls
+  else if (style === 0 || style === 3 || i === 11) skin(s, [[0, 1.53, -0.05, 0.075, 0.05], [0, 1.565, -0.045, 0.111, 0.088], [0, 1.64, -0.036, 0.133, 0.108], [0, 1.71, -0.02, 0.134, 0.128], [0, 1.74, -0.014, 0.1, 0.1]], hair, H, 14, 2) // under a hat
+  else cap(1.03, 1.715, 1.53)
+  if (style === 0) { skin(s, [[0, 1.7, -0.012, 0.139, 0.147], [0, 1.75, -0.012, 0.139, 0.146], [0, 1.815, -0.014, 0.108, 0.114], [0, 1.852, -0.016, 0.045, 0.048], [0, 1.856, -0.016, 0.01, 0.01]], (_t, up) => (up > 0.55 ? '#fff6e6' : '#cf3a35'), H, 14, 2); skin(s, [[0, 1.714, 0.09, 0.118, 0.01], [0, 1.712, 0.17, 0.1, 0.01], [0, 1.7, 0.225, 0.055, 0.008], [0, 1.698, 0.236, 0.02, 0.004]], '#b8312d', H, 10, 2) } // cap
+  if (style === 3) skin(s, [[0, 1.722, -0.01, 0.14, 0.145], [0, 1.708, -0.01, 0.27, 0.275], [0, 1.722, -0.01, 0.272, 0.277], [0, 1.732, -0.01, 0.15, 0.156], [0, 1.755, -0.012, 0.14, 0.146], [0, 1.84, -0.014, 0.116, 0.122], [0, 1.858, -0.014, 0.05, 0.054]], (t) => (t > 0.45 && t < 0.72 ? '#c25a48' : t > 0.7 ? '#ecc98a' : '#e0b974'), H, 18, 1) // straw hat
+  if (style === 5 && i > 5) skin(s, [[0, 1.725, -0.01, 0.138, 0.144], [0, 1.68, -0.01, 0.2, 0.208], [0, 1.69, -0.01, 0.204, 0.212], [0, 1.745, -0.012, 0.142, 0.148], [0, 1.83, -0.014, 0.112, 0.118], [0, 1.842, -0.014, 0.04, 0.044]], (t) => (t > 0.5 && t < 0.62 ? '#7d6b45' : '#a08a5a'), H, 16, 1) // sun hat
+  if (i === 5 || i === 9) for (const x of [-1, 1]) s.ring('#3a2c2a', [x * 0.05, 1.625, 0.134], 0.028, 0.0035, [0, x * 0.2, 0], 4, 12) // glasses
+  if (i === 1 || i === 7) skin(s, [[0, 1.462, 0.05, 0.03, 0.02], [0, 1.49, 0.036, 0.072, 0.074], [0, 1.535, 0.012, 0.104, 0.104], [0, 1.6, -0.02, 0.124, 0.1]], hair, H, 12, 1) // beard
   s.limb = [0, 0, 0, 0]
+  // heads a tenth smaller, closer to a grown-up's
+  for (const g of s.parts) { const at = g.attributes.position, l = g.attributes.aLimb; for (let n = 0; n < at.count; n++) if (l.getX(n) >= HEAD && l.getX(n) <= EYE) at.setXYZ(n, at.getX(n) * 0.9, 1.47 + (at.getY(n) - 1.47) * 0.9, at.getZ(n) * 0.9) }
   return s
 }
 
 type Who = {
   x: number; z: number; turn: number; face: number; road: Spot[]; leg: number; dir: number; tx: number; tz: number; speed: number; size: number; seed: number
   phase: number; walk: number; talk: number; sit: number; wave: number; hop: number; shown: number
-  state: 'walk' | 'rest' | 'talk' | 'sit'; left: number; friends: Who[]; voice: number; shy: number; skip: boolean
+  state: 'walk' | 'rest' | 'talk' | 'sit'; left: number; friends: Who[]; voice: number; shy: number; skip: boolean; lane: number; stuck: number; goal: number; via: 0 | 1 | 2
 }
 
 export function makePeople() {
-  const group = new Group(), rand = rng(88), KINDS = 12, EACH = 7, k = { limbs: 'person' } as const, everyone: Who[] = []
+  const group = new Group(), rand = rng(88), KINDS = 12, EACH = 7, everyone: Who[] = [], solid = obstacles(), STRIDE = strideOf(REACH), head = { x: 0, z: 0 }, way = { x: 0, z: 0 }, ROOM = 0.2, APART = 0.42
   const meshes = Array.from({ length: KINDS }, (_, i) => {
-    const mesh = new InstancedMesh(person(i).build(), material(k), EACH), step = new InstancedBufferAttribute(new Float32Array(EACH * 4), 4), mood = new InstancedBufferAttribute(new Float32Array(EACH * 2), 2)
+    const mesh = new InstancedMesh(person(i).build(), personSkin(), EACH), step = new InstancedBufferAttribute(new Float32Array(EACH * 4), 4), mood = new InstancedBufferAttribute(new Float32Array(EACH * 2), 2)
     mesh.geometry.setAttribute('aStep', step); mesh.geometry.setAttribute('aMood', mood)
     mesh.castShadow = mesh.receiveShadow = true
-    mesh.customDepthMaterial = shadowMaterial(k)
+    mesh.customDepthMaterial = personShadow()
     mesh.frustumCulled = false
     group.add(mesh)
     return { mesh, step, mood }
   })
+  /** Animals on the ground, put here by creatures.ts: people walk round them. `long` is half of one's length. */
+  const animals: { at: Spot & { shown: number }; long: number }[] = []
   for (let n = 0; n < KINDS * EACH; n++) {
     const road = ROADS[Math.floor(rand() * ROADS.length)], leg = Math.floor(rand() * (road.length - 1)), t = rand(), kid = n % 7 === 3
     const w: Who = {
-      x: mix(road[leg].x, road[leg + 1].x, t), z: mix(road[leg].z, road[leg + 1].z, t), turn: 0, face: 0, road, leg, dir: 1, tx: 0, tz: 0, speed: kid ? 1.5 : 0.95 + rand() * 0.4, size: kid ? 0.72 : 0.95 + rand() * 0.14, seed: rand(),
-      phase: rand() * 6, walk: 0, talk: 0, sit: 0, wave: 0, hop: 0, shown: 1, state: 'walk', left: 0, friends: [], voice: 0, shy: rand() * 20, skip: kid,
+      x: mix(road[leg].x, road[leg + 1].x, t), z: mix(road[leg].z, road[leg + 1].z, t), turn: 0, face: 0, road, leg, dir: 1, tx: 0, tz: 0, speed: kid ? 0.68 : 0.75 + rand() * 0.25, size: kid ? 0.49 : 0.69 + rand() * 0.05, seed: rand(),
+      phase: rand() * 6, walk: 0, talk: 0, sit: 0, wave: 0, hop: 0, shown: 1, state: 'walk', left: 0, friends: [], voice: 0, shy: rand() * 20, skip: kid, lane: (0.2 + rand() * 0.75) * (rand() < 0.5 ? -1 : 1), stuck: 0, goal: 1e9, via: 0,
     }
     everyone.push(w)
+    for (let k = 0; k < 200 && !(solid.free(w.x, w.z, ROOM) && !crowded(w, w.x, w.z)); k++) {
+      if (k) { w.road = ROADS[Math.floor(rand() * ROADS.length)]; w.leg = Math.floor(rand() * (w.road.length - 1)) }
+      const a = w.road[w.leg], b = w.road[w.leg + 1], t = rand()
+      w.x = mix(a.x, b.x, t) + (rand() - 0.5) * 1.6; w.z = mix(a.z, b.z, t) + (rand() - 0.5) * 1.6
+    }
     aim(w)
+    w.turn = Math.atan2(w.tx - w.x, w.tz - w.z)
   }
   // some are already sitting, and some are already deep in conversation
-  BENCHES.slice(0, 9).forEach((b, i) => {
-    const w = everyone[i * 5 + 1], side = i % 2 ? 0.4 : -0.4
+  const sitters = everyone.filter((_, n) => n % 5 === 1 && n % 7 !== 3)
+  BENCHES.filter((b) => ![...OBSTACLES, ...JUNK.map((j) => ({ ...j, r: j.size * 0.8 }))].some((o) => Math.hypot(o.x - b.x, o.z - b.z) < o.r + 0.75) && solid.free(b.x + Math.sin(b.turn) * 0.7, b.z + Math.cos(b.turn) * 0.7, 0.22)).slice(0, 9).forEach((b, i) => {
+    const w = sitters[i], side = i % 2 ? 0.4 : -0.4
     Object.assign(w, { x: b.x + Math.cos(b.turn) * side + Math.sin(b.turn) * 0.02, z: b.z - Math.sin(b.turn) * side + Math.cos(b.turn) * 0.02, turn: b.turn, face: b.turn, state: 'sit', sit: 1 })
   })
   for (const [i, at] of MEET.entries()) {
-    const set = everyone.filter((w) => w.state === 'walk').slice(i, i + (i % 2 ? 3 : 2)), z = Math.min(at.z, coast(at.x) - 11)
-    set.forEach((w, n) => { const a = (n / set.length) * 6.283 + i; w.x = at.x + Math.cos(a) * 0.72; w.z = z + Math.sin(a) * 0.72 })
-    chat(set, 25 + rand() * 40)
+    const set = everyone.filter((w) => w.state === 'walk').slice(i, i + (i % 2 ? 3 : 2)), cz = Math.min(at.z, coast(at.x) - 11)
+    for (let k = 0; k < 40; k++) { // a clear bit of ground, as near the meeting place as there is
+      const x = at.x + Math.cos(k * 2.4) * k * 0.12, z = cz + Math.sin(k * 2.4) * k * 0.12, spots = set.map((_, n) => { const a = (n / set.length) * 6.283 + i; return { x: x + Math.cos(a) * 0.46, z: z + Math.sin(a) * 0.46 } })
+      if (!spots.every((p) => solid.free(p.x, p.z, ROOM) && everyone.every((o) => set.includes(o) || Math.hypot(o.x - p.x, o.z - p.z) > 0.6))) continue
+      set.forEach((w, n) => Object.assign(w, spots[n]))
+      chat(set, 25 + rand() * 40)
+      break
+    }
   }
+  /** Would this spot put them on top of somebody? Stepping away from someone is always allowed. */
+  function crowded(w: Who, x: number, z: number) {
+    for (const o of everyone) {
+      if (o === w || Math.abs(o.x - x) > APART || Math.abs(o.z - z) > APART) continue
+      const d = Math.hypot(o.x - x, o.z - z)
+      if (d < APART && d <= Math.hypot(o.x - w.x, o.z - w.z)) return true
+    }
+    for (const { at, long } of animals) {
+      if (!at.shown || Math.abs(at.x - x) > long + ROOM || Math.abs(at.z - z) > long + ROOM) continue
+      const d = Math.hypot(at.x - x, at.z - z)
+      if (d < long + ROOM && d <= Math.hypot(at.x - w.x, at.z - w.z)) return true
+    }
+    return false
+  }
+  function shift(w: Who, dx: number, dz: number) {
+    way.x = w.x; way.z = w.z
+    if (!solid.move(way, dx, dz, ROOM) || crowded(w, way.x, way.z)) return false
+    w.x = way.x; w.z = way.z
+    return true
+  }
+  /** Heads for the next corner, keeping to one side of the street. */
   function aim(w: Who) {
-    const to = w.road[w.dir > 0 ? w.leg + 1 : w.leg], a = (w.seed - 0.5) * 2.2
-    w.tx = to.x + a; w.tz = to.z + a
-    if (Math.hypot(to.x - PLAZA.x, to.z - PLAZA.z) < 1) { w.tx = PLAZA.x + Math.cos(w.seed * 44) * 3.7; w.tz = PLAZA.z + Math.sin(w.seed * 44) * 3.7 }
+    const to = w.road[w.dir > 0 ? w.leg + 1 : w.leg], from = w.road[w.dir > 0 ? w.leg : w.leg + 1], dx = to.x - from.x, dz = to.z - from.z, l = Math.hypot(dx, dz) || 1
+    w.tx = to.x - (dz / l) * w.lane * w.dir; w.tz = to.z + (dx / l) * w.lane * w.dir
+    if (Math.hypot(to.x - PLAZA.x, to.z - PLAZA.z) < 1) { w.tx = PLAZA.x + Math.cos(w.seed * 44) * 3.6; w.tz = PLAZA.z + Math.sin(w.seed * 44) * 3.6 }
+    way.x = w.tx; way.z = w.tz; solid.clear(way, 0.3); w.tx = way.x; w.tz = way.z
+    w.goal = 1e9; w.stuck = 0; w.via = 0
+  }
+  /** Takes up the closest street, so nobody sets off through the houses. */
+  function join(w: Who) {
+    let best = 1e9
+    for (const road of ROADS) for (let i = 1; i < road.length; i++) {
+      const a = road[i - 1], b = road[i], dx = b.x - a.x, dz = b.z - a.z, t = clamp(((w.x - a.x) * dx + (w.z - a.z) * dz) / (dx * dx + dz * dz)), x = a.x + dx * t, z = a.z + dz * t, d = Math.hypot(w.x - x, w.z - z)
+      if (d < best) { best = d; w.road = road; w.leg = i - 1; w.tx = x; w.tz = z }
+    }
+    way.x = w.tx; way.z = w.tz; solid.clear(way, 0.3); w.tx = way.x; w.tz = way.z
+    w.goal = 1e9; w.stuck = 0; w.via = 1
+  }
+  /** Boxed in: picks open ground close by, and finds the street again from there. */
+  function wander(w: Who) {
+    for (let k = 0; k < 24; k++) {
+      const a = Math.random() * 6.283, r = 1 + Math.random() * 2.5, x = w.x + Math.sin(a) * r, z = w.z + Math.cos(a) * r
+      if (![0.35, 0.7, 1].every((t) => solid.free(mix(w.x, x, t), mix(w.z, z, t), ROOM))) continue
+      w.tx = x; w.tz = z; w.goal = 1e9; w.stuck = 0; w.via = 2
+      return
+    }
+    w.stuck = 0
   }
   function chat(set: Who[], time: number) {
     const cx = set.reduce((s, w) => s + w.x, 0) / set.length, cz = set.reduce((s, w) => s + w.z, 0) / set.length
@@ -117,19 +201,39 @@ export function makePeople() {
         if (w.state !== 'sit') turnTo(w, Math.atan2(ex - w.x, ez - w.z), dt * 6)
       } else if (w.state === 'walk') {
         const dx = w.tx - w.x, dz = w.tz - w.z, d = Math.hypot(dx, dz)
-        if (d < 0.3) {
-          w.leg += w.dir
-          if (w.leg < 0 || w.leg > w.road.length - 2) { w.dir = -w.dir; w.leg = clamp(w.leg, 0, w.road.length - 2) }
-          aim(w)
-          if (Math.random() < 0.3) { w.state = 'rest'; w.left = 1.5 + Math.random() * 4 }
-        } else {
-          turnTo(w, Math.atan2(dx, dz), dt * 4.5)
-          const speed = w.speed * mix(1.25, 1, heal) * w.walk // sets off gently, rather than sliding away
-          w.x += Math.sin(w.turn) * speed * dt; w.z += Math.cos(w.turn) * speed * dt
-          w.phase += (speed * dt * 4.3) / w.size
-          const px = w.x - PLAZA.x, pz = w.z - PLAZA.z, pd = Math.hypot(px, pz)
-          if (pd < 2.9) { w.x = PLAZA.x + (px / pd) * 2.9; w.z = PLAZA.z + (pz / pd) * 2.9; const side = dx * pz - dz * px > 0 ? 1 : -1; w.x += (pz / pd) * side * dt * 1.2; w.z -= (px / pd) * side * dt * 1.2 }
-          go = 1
+        if (d < w.goal - 0.05) { w.goal = d; w.stuck = 0 } else w.stuck += dt
+        if (d < 0.4) {
+          if (w.via === 2) join(w)
+          else {
+            if (!w.via) {
+              w.leg += w.dir
+              if (w.leg < 0 || w.leg > w.road.length - 2) { w.dir = -w.dir; w.leg = clamp(w.leg, 0, w.road.length - 2) }
+              if (Math.random() < 0.22) { w.state = 'rest'; w.left = 1.5 + Math.random() * 4 }
+            }
+            aim(w)
+          }
+        } else if (w.stuck > 6) { w.dir = -w.dir; wander(w) }
+        else {
+          head.x = dx / d; head.z = dz / d
+          solid.steer(w, head, ROOM, 1.3)
+          let push = 0
+          for (const o of everyone) { // and round each other, keeping to the right when it is a toss-up
+            const ox = o.x - w.x, oz = o.z - w.z
+            if (o === w || Math.abs(ox) > 1.7 || Math.abs(oz) > 1.7) continue
+            const f = ox * head.x + oz * head.z, side = oz * head.x - ox * head.z
+            if (f > 0 && f < 1.7 && Math.abs(side) < 0.55) push -= (side < -0.12 ? -1 : 1) * (1 - f / 1.8) * 1.1
+          }
+          for (const { at, long } of animals) {
+            const ox = at.x - w.x, oz = at.z - w.z, wide = long + ROOM + 0.15, far = wide + 1.4
+            if (!at.shown || Math.abs(ox) > far || Math.abs(oz) > far) continue
+            const f = ox * head.x + oz * head.z, side = oz * head.x - ox * head.z
+            if (f > 0 && f < far && Math.abs(side) < wide) push -= (side < 0 ? -1 : 1) * (1 - f / far) * 1.8
+          }
+          if (push) bend(head, push)
+          turnTo(w, Math.atan2(head.x, head.z), dt * 4)
+          const nx = Math.sin(w.turn) * 0.1, nz = Math.cos(w.turn) * 0.1
+          way.x = w.x; way.z = w.z
+          if (!crowded(w, w.x + nx, w.z + nz) && solid.move(way, nx, nz, ROOM)) go = 1
         }
         w.shy -= dt
         if (w.shy < 0) { // meeting someone they know
@@ -144,26 +248,31 @@ export function makePeople() {
         turnTo(w, w.face, dt * 5)
         for (const o of w.friends) if (o !== w) { // not nose to nose, and not shouting distance
           const dx = w.x - o.x, dz = w.z - o.z, d = Math.hypot(dx, dz) || 1, want = 1.2 * (w.size + o.size) * 0.5
-          if (Math.abs(d - want) > 0.05) { const s = clamp(want - d, -0.5, 0.5) * dt; w.x += (dx / d) * s; w.z += (dz / d) * s }
+          if (Math.abs(d - want) > 0.05) { const s = clamp(want - d, -0.5, 0.5) * dt; shift(w, (dx / d) * s, (dz / d) * s) }
         }
         if (w.voice > 0) { w.voice -= dt; if (w.voice <= 0) { const others = w.friends.filter((o) => o !== w && o.state === 'talk'); if (others.length) others[Math.floor(Math.random() * others.length)].voice = 1.6 + Math.random() * 2.8 } }
-        if (w.left <= 0) { w.state = 'walk'; w.shy = 15 + Math.random() * 25; w.voice = 0; if (Math.random() < 0.5) w.wave = 1.1; w.friends = [] }
+        if (w.left <= 0) { join(w); w.state = 'walk'; w.shy = 15 + Math.random() * 25; w.voice = 0; if (Math.random() < 0.5) w.wave = 1.1; w.friends = [] }
       } else if (w.state === 'rest') { w.left -= dt; if (w.left <= 0) w.state = 'walk' }
-      const want = go ? 1 : w.state === 'walk' && w.wave <= 0 ? 0.35 : 0
-      w.walk += (want - w.walk) * Math.min(1, dt * 5)
+      const want = go
+      w.walk += (want - w.walk) * Math.min(1, dt * 4)
+      if (w.state !== 'sit' && w.walk > 0.02) { // sets off and slows down in step, so feet never slide
+        const by = w.speed * mix(1.12, 1, heal) * dt
+        if (shift(w, Math.sin(w.turn) * by * w.walk, Math.cos(w.turn) * by * w.walk)) w.phase += (by / w.size / STRIDE) * 6.28318
+        else w.walk *= 0.5
+      }
       w.talk += ((w.state === 'talk' && w.voice > 0 ? 1 : 0) - w.talk) * Math.min(1, dt * 7)
-      const { mesh, step, mood } = meshes[n % KINDS], bounce = w.skip ? Math.abs(Math.sin(w.phase)) * 0.16 * w.walk : 0, y = Math.max(0, height(w.x, w.z)) + 0.02 + bounce
+      const { mesh, step, mood } = meshes[n % KINDS], bounce = w.skip ? Math.abs(Math.sin(w.phase)) * 0.04 * w.walk : 0, y = Math.max(0, height(w.x, w.z)) + 0.02 + bounce
       if (!inView(toWorld(w.x, w.z, y, p), 2)) return
       const i = used[n % KINDS]++
       mesh.setMatrixAt(i, stand(w.x, w.z, y, w.turn, w.size, w.size, w.size, m))
       step.setXYZW(i, w.phase, w.walk, w.talk, w.seed)
       mood.setXY(i, w.sit, clamp(w.wave * 3))
-      if (w.talk > 0.3 && said < 14 && toWorld(w.x, w.z, y + 2.55 * w.size, p).distanceTo(eye.position) < 95) bubbles.setMatrixAt(said++, m.compose(p, q.copy(eye.quaternion), one.setScalar(clamp(w.talk * 1.2 - 0.2) * 0.95)))
+      if (w.talk > 0.3 && said < 14 && toWorld(w.x, w.z, y + 2.35 * w.size, p).distanceTo(eye.position) < 95) bubbles.setMatrixAt(said++, m.compose(p, q.copy(eye.quaternion), one.setScalar(clamp(w.talk * 1.2 - 0.2) * 0.52)))
     })
     bubbles.count = said
     bubbles.visible = said > 0
     bubbles.instanceMatrix.needsUpdate = true
     for (const [k, o] of meshes.entries()) { o.mesh.count = used[k]; o.mesh.instanceMatrix.needsUpdate = true; o.step.needsUpdate = true; o.mood.needsUpdate = true }
   }
-  return { group, step, everyone, meshes: meshes.map((o) => o.mesh), kinds: KINDS }
+  return { group, step, everyone, animals, meshes: meshes.map((o) => o.mesh), kinds: KINDS }
 }

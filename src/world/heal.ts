@@ -189,6 +189,8 @@ type Kind = {
   /** Legs, wings and tails swing around their own joint. */
   limbs?: 'beast' | 'person'
   leaves?: boolean
+  /** Loose leaves that draw back into the plant as they near this distance, where they stop being drawn. */
+  fine?: number
   bark?: boolean
   /** Adds loose brush dabs to the ground. */
   ground?: boolean
@@ -294,10 +296,12 @@ function patch(m: Material, k: Kind) {
     if (k.limbs === 'beast') body += 'transformed = beast(transformed);\n'
     if (k.limbs === 'person') body += 'transformed = pose(transformed);\n'
     if (k.grows === 'plant') body += `float g = clamp((healOf(rootXZ) - aStart) / .22, 0., 1.); float gb = g - 1.; g = g <= 0. ? 0. : 1. + 2.9 * gb * gb * gb + 1.9 * gb * gb;
+      ${m instanceof MeshDepthMaterial ? '' : 'g *= smoothstep(1.4, 3., distance(cameraPosition, (modelMatrix * instanceMatrix * vec4(0., 0., 0., 1.)).xyz)); // nothing grows right in front of the lens'}
       float pu = pulseAt(rootXZ); transformed *= max(g, 0.); transformed.y *= 1. + pu * .45; transformed.xz *= 1. - pu * .14;\n`
     if (k.grows === 'litter') body += 'transformed *= 1. - smoothstep(.12, .55, healOf(rootXZ));\n'
     if (k.sway) body += `float near = smoothstep(7., 0., distance(rootXZ, uPointer.xz)); float sw = pow(max(transformed.y, 0.), 1.25) * ${k.sway.toFixed(3)} * uWind;
       transformed.x += sin(uTime * 1.25 + rootXZ.x * .17 + rootXZ.y * .11) * sw + sin(uTime * 9. + rootXZ.x) * sw * near * 1.6; transformed.z += cos(uTime * .95 + rootXZ.y * .19) * sw * .7;\n`
+    if (k.fine) body += `float fr = smoothstep(${(k.fine * 0.7).toFixed(1)}, ${k.fine.toFixed(1)}, distance(cameraPosition, (modelMatrix * instanceMatrix * vec4(0., 0., 0., 1.)).xyz)); transformed -= normal * fr * .3;\n`
     if (k.leaves) body += 'transformed += normal * sin(uTime * 2.1 + position.x * 3. + position.z * 2.) * .03 * uWind;\n'
     if (k.lawn) {
       // each tuft belongs to a tile that repeats, so the same few thousand always surround the view
@@ -337,9 +341,9 @@ function patch(m: Material, k: Kind) {
       diffuseColor.rgb = mix(grim, diffuseColor.rgb, hl); }`)
     if (k.skin) s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>\n${SKIN}`)
     if (k.bark) s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>\n
-      if (length(vViewPosition) < 80.) { vec2 bp = vec2((vAt.x + vAt.z) * 2.1, vAt.y * .85), bi = floor(bp), bf = fract(bp); float d1 = 9., d2 = 9., tone = 0.;
+      if (length(vViewPosition) < 80.) { vec2 bp = vec2((vAt.x + vAt.z) * 2.6, vAt.y * 1.15), bi = floor(bp), bf = fract(bp); float d1 = 9., d2 = 9., tone = 0.;
         for (int j = -1; j < 2; j++) for (int i = -1; i < 2; i++) { vec2 o = vec2(float(i), float(j)), w = o + vec2(speck(bi + o), speck(bi + o + 7.3)) - bf; float d = dot(w, w); if (d < d1) { d2 = d1; d1 = d; tone = speck(bi + o + 3.1); } else if (d < d2) d2 = d; }
-        diffuseColor.rgb *= mix(.93, 1.05, tone) * mix(.86, 1., smoothstep(.03, .1, sqrt(d2) - sqrt(d1))); }`)
+        diffuseColor.rgb *= mix(.86, 1.09, tone) * mix(.68, 1., smoothstep(.02, .11, sqrt(d2) - sqrt(d1))) * (.95 + .1 * soft(bp * vec2(9., 2.))); }`)
     if (k.ground) s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
       vec2 gq = townXZ(vAt);
       // the colours are looked up a little out of place, so they meet in loose brush strokes
