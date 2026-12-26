@@ -1,5 +1,5 @@
 // Puts the planet together, moves the camera, and turns minutes of focus into a cleaner bay.
-import { Color, DirectionalLight, HemisphereLight, type InstancedMesh, Mesh, PCFShadowMap, PerspectiveCamera, Quaternion, Raycaster, Scene, Vector2, Vector3, WebGLRenderer } from 'three'
+import { Color, ConeGeometry, DirectionalLight, Group, HemisphereLight, type InstancedMesh, Mesh, MeshBasicMaterial, PCFShadowMap, PerspectiveCamera, Quaternion, Raycaster, Scene, Vector2, Vector3, WebGLRenderer } from 'three'
 import { makeTown } from './buildings.ts'
 import { makeCreatures, RETURNS, type Species } from './creatures.ts'
 import { LEAF, makeClouds, PUFF_HIDES, makeEffects, PARTY } from './effects.ts'
@@ -225,7 +225,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     uniforms.uLens.value += ((visit.on ? 0.85 : 1) - uniforms.uLens.value) * Math.min(1, dt * 3)
     hand.group.visible = visit.on && !shift.moving
     if (visit.on) {
-      visit.step(dt)
+      visit.step(dt); point(clock)
       hand.step(dt, { pace: visit.pace.now, stride: visit.pace.stride, aim: reachable?.kind === 'bit' ? 1 : 0 })
       // the view from above waits right behind you, for when you step out again
       Object.assign(cam, { x: visit.me.x, z: visit.me.z, yaw: visit.me.yaw, pitch: 0.24, dist: 15 }); Object.assign(goal, cam)
@@ -361,6 +361,14 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   // ---- On foot ----
   const KINDS = ['Old tires', 'Oil drums', 'Trash bags', 'Wrecked car', 'Boxes and crates', 'Heap of bottles', 'Broken fridge', 'Dead TVs', 'Paint cans', 'Shopping cart']
   const hand = makeHand(), shift = makeShift(camera), aimed = new Vector3(), toThing = new Vector3()
+  // arrows over the trash cans, shown while the sack is full
+  const signs = new Group(), pointer = new ConeGeometry(0.17, 0.34, 4), gold = new MeshBasicMaterial({ color: '#ffc21f' })
+  for (const _ of BINS) signs.add(new Mesh(pointer, gold))
+  signs.visible = false; scene.add(signs)
+  const point = (t: number) => {
+    signs.visible = visit.on && hand.full >= 0.999
+    if (signs.visible) BINS.forEach((b, i) => { const m = signs.children[i]; stand(b.x, b.z, height(b.x, b.z) + 1.75 + (still() ? 0 : Math.sin(t * 3.2 + i) * 0.09), still() ? 0 : t * 1.4).decompose(m.position, m.quaternion, m.scale); m.rotateX(Math.PI) })
+  }
   const CRUMBS = ['#c9b48f', '#8a9a7a', '#b8694f', '#d9d2c0'].map((c) => new Color(c))
   let reachable: Target | null = null
   // drawn in the nearest slice of depth, so your arm never pokes into a wall
@@ -379,10 +387,11 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
         const off = Math.acos(clamp(toThing.dot(dir) / d, -1, 1)), score = off / (loose + 0.1 / Math.max(0.5, d)) + (d / reach) * 0.18
         if (off < loose + 0.1 / Math.max(0.5, d) && score < least) { least = score; toWorld(x, z, h, aimed); best = { kind, id, name, at: aimed, thing } }
       }
+      if (hand.full > 0 && !hand.tipping) BINS.forEach((b, i) => consider('bin', i, '', b.x, b.z, height(b.x, b.z) + 0.75, 3, 0.34, b))
+      if (best && hand.full >= 0.999) return best // with a full sack, a trash can comes before anything else
       life.people.everyone.forEach((w, i) => { if (w.shown) consider('person', i, '', w.x, w.z, floorAt(w.x, w.z) + w.size * (w.sit ? 1.1 : 1.45), 3.1, 0.24, w) })
       for (const f of life.flocks) f.list.forEach((b, i) => { if (b.shown > 0.5) consider('animal', i, f.kind, b.x, b.z, Math.max(0, height(b.x, b.z)) + f.size * 0.5, 3.4, 0.16, b) })
       for (const b of junk.loose.near(mx - Math.sin(visit.me.yaw) * 0.9, mz - Math.cos(visit.me.yaw) * 0.9, 1.7)) consider('bit', b.id, b.name, b.x, b.z, b.h + b.size * 0.3, 2.3, 0.26, b)
-      if (hand.full > 0 && !hand.tipping) BINS.forEach((b, i) => consider('bin', i, '', b.x, b.z, height(b.x, b.z) + 0.75, 3, 0.34, b))
       for (const j of JUNK) if (!cleared.has(j.id)) consider('junk', j.id, KINDS[j.kind], j.x, j.z, j.h + 0.5, 3.6, 0.3, j)
       return best
     },
@@ -516,7 +525,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
         shift.from(still() || far)
         visit.enter(start, to ? Math.atan2(start.x - to.x, start.z - to.z) : cam.yaw)
       },
-      leave() { if (!visit.on) return; shift.from(still()); visit.leave() },
+      leave() { if (!visit.on) return; signs.visible = false; shift.from(still()); visit.leave() },
       act: visit.act,
       get centred() { return visit.centred },
       /** Lets the mouse go, so buttons can be used. */

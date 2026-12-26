@@ -26,8 +26,9 @@ const MOVES: Record<string, string> = { KeyW: 'on', ArrowUp: 'on', KeyS: 'back',
 
 export function makeVisitor(canvas: HTMLCanvasElement, hooks: Hooks) {
   const me = { x: 0, z: 0, yaw: 0, pitch: 0, up: 0 }, solid = obstacles(), held = new Set<string>()
-  /** How high off the ground you are, how fast you rise, how far you duck (0 to 1) and how much the landing bends your knees. */
-  const body = { air: 0, rise: 0, duck: 0, dip: 0 }
+  /** How high off the ground you are, how fast you rise, how far you duck (0 to 1) and how much the landing bends your knees.
+   *  Your eyes follow all that softly: `lift` is where they are and `sway` how fast they move, so no landing or leap jerks the view. */
+  const body = { air: 0, rise: 0, duck: 0, dip: 0, lift: 0, sway: 0 }
   let tapped = -9, running = false, leap = false
   const pace = { x: 0, z: 0, now: 0, stride: 0 }, P = new Vector3(), N = new Vector3(), E = new Vector3(), S = new Vector3(), dir = new Vector3(), q = new Quaternion(), turned = new Quaternion(), m = new Matrix4(), to = new Vector3()
   let on = false, busy: (Spot & { size: number; sit: number }) | null = null, target: Target | null = null, goal: (Spot & { left: number; then?: Target }) | null = null, pointer: { x: number; y: number } | null = null, moved = 0, since = 0, canLock = true
@@ -94,11 +95,13 @@ export function makeVisitor(canvas: HTMLCanvasElement, hooks: Hooks) {
     const went = Math.hypot(me.x - wasX, me.z - wasZ), was = Math.floor(pace.stride / Math.PI)
     const sneaking = held.has('sneak') && !busy
     if (!body.air) { pace.stride += (went / STRIDE) * Math.PI * 2; if (Math.floor(pace.stride / Math.PI) !== was && !sneaking) hooks.stepped() }
-    if ((leap || (held.has('jump') && body.dip < 0.3)) && !body.air && !busy) { leap = false; body.rise = SPRING; hooks.jumped() } // even a tap too short to see counts
+    if ((leap || (held.has('jump') && body.dip < 0.7)) && !body.air && !busy) { leap = false; body.rise = SPRING; hooks.jumped() } // even a tap too short to see counts
     if (body.rise || body.air) {
       body.air += body.rise * dt - 0.5 * PULL * dt * dt; body.rise -= PULL * dt
       if (body.air <= 0) { body.dip = 1; body.air = body.rise = 0; hooks.stepped() }
     }
+    const want = body.air - (hooks.still() ? 0 : body.dip * 0.08), stiff = 27, x = stiff * dt, ease = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x), gap = body.lift - want, carry = (body.sway + stiff * gap) * dt
+    body.sway = (body.sway - stiff * carry) * ease; body.lift = want + (gap + carry) * ease
     body.dip *= Math.exp(-dt * 9); body.duck += ((sneaking ? 1 : 0) - body.duck) * (1 - Math.exp(-dt * 12))
     pace.now += (clamp(went / Math.max(dt, 0.001) / WALK, 0, 1.4) - pace.now) * Math.min(1, dt * 9)
     me.up += (floorAt(me.x, me.z) - me.up) * (1 - Math.exp(-dt * 13))
@@ -128,7 +131,7 @@ export function makeVisitor(canvas: HTMLCanvasElement, hooks: Hooks) {
     q.setFromUnitVectors(to.set(0, 1, 0), N)
     E.set(1, 0, 0).applyQuaternion(q); S.set(0, 0, 1).applyQuaternion(q)
     const calm = hooks.still() ? 0 : Math.min(1, pace.now), c = Math.cos(me.pitch), sn = Math.sin(me.yaw), cs = Math.cos(me.yaw)
-    toWorld(me.x, me.z, me.up + EYE + body.air - body.duck * CROUCH - (hooks.still() ? 0 : body.dip * 0.09) + Math.cos(pace.stride * 2) * 0.02 * calm, at)
+    toWorld(me.x, me.z, me.up + EYE + body.lift - body.duck * CROUCH + Math.cos(pace.stride * 2) * 0.02 * calm, at)
     at.addScaledVector(E, cs * Math.sin(pace.stride) * 0.012 * calm).addScaledVector(S, -sn * Math.sin(pace.stride) * 0.012 * calm)
     dir.copy(E).multiplyScalar(-sn * c).addScaledVector(S, -cs * c).addScaledVector(N, Math.sin(me.pitch))
     turn.setFromRotationMatrix(m.lookAt(at, to.copy(at).add(dir), N))
@@ -142,7 +145,7 @@ export function makeVisitor(canvas: HTMLCanvasElement, hooks: Hooks) {
     get centred() { return locked() || !pointer },
     enter(at: Spot, yaw: number) {
       Object.assign(me, open(at), { yaw, pitch: -0.08 }); me.up = floorAt(me.x, me.z)
-      on = true; busy = goal = pointer = null; pace.x = pace.z = pace.now = 0; held.clear(); since = 0; tapped = -9; running = leap = false; Object.assign(body, { air: 0, rise: 0, duck: 0, dip: 0 })
+      on = true; busy = goal = pointer = null; pace.x = pace.z = pace.now = 0; held.clear(); since = 0; tapped = -9; running = leap = false; Object.assign(body, { air: 0, rise: 0, duck: 0, dip: 0, lift: 0, sway: 0 })
       addEventListener('keydown', keydown); addEventListener('keyup', keyup); addEventListener('blur', drop)
       lock()
     },
