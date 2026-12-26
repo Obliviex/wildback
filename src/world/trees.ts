@@ -17,10 +17,10 @@ function skinAt(o: Clump, n: number, seed: number, dir: Vector3, size: number, o
 const span = (l: Clump[]) => { const top = Math.max(...l.map((o) => o[1] + o[4])), low = Math.min(...l.map((o) => o[1] - o[4] * 0.5)); return (y: number) => Math.min(1, Math.max(0, (y - low) / (top - low))) }
 
 /** The solid, shady middle of the leaves. */
-export function core(clumps: Clump[], low: string, high: string, seed: number, size = 0.9) {
+export function core(clumps: Clump[], low: string, high: string, seed: number, size = 0.9, rough = 0) {
   const a = new Color(low), b = new Color(high), c = new Color(), v = V(0, 0, 0), up = span(clumps)
   return mergeGeometries(clumps.map((o, n) => {
-    const raw = new IcosahedronGeometry(1, o[3] > 1.1 ? 2 : 1)
+    const raw = new IcosahedronGeometry(1, Math.max(0, (o[3] > 1.1 ? 2 : 1) - rough))
     raw.deleteAttribute('uv'); raw.deleteAttribute('normal')
     const g = mergeVertices(raw), p = g.attributes.position, col = new Float32Array(p.count * 3)
     for (let i = 0; i < p.count; i++) { skinAt(o, n, seed, v.fromBufferAttribute(p, i), size, v); p.setXYZ(i, v.x, v.y, v.z); c.copy(a).lerp(b, up(v.y)).toArray(col, i * 3) }
@@ -63,10 +63,10 @@ export function shape(pos: number[], nor: number[], col: number[]) {
 }
 
 /** Trunk and branches as smooth bent tubes, wide and ridged where they meet the ground. */
-export function wood(limbs: Limb[], color: string, seed: number, scars = 0) {
+export function wood(limbs: Limb[], color: string, seed: number, scars = 0, rough = false) {
   const c = new Color(color), k = new Color(), T = V(0, 0, 0), A = V(0, 0, 0), B = V(0, 0, 0), p = V(0, 0, 0)
-  return mergeGeometries(limbs.map((l, n) => {
-    const curve = new CatmullRomCurve3(l.path), len = curve.getLength(), rows = Math.max(3, Math.min(l.root ? 16 : 7, Math.round(len * (l.root ? 2.6 : 1.8)))) + scars, sides = l.root ? 11 : l.r0 > 0.12 ? 7 : 5
+  return mergeGeometries((rough ? limbs.filter((l) => l.r0 > 0.1) : limbs).map((l, n) => {
+    const curve = new CatmullRomCurve3(l.path), len = curve.getLength(), rows = rough ? (l.root ? 5 : 3) : Math.max(3, Math.min(l.root ? 16 : 7, Math.round(len * (l.root ? 2.6 : 1.8)))) + scars, sides = rough ? (l.root ? 6 : 4) : l.root ? 11 : l.r0 > 0.12 ? 7 : 5
     const pos: number[] = [], col: number[] = [], idx: number[] = []
     for (let j = 0; j <= rows; j++) {
       const t = j / rows
