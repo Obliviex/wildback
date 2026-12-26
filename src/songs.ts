@@ -1,5 +1,5 @@
 // Wildback's own songs, written for it. Each one is a page of notes that music.ts plays live.
-export type Voice = 'guitar' | 'harp' | 'piano' | 'keys' | 'marimba' | 'kalimba' | 'box' | 'flute' | 'strings'
+export type Voice = 'guitar' | 'harp' | 'piano' | 'keys' | 'marimba' | 'kalimba' | 'box' | 'flute' | 'strings' | 'mandolin' | 'accordion'
 export type Song = {
   id: string; name: string; feel: string
   bpm: number; /** Beats in a bar. */ beats: number; swing: number
@@ -15,6 +15,10 @@ const song = (s: Partial<Song> & Pick<Song, 'id' | 'name' | 'feel' | 'bpm' | 'ke
 export const FIRST = 'marisol'
 export const SONGS: Song[] = [
   song({ id: FIRST, name: 'Marisol Bay', feel: 'Grows as the bay heals', bpm: 82, key: 62, chords: ['', ''], tunes: ['', ''] }),
+  song({ id: 'cafe', gain: 1.17, name: 'Café by the Sea', feel: 'Mediterranean café, with mandolin and accordion', bpm: 100, key: 69, mode: minor, swing: 0.06, comp: 'guitar', lead: 'mandolin', second: 'accordion', pattern: '0 2 34 2 1 34 2 3', pad: 0.4, kick: 'x . . x . . x .', brush: '. . x . . . x .',
+    chords: ['Am Dm E7 Am F Dm E7 Am', 'C G Am Em F C Dm E7'],
+    tunes: ['4 . 4 5 4 . 2 . | 3 . . . . 2 3 . | -1 . 1 . 3 . 1 . | 2 . . . 0 . . . | 5 . 5 7 5 . 4 . | 5 . . 3 . . 2 . | 1 . 3 1 -1 . 1 . | 0 . . . . . . .',
+      '9 . 8 . 6 . 4 . | 8 . . 6 . . 3 . | 7 . . 9 7 . 4 . | 6 . . . 4 . . . | 5 . 7 . 9 . 7 . | 9 . . 6 . . 4 . | 5 . 4 . 3 . 5 . | 4 . 3 . 1 . . .'] }),
   song({ id: 'low-tide', gain: 0.83, name: 'Low Tide', feel: 'Slow piano', bpm: 66, key: 65, swing: 0, comp: 'piano', lead: 'piano', second: 'strings', pattern: '0 2 3 4 3 2 3 2', pad: 1.3,
     chords: ['Fmaj7 Am7 Bbmaj7 C Dm7 Am7 Bbmaj7 Csus', 'Bbmaj7 C Am7 Dm7 Gm7 Bbmaj7 Csus F'],
     tunes: ['4 . . 2 . . 1 . | 2 . . . . . . . | 5 . . 4 . . 2 . | 1 . . . . . . . | 0 . . 2 . . 4 . | 2 . . . . 1 0 . | 5 . 4 . 2 . 1 . | 0 . . . . . . .',

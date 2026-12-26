@@ -105,6 +105,29 @@ function piano(k: Desk, t: number, midi: number, vol: number, pan = 0) {
   for (const cents of [-2.5, 2.5]) { const o = k.ctx.createOscillator(); o.setPeriodicWave(wave); o.frequency.value = hz(midi) * 2 ** (cents / 1200); o.connect(f); o.start(t); o.stop(t + long + 0.05) }
   f.connect(g); send(k, g, 0.5, pan + (midi - 64) / 60)
 }
+/** Pairs of thin steel strings; a long note is picked over and over to keep it ringing. */
+function mandolin(k: Desk, t: number, midi: number, len: number, vol: number, pan: number) {
+  const f = k.ctx.createBiquadFilter(), low = k.ctx.createBiquadFilter(), picks = len > 0.8 ? Math.min(28, Math.round((len - 0.1) / 0.078)) : 1
+  f.type = 'peaking'; f.frequency.value = 2600; f.gain.value = 9; f.Q.value = 0.7; low.type = 'highpass'; low.frequency.value = 220
+  f.connect(low); send(k, low, 0.55, pan)
+  for (let i = 0; i < picks; i++) for (const cents of [-4, 5]) {
+    const s = k.ctx.createBufferSource(), g = k.ctx.createGain(), at = t + i * 0.078 + (cents > 0 ? 0.007 : 0) + (i ? Math.random() * 0.008 : 0), end = i === picks - 1 ? 1.3 : 0.17
+    const swell = i ? 0.42 + 0.22 * Math.sin((i / picks) * Math.PI) : 0.8
+    s.buffer = pluck(k.ctx, midi); s.playbackRate.value = 2 ** (cents / 1200); g.gain.setValueAtTime(vol * swell, at); g.gain.exponentialRampToValueAtTime(0.0005, at + end)
+    s.connect(g).connect(f); s.start(at, 0, end + 0.05)
+  }
+}
+const reeds = new WeakMap<BaseAudioContext, PeriodicWave>()
+/** Three reeds a hair out of tune with each other, and a push of the bellows. */
+function accordion(k: Desk, t: number, midi: number, len: number, vol: number, pan: number) {
+  let wave = reeds.get(k.ctx)
+  if (!wave) reeds.set(k.ctx, (wave = k.ctx.createPeriodicWave(new Float32Array(10), new Float32Array([0, 1, 0.55, 0.5, 0.26, 0.24, 0.12, 0.1, 0.05, 0.04]))))
+  const g = k.ctx.createGain(), f = k.ctx.createBiquadFilter(), hold = Math.max(0.16, len * 0.92)
+  f.type = 'lowpass'; f.frequency.value = 2600
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol * 0.8, t + 0.05); g.gain.linearRampToValueAtTime(vol, t + hold * 0.6); g.gain.linearRampToValueAtTime(vol * 0.7, t + hold); g.gain.exponentialRampToValueAtTime(0.0001, t + hold + 0.16)
+  for (const cents of [-9, 0, 10]) { const o = k.ctx.createOscillator(); o.setPeriodicWave(wave); o.frequency.value = hz(midi) * 2 ** (cents / 1200); o.connect(f); o.start(t); o.stop(t + hold + 0.2) }
+  f.connect(g); send(k, g, 0.5, pan)
+}
 function thump(k: Desk, t: number, vol: number) { tone(k, t, 120, 'sine', vol, 0.004, 0.02, 0.22, 0.04, 0, 0.38) }
 function brush(k: Desk, t: number, vol: number) {
   const s = k.ctx.createBufferSource(), f = k.ctx.createBiquadFilter(), g = k.ctx.createGain()
@@ -121,6 +144,8 @@ function sing(k: Desk, voice: Voice, t: number, midi: number, len: number, vol: 
   else if (voice === 'marimba') marimba(k, t, midi, vol, pan)
   else if (voice === 'kalimba') { tone(k, t, hz(midi), 'sine', vol, 0.003, 0, 1.1, 0.5, pan); tone(k, t, hz(midi) * 5.4, 'sine', vol * 0.12, 0.001, 0, 0.1, 0.3, pan) }
   else if (voice === 'box') { tone(k, t, hz(midi + 12), 'sine', vol * 0.7, 0.002, 0, 1.9, 1, pan); tone(k, t, hz(midi + 12) * 3.01, 'sine', vol * 0.14, 0.001, 0, 0.5, 0.8, pan) }
+  else if (voice === 'mandolin') mandolin(k, t, midi, len, vol * 1.2, pan)
+  else if (voice === 'accordion') accordion(k, t, midi, Math.min(len, 3.2), vol * 0.22, pan)
   else if (voice === 'flute') flute(k, t, midi, Math.min(len, 3.2), vol * 0.5)
   else for (const cents of [-7, 6]) tone(k, t, hz(midi) * 2 ** (cents / 1200), 'triangle', vol * 0.36, 0.22, Math.max(0.1, len - 0.3), 0.9, 0.9, pan + cents / 40)
 }
