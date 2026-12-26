@@ -3,7 +3,7 @@ import { Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Vector3, type 
 import { clamp, coast, height, R, rng, stand, streamX, toWorld } from './globe.ts'
 import { plan } from './plan.ts'
 import { healAt, inView, material, shadowMaterial, uniforms } from './heal.ts'
-import { BENCHES } from './buildings.ts'
+import { BENCHES, floorAt } from './buildings.ts'
 import { blocked, JUNK, LIGHTHOUSE, nearPier, OBSTACLES, PLAZA, type Spot } from './layout.ts'
 import { Beast, type Gait, type Ring } from './beast.ts'
 import { makePeople } from './people.ts'
@@ -300,7 +300,7 @@ export function makeCreatures() {
           else { bob = Math.sin(b.step * 12.5664) * life.bob; rock = Math.sin(b.step * 12.5664 + 1) * life.rock }
           const place = toWorld(b.x, b.z, 0, point)
           if (!inView(place, f.size + 1)) return
-          const low = WADES.has(f.kind) ? -0.3 : 0, floor = (x: number, z: number) => Math.max(low, height(x, z)), sx = Math.sin(b.turn) * life.long * 0.4, sz = Math.cos(b.turn) * life.long * 0.4
+          const low = WADES.has(f.kind) ? -0.3 : 0, floor = (x: number, z: number) => Math.max(low, low ? height(x, z) : floorAt(x, z)), sx = Math.sin(b.turn) * life.long * 0.4, sz = Math.cos(b.turn) * life.long * 0.4
           const front = floor(b.x + sx, b.z + sz), back = floor(b.x - sx, b.z - sz), float = f.kind === 'duck' ? Math.sin(time * 1.4 + i * 2) * 0.012 : 0.01
           stand(b.x, b.z, (front + back) / 2 + float + jump * f.size * 0.6, b.turn, size, size, size, m).multiply(pitch.makeRotationX(-Math.atan2(front - back, life.long * 0.8)))
         }
@@ -324,7 +324,7 @@ export function makeCreatures() {
         if (d < near) { near = d; best = { kind: f.kind, being: b } }
       })
       for (const w of people.everyone) {
-        const d = project(toWorld(w.x, w.z, Math.max(0, height(w.x, w.z)) + 1.1, point))
+        const d = project(toWorld(w.x, w.z, Math.max(0, floorAt(w.x, w.z)) + 1.1, point))
         if (d < near) { near = d; best = { kind: 'person', being: w } }
       }
       return best as { kind: Species | 'person'; being: { x: number; z: number; hop: number } } | null

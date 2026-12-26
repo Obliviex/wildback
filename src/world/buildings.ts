@@ -1,6 +1,6 @@
 // The town itself. Greenery is described as "beds": places on roofs, balconies and walls where plants will grow.
 import { BufferAttribute, BufferGeometry, CylinderGeometry, Group, IcosahedronGeometry, Matrix4, Mesh } from 'three'
-import { coast, height, rng, stand, streamX } from './globe.ts'
+import { clamp, coast, height, rng, stand, streamX } from './globe.ts'
 import { material } from './heal.ts'
 import { CHURCH, FACTORY, HOUSES, LIGHTHOUSE, OBSTACLES, PIERS, PLAZA, RIG, ROADS, RUIN, TOWERS, TURBINES, blocked, GIFT, nearPier, roadDistance, type Spot } from './layout.ts'
 import { plan } from './plan.ts'
@@ -154,9 +154,9 @@ export function makeTown() {
   // plaza fountain, benches and lamps
   town.at(stand(PLAZA.x, PLAZA.z, height(PLAZA.x, PLAZA.z), 0))
   s.as('stone').tube('#ecdcbd', [0, 0.08, 0], 2.45, 0.3, 2.4, 24).tube('#f3e4c6', [0, 0.42, 0], 1.95, 0.7, 1.9, 24).as('plain').ring('#fff3dd', [0, 0.8, 0], 1.92, 0.13, [Math.PI / 2, 0, 0], 6, 28)
-  s.tube('#62c9d6', [0, 0.7, 0], 1.8, 0.12, 1.8, 24).tube('#fff3dd', [0, 0.95, 0], 0.42, 0.5, 0.3, 12).tube('#fff3dd', [0, 1.5, 0], 0.2, 0.8, 0.26, 12).ball('#fff3dd', [0, 1.35, 0], [0.3, 0.18, 0.3]).tube('#fff3dd', [0, 1.98, 0], 0.3, 0.3, 1, 20).ring('#fff3dd', [0, 2.13, 0], 0.98, 0.07, [Math.PI / 2, 0, 0], 6, 24).tube('#62c9d6', [0, 2.12, 0], 0.93, 0.06, 0.93, 20).tube('#fff3dd', [0, 2.4, 0], 0.13, 0.6, 0.08, 10).ball('#fff3dd', [0, 2.76, 0], [0.16, 0.2, 0.16])
-  for (let i = 0; i < 6; i++) { const a = i * 1.047, c = Math.cos(a), n = Math.sin(a); for (let k = 0; k < 6; k++) town.breeze.solid(new IcosahedronGeometry(1, 0).scale(0.034, 0.085, 0.034).translate(c * 0.98, 2.1, n * 0.98), k % 2 ? '#e4f8f8' : '#a9dfe6', () => [c * 0.34, 0.15, n * 0.34, DROP + k / 6 + i * 0.09]); f.tube('#eafcfb', [c * 1.13, 0.79, n * 1.13], 0.24, 0.03, 0.24, 10).ball('#e0c9a0', [c * 1.98, 0.42, n * 1.98], [0.14, 0.14, 0.14]) }
-  for (let i = 0; i < 15; i++) { const a = i * 2.4; town.breeze.solid(new IcosahedronGeometry(1, 0).scale(0.035, 0.05, 0.035).translate(0, 2.9, 0), i % 3 ? '#e4f8f8' : '#a9dfe6', () => [Math.cos(a) * 0.62, 1.62, Math.sin(a) * 0.62, DROP + i / 15]) }
+  s.tube('#62c9d6', [0, 0.74, 0], 1.83, 0.12, 1.83, 24).tube('#fff3dd', [0, 0.95, 0], 0.42, 0.5, 0.3, 12).tube('#fff3dd', [0, 1.5, 0], 0.2, 0.8, 0.26, 12).ball('#fff3dd', [0, 1.35, 0], [0.3, 0.18, 0.3]).tube('#fff3dd', [0, 1.98, 0], 0.3, 0.3, 1, 20).ring('#fff3dd', [0, 2.13, 0], 0.98, 0.07, [Math.PI / 2, 0, 0], 6, 24).tube('#62c9d6', [0, 2.12, 0], 0.93, 0.06, 0.93, 20).tube('#fff3dd', [0, 2.4, 0], 0.13, 0.6, 0.08, 10).ball('#fff3dd', [0, 2.76, 0], [0.16, 0.2, 0.16])
+  for (let i = 0; i < 6; i++) { const a = i * 1.047, c = Math.cos(a), n = Math.sin(a); for (let k = 0; k < 6; k++) town.breeze.solid(drop(0.034, 0.085).translate(c * 0.98, 2.1, n * 0.98), k % 2 ? '#f2fdfd' : '#c4ecf0', () => [c * 0.34, 0.15, n * 0.34, DROP + k / 6 + i * 0.09]); f.tube('#eafcfb', [c * 1.2, 0.8, n * 1.2], 0.2, 0.03, 0.24, 10).ball('#e0c9a0', [c * 1.98, 0.42, n * 1.98], [0.14, 0.14, 0.14]) }
+  for (let i = 0; i < 15; i++) { const a = i * 2.4; town.breeze.solid(drop(0.035, 0.05).translate(0, 2.9, 0), i % 3 ? '#f2fdfd' : '#c4ecf0', () => [Math.cos(a) * 0.62, 1.62, Math.sin(a) * 0.62, DROP + i / 15]) }
   for (let i = 0; i < 4; i++) { const a = i * 1.571 + 0.78; bench(s, Math.cos(a) * 4.4, Math.sin(a) * 4.4, -a - Math.PI / 2); BENCHES.push({ x: PLAZA.x + Math.cos(a) * 4.4, z: PLAZA.z + Math.sin(a) * 4.4, turn: -a - Math.PI / 2 }) }
   for (let x = -70; x < 64; x += 8) {
     const z = coast(x) - 10.3
@@ -186,19 +186,8 @@ export function makeTown() {
   }
 
   // bridges where the roads cross the stream
-  for (const road of ROADS) for (let i = 1; i < road.length; i++) {
-    const a = road[i - 1], b = road[i]
-    for (let t = 0; t <= 1; t += 0.01) {
-      const x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t
-      if (Math.abs(x - streamX(z)) > (Math.abs(b.x - a.x) * 0.006 + 0.03)) continue
-      town.at(stand(x, z, height(x - 6, z), Math.atan2(-(b.z - a.z), b.x - a.x)))
-      s.as('wood').box('#b98a5e', [0, -0.12, 0], [9, 0.22, 3])
-      for (let k = 0; k < 24; k++) s.box(['#dcb27c', '#cfa36c', '#e6c08c'][(k * 7) % 3], [-4.35 + k * 0.378, 0.1 + ((k * 5) % 3) * 0.008, 0], [0.35, 0.12, 3.4 + ((k * 3) % 4) * 0.05])
-      for (const side of [-1.6, 1.6]) { s.box('#a97650', [0, 0.82, side], [9.2, 0.1, 0.15]).box('#a97650', [0, 0.48, side], [9, 0.07, 0.07]); for (let k = -4; k <= 4; k += 2) { s.box('#8f6444', [k, 0.25, side], [0.17, 1.3, 0.17]); f.box('#e8d6b6', [k, 0.92, side], [0.22, 0.07, 0.22]) } }
-      s.as('stone'); for (const e of [-4.5, 4.5]) s.box('#d9c3a0', [e, -0.7, 0], [0.9, 1.5, 3.7]); s.as('plain')
-      break
-    }
-  }
+  BRIDGES.length = 0
+  for (const road of ROADS) crossings(road).forEach((b) => { BRIDGES.push(b); bridge(town, b) })
 
   // piers, boats' home
   for (const [n, p] of PIERS.entries()) {
@@ -309,6 +298,92 @@ export function makeTown() {
   })
   return { group, stacks, turbines, wheels, rig, derrick: derrickMesh, boats }
 }
+/** A bridge, as points along the middle of its deck: where, how high the boards are, and which way it runs there. */
+export type Bridge = { x: number; z: number; h: number; dx: number; dz: number }[]
+export const BRIDGES: Bridge[] = []
+export const DECK = 1.62 // from the middle to the railing
+export const RAMP = 1.3 // how far the stones at each end reach
+/** How high the ground is for someone on foot: the boards of a bridge where there is one, the land everywhere else. */
+export function floorAt(x: number, z: number) { return deckAt(x, z) ?? height(x, z) }
+/** The same, but nothing at all where there is no bridge. */
+export function deckAt(x: number, z: number) {
+  const land = height(x, z)
+  for (const b of BRIDGES) {
+    const mid = b[b.length >> 1]
+    if (Math.abs(x - mid.x) > 14 || Math.abs(z - mid.z) > 14) continue
+    for (let i = 1; i < b.length; i++) {
+      const p = b[i - 1], q = b[i], dx = q.x - p.x, dz = q.z - p.z, l2 = dx * dx + dz * dz, t = ((x - p.x) * dx + (z - p.z) * dz) / l2
+      const l = Math.sqrt(l2), past = i === 1 && t < 0 ? -t * l : i === b.length - 1 && t > 1 ? (t - 1) * l : 0
+      if ((t < -0.05 || t > 1.05) && !(past > 0 && past < RAMP)) continue
+      if (Math.abs((x - p.x) * dz - (z - p.z) * dx) / l < DECK + 0.1) return Math.max(land, land + (p.h + (q.h - p.h) * clamp(t) - land) * (1 - past / RAMP))
+    }
+  }
+  return undefined
+}
+/** Finds where a road meets the stream, and lays a deck along the road from bank to bank. */
+export function crossings(road: Spot[]) {
+  const found: Bridge[] = [], long = [0]
+  for (let i = 1; i < road.length; i++) long.push(long[i - 1] + Math.hypot(road[i].x - road[i - 1].x, road[i].z - road[i - 1].z))
+  const total = long[long.length - 1]
+  const raw = (d: number) => { let i = 1; while (i < road.length - 1 && d > long[i]) i++; const a = road[i - 1], b = road[i], t = (d - long[i - 1]) / (long[i] - long[i - 1] || 1); return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t } }
+  const on = (d: number) => { let x = 0, z = 0; for (const k of [-0.9, -0.45, 0, 0.45, 0.9]) { const p = raw(d + k); x += p.x / 5; z += p.z / 5 } return { x, z } } // corners rounded off
+  const off = (d: number) => { const p = on(d); return p.x - streamX(p.z) }
+  for (let d = 0.2, was = off(0); d < total; d += 0.2) {
+    const now = off(d)
+    if (was * now <= 0 && was !== now) {
+      const reach = (way: number) => { let k = 2.5; while (k < 8.5 && Math.abs(off(d + way * k)) < 4.1) k += 0.25; return k }
+      const from = d - reach(-1), to = d + reach(1), n = Math.round((to - from) / 0.378), deck: Bridge = []
+      for (let i = 0; i <= n; i++) { const e = from + ((to - from) * i) / n, p = on(e), q = on(e + 0.2), o = on(e - 0.2), l = Math.hypot(q.x - o.x, q.z - o.z) || 1; deck.push({ ...p, h: 0, dx: (q.x - o.x) / l, dz: (q.z - o.z) / l }) }
+      // each end is level with the higher side of its bank; in between is a gentle arch, raised until it clears the water
+      const brim = (p: Bridge[number]) => Math.max(height(p.x, p.z), height(p.x - p.dz * DECK, p.z + p.dx * DECK) - 0.12, height(p.x + p.dz * DECK, p.z - p.dx * DECK) - 0.12), ha = brim(deck[0]), hb = brim(deck[n])
+      for (let rise = 0.3; rise < 1.25; rise += 0.1) {
+        let clear = true
+        deck.forEach((p, i) => {
+          const t = i / n, arch = 1 - (2 * t - 1) ** 2, bed = height(p.x, p.z), side = Math.max(height(p.x - p.dz * DECK, p.z + p.dx * DECK), height(p.x + p.dz * DECK, p.z - p.dx * DECK))
+          p.h = ha + (hb - ha) * t + 0.07 + rise * arch
+          if (arch > 0.6 && p.h < Math.max(bed, side, Math.abs(p.x - streamX(p.z)) < 2 ? Math.max(0, bed + 0.42) + 0.45 : -9) + 0.05) clear = false
+        })
+        if (clear) break
+      }
+      if (!found.some((f) => Math.hypot(f[f.length >> 1].x - deck[n >> 1].x, f[f.length >> 1].z - deck[n >> 1].z) < 4)) found.push(deck)
+    }
+    was = now
+  }
+  return found
+}
+function bridge(b: Builder, deck: Bridge) {
+  const { big: s, small: f } = b, n = deck.length - 1, last = deck[n]
+  const point = (i: number, side: number, up: number) => { const p = deck[i]; return [p.x - p.dz * side, p.h + up, p.z + p.dx * side] }
+  /** A straight length of wood between two points. */
+  const beam = (to: Shape, c: string, p: number[], q: number[], thick: number, wide: number, over = 0.04) => {
+    const dx = q[0] - p[0], dz = q[2] - p[2], flat = Math.hypot(dx, dz)
+    b.at(stand((p[0] + q[0]) / 2, (p[2] + q[2]) / 2, (p[1] + q[1]) / 2, Math.atan2(-dz, dx)))
+    to.box(c, [0, 0, 0], [Math.hypot(flat, q[1] - p[1]) + over, thick, wide], [0, 0, Math.atan2(q[1] - p[1], flat)])
+  }
+  s.as('wood')
+  for (let i = 0; i < n; i++) { // boards, a little uneven
+    const p = deck[i], q = deck[i + 1], step = Math.hypot(q.x - p.x, q.z - p.z)
+    b.at(stand((p.x + q.x) / 2, (p.z + q.z) / 2, (p.h + q.h) / 2 - 0.06 + ((i * 5) % 3) * 0.006, Math.atan2(-(q.z - p.z), q.x - p.x)))
+    s.box(['#dcb27c', '#cfa36c', '#e6c08c', '#c4966a'][(i * 7) % 4], [0, 0, 0], [step * 0.93, 0.11, DECK * 2 + 0.16 + ((i * 3) % 4) * 0.05], [0, 0, Math.atan2(q.h - p.h, step)])
+  }
+  const posts: number[] = [], many = Math.max(4, Math.round(n / 3.4))
+  for (let k = 0; k <= many; k++) posts.push(Math.round((k / many) * n))
+  for (const side of [-DECK, DECK]) posts.forEach((i, k) => {
+    s.as('wood'); b.at(stand(point(i, side, 0)[0], point(i, side, 0)[2], deck[i].h, Math.atan2(-deck[i].dz, deck[i].dx)))
+    s.box('#8f6444', [0, 0.36, 0], [0.15, 1.05, 0.15]); f.as('plain').box('#e8d6b6', [0, 0.91, 0], [0.2, 0.06, 0.2])
+    if (!k) return
+    const o = posts[k - 1]
+    beam(s, '#a97650', point(o, side, 0.8), point(i, side, 0.8), 0.09, 0.13); beam(s, '#a97650', point(o, side, 0.44), point(i, side, 0.44), 0.06, 0.06)
+    beam(s, '#7d5638', point(o, side * 0.86, -0.2), point(i, side * 0.86, -0.2), 0.2, 0.16)
+  })
+  s.as('plain')
+  for (const at of [0.32, 0.68]) for (const side of [-1.3, 1.3]) { const i = Math.round(at * n), [x, h, z] = point(i, side, -0.2), foot = height(x, z) - 0.5; if (h - foot > 0.6) { b.at(stand(x, z, foot, 0)); s.tube('#7d5638', [0, (h - foot) / 2, 0], 0.12, h - foot, 0.11, 8) } }
+  s.as('stone')
+  for (const [p, way] of [[deck[0], -1], [last, 1]] as const) {
+    const x = p.x + p.dx * way * RAMP, z = p.z + p.dz * way * RAMP; beam(s, '#cdb691', [p.x, p.h - 0.17, p.z], [x, height(x, z) - 0.14, z], 0.3, DECK * 2 + 0.1)
+    b.at(stand(p.x, p.z, p.h, Math.atan2(-p.dz, p.dx))); s.box('#d9c3a0', [0, -0.62, 0], [0.75, 1.16, DECK * 2 + 0.5]) }
+  s.as('plain')
+}
 function bench(s: Shape, x: number, z: number, turn: number) { // a seat 0.33 high
   const c = Math.cos(turn), n = Math.sin(turn), k = 0.64, at = (dx: number, y: number, dz: number): [number, number, number] => [x + (dx * 0.86 * c + dz * k * n), y * k, z + (dz * k * c - dx * 0.86 * n)], size = (w: number, h: number, d: number): [number, number, number] => [w > 1 ? w * 0.86 : w * k, h * k, d * k]
   for (let i = 0; i < 4; i++) s.box(i % 2 ? '#d2a06a' : '#c4925e', at(0, 0.52, -0.2 + i * 0.145), size(1.75, 0.06, 0.125), [0, turn, 0])
@@ -392,6 +467,8 @@ function flag() {
   g.computeVertexNormals()
   return g
 }
+/** A drop of water. It catches the light from every side. */
+function drop(r: number, long: number) { const g = new IcosahedronGeometry(1, 0).scale(r, long, r), n = g.attributes.normal; for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, 1, 0); return g }
 const circle = () => new CylinderGeometry(1, 1, 1, 20).rotateX(Math.PI / 2)
 function boulder(seed: number) {
   const r = rng(seed), g = new IcosahedronGeometry(1, 0), p = g.attributes.position, at = new Map<string, number>()

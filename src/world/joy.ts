@@ -1,5 +1,5 @@
 // The happy moment when something is put right: round white puffs hide the change, scatter and shrink, and a heart pops up.
-import { ExtrudeGeometry, Group, InstancedMesh, Matrix4, Quaternion, Shape as Outline, Vector3 } from 'three'
+import { ExtrudeGeometry, Group, InstancedMesh, Matrix4, Quaternion, Shape as Outline, SphereGeometry, Vector3 } from 'three'
 import { R, clamp } from './globe.ts'
 import { material } from './heal.ts'
 import { Shape } from './shape.ts'
@@ -13,16 +13,16 @@ const ease = (t: number) => { t = clamp(t); return t * t * (3 - 2 * t) }
 
 function heartShape() {
   const o = new Outline()
-  o.moveTo(0, -0.46).bezierCurveTo(-0.2, -0.26, -0.56, -0.04, -0.56, 0.22).bezierCurveTo(-0.56, 0.44, -0.4, 0.54, -0.27, 0.54).bezierCurveTo(-0.14, 0.54, -0.04, 0.46, 0, 0.34)
-    .bezierCurveTo(0.04, 0.46, 0.14, 0.54, 0.27, 0.54).bezierCurveTo(0.4, 0.54, 0.56, 0.44, 0.56, 0.22).bezierCurveTo(0.56, -0.04, 0.2, -0.26, 0, -0.46)
-  return new Shape().add(new ExtrudeGeometry(o, { depth: 0.1, curveSegments: 6, bevelEnabled: true, bevelThickness: 0.07, bevelSize: 0.05, bevelSegments: 2 }).translate(0, 0, -0.05), '#fffaf0').build()
+  o.moveTo(0, -0.5).bezierCurveTo(-0.12, -0.36, -0.56, -0.1, -0.56, 0.2).bezierCurveTo(-0.56, 0.4, -0.42, 0.52, -0.27, 0.52).bezierCurveTo(-0.14, 0.52, -0.04, 0.43, 0, 0.27)
+    .bezierCurveTo(0.04, 0.43, 0.14, 0.52, 0.27, 0.52).bezierCurveTo(0.42, 0.52, 0.56, 0.4, 0.56, 0.2).bezierCurveTo(0.56, -0.1, 0.12, -0.36, 0, -0.5)
+  return new Shape().add(new ExtrudeGeometry(o, { depth: 0.1, curveSegments: 12, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.02, bevelSegments: 2 }).translate(0, 0, -0.05), '#fffaf0').build()
 }
 
 export function makeJoy() {
   const group = new Group(), puffs: (Puff | null)[] = Array(PUFFS).fill(null), hearts: (Heart | null)[] = Array(HEARTS).fill(null)
   // the small lift in the glow keeps the shaded side of the white bright, as on a cloud
-  const cloud = new InstancedMesh(new Shape().ball('#fbf7ec', [0, 0, 0], [0.4, 0.4, 0.4]).build().scale(2.5, 2.5, 2.5), material({ clean: true }, { emissive: '#5d6468' }), PUFFS)
-  const love = new InstancedMesh(heartShape(), material({ clean: true }, { emissive: '#8b8780' }), HEARTS)
+  const cloud = new InstancedMesh(new Shape().add(new SphereGeometry(1, 20, 14), '#fbf7ec').build(), material({ clean: true }, { emissive: '#5d6468' }), PUFFS)
+  const love = new InstancedMesh(heartShape(), material({ clean: true }, { emissive: '#d6d2c8' }), HEARTS)
   for (const m of [cloud, love]) { m.frustumCulled = false; m.visible = false; for (let i = 0; i < m.count; i++) m.setMatrixAt(i, HIDE); group.add(m) }
   let nextPuff = 0, nextHeart = 0, live = 0
   const up = new Vector3(), side = new Vector3(), fwd = new Vector3(), at = new Vector3(), q = new Quaternion(), m = new Matrix4(), s = new Vector3(), still = new Quaternion()
