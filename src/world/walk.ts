@@ -1,5 +1,5 @@
 // Finding a way through the city: what is solid, how to walk around it, and where nobody can stand.
-import { BENCHES, BRIDGES, DECK, RAMP, deckAt } from './buildings.ts'
+import { BENCHES, BRIDGES, DECK, RAMP, deckAt, floorAt } from './buildings.ts'
 import { coast, height, streamX } from './globe.ts'
 import { CHURCH, FACTORY, HOUSES, JUNK, LIGHTHOUSE, OBSTACLES, PLAZA, RUIN, TOWERS, roadDistance, type Spot } from './layout.ts'
 import { TREES } from './plants.ts'
@@ -11,6 +11,9 @@ export const setCleared = (ids: ReadonlySet<number>) => { cleared = ids }
 
 const CELL = 4, REACH = 1.8, cellOf = (x: number, z: number) => (Math.floor(x / CELL) + 60) * 128 + Math.floor(z / CELL) + 60, none: Thing[] = []
 
+/** How high feet are at a spot: the land, or the boards of a bridge and the ramps at its ends. Good once makeTown() has been called for the city. */
+export const ground = (x: number, z: number) => Math.max(0, floorAt(x, z))
+
 /** Everything solid in the city. Call it once the town, streets and plants stand. */
 export function obstacles() {
   const cells = new Map<number, Thing[]>()
@@ -18,7 +21,7 @@ export function obstacles() {
   const round = (o: Spot, r: number, junk = -1) => add({ x: o.x, z: o.z, r, w: 0, d: 0, turn: 0, junk })
   for (const h of HOUSES) add({ x: h.x, z: h.z, r: Math.hypot(h.w, h.d) / 2, w: h.w / 2, d: h.d / 2, turn: h.turn, junk: -1 })
   // the streets stay open, however close a big building stands
-  for (const [o, r] of [...TOWERS.map((t) => [t, t.r] as const), [FACTORY, 7.5], [CHURCH, 5], [RUIN, 6], [LIGHTHOUSE, 2.8]] as const) round(o, Math.max(1, Math.min(r, roadDistance(o.x, o.z) - 0.7)))
+  for (const [o, r] of [...TOWERS.map((t) => [t, t.r] as const), [FACTORY, 7.5], [CHURCH, 5], [RUIN, 6], [LIGHTHOUSE, 2.8]] as const) round(o, Math.max(o === LIGHTHOUSE ? 1.8 : 1, Math.min(r, roadDistance(o.x, o.z) - 0.7)))
   round(PLAZA, 2.6)
   for (const t of TREES) round(t, 0.35)
   for (const b of BENCHES) add({ x: b.x, z: b.z, r: 0.92, w: 0.87, d: 0.33, turn: b.turn, junk: -1 })
@@ -66,7 +69,7 @@ export function obstacles() {
   function move(w: Spot, dx: number, dz: number, room: number, swims = false) {
     const by = Math.hypot(dx, dz)
     to.x = w.x + dx; to.z = w.z + dz
-    if (clear(to, room) && Math.hypot(to.x - w.x, to.z - w.z) > by * 1.5 + 0.004) return false
+    if (clear(to, room) && Math.hypot(to.x - w.x, to.z - w.z) > by * 1.05 + 0.002) return false
     if (!free(to.x, to.z, room, swims)) return false
     w.x = to.x; w.z = to.z
     return true

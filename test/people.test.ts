@@ -9,7 +9,9 @@ import { TREES, makePlants } from '../src/world/plants.ts'
 import { makeStreets } from '../src/world/street.ts'
 
 // test/walk.ts does the same for every city, and says where
-test('people walk about without going through anything, jumping, or standing in each other', () => {
+test('people walk about without going through anything, jumping, or standing in each other', (t) => {
+  let dice = 7 // the same walk every time
+  t.mock.method(Math, 'random', () => (dice = (dice * 16807) % 2147483647) / 2147483647)
   const eye = { position: new Vector3(0, 1e6, 0), quaternion: new Quaternion() }, wrong: string[] = [], gap = (a: L.Spot, b: L.Spot) => Math.hypot(a.x - b.x, a.z - b.z)
   for (const c of [0, 17, 43, 68, 96, 119]) {
     L.buildCity(c); makeTown(); makeStreets(); makePlants()
@@ -33,4 +35,26 @@ test('people walk about without going through anything, jumping, or standing in 
     if (still > 8) wrong.push(`${L.cityName(c)}: ${still} people hardly moved`)
   }
   assert.deepEqual(wrong.slice(0, 12), [])
+})
+
+test('someone you greet stops, faces you wherever you go, and carries on afterwards', () => {
+  const eye = { position: new Vector3(0, 1e6, 0), quaternion: new Quaternion() }
+  L.buildCity(17); makeTown(); makeStreets(); makePlants()
+  const { everyone, step, hail, speak, bye } = makePeople(), run = (s: number, you: L.Spot | null) => { for (let i = 0; i < s * 20; i++) step(0.05, eye, you) }
+  run(5, null)
+  for (const state of ['walk', 'talk', 'sit'] as const) {
+    const w = everyone.find((w) => w.state === state && w.wave === 0)!, you = { x: w.x + Math.sin(w.turn + 1) * 1.2, z: w.z + Math.cos(w.turn + 1) * 1.2 }, off = () => { const d = Math.atan2(you.x - w.x, you.z - w.z) - w.turn - (state === 'sit' ? w.look : 0); return Math.abs(Math.atan2(Math.sin(d), Math.cos(d))) }
+    const turn = w.turn
+    hail(w, you); assert.ok(w.wave > 0); run(2.5, you)
+    const x = w.x, z = w.z
+    assert.ok(w.walk < 0.02 && off() < 0.1, `${state} faces you`)
+    speak(w, 2); run(1, you); assert.ok(w.talk > 0.9 && w.quiet)
+    if (state !== 'sit') { you.x = w.x - Math.sin(w.turn) * 1.2; you.z = w.z - Math.cos(w.turn) * 1.2 }
+    run(3, you); assert.ok(w.talk < 0.1 && off() < 0.1, `${state} follows you round`)
+    assert.ok(Math.hypot(w.x - x, w.z - z) < 0.02, `${state} stays put`)
+    for (const o of everyone) assert.ok(Math.hypot(o.x - you.x, o.z - you.z) > 0.5 || o === w, 'nobody walks through you')
+    bye(w); run(1.5, null); assert.equal(w.wave, 0); assert.equal(w.host, null)
+    if (state === 'sit') assert.equal(w.turn, turn)
+    run(state === 'walk' ? 14 : 90, null); if (state !== 'sit') assert.ok(Math.hypot(w.x - x, w.z - z) > 0.8, `${state} moves on`)
+  }
 })
