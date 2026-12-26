@@ -8,6 +8,7 @@ import { coast, height } from '../src/world/globe.ts'
 import { uniforms } from '../src/world/heal.ts'
 import * as L from '../src/world/layout.ts'
 import { TREES, makePlants } from '../src/world/plants.ts'
+import { ground } from '../src/world/walk.ts'
 
 test('a foot on the ground stays where it was put while the body passes over it', () => {
   const gait = { stride: 0.8, duty: 0.63, lift: 0.1 }
@@ -26,7 +27,7 @@ test('every animal is whole, stands on the ground and can reach its next step', 
     if (LAND[kind] && kind !== 'duck') { g.computeBoundingBox(); assert.ok(Math.abs(g.boundingBox!.min.y) < 0.02, `${kind} floats or sinks by ${g.boundingBox!.min.y.toFixed(3)}`) }
   }
 })
-for (const city of [0, 36, 101]) test(`animals in city ${city} never walk through anything, slide sideways or leave their own ground`, () => {
+for (const city of [0, 36, 47, 101]) test(`animals in city ${city} never walk through anything, slide sideways or leave their own ground`, () => {
   const eye = { position: new Vector3(0, 1e6, 0), quaternion: new Quaternion() }, wrong = new Map<string, number>()
   {
     L.buildCity(city); makeTown(); makePlants()
@@ -49,6 +50,7 @@ for (const city of [0, 36, 101]) test(`animals in city ${city} never walk throug
           if (d > 1e-4 && (dx * Math.sin(b.turn) + dz * Math.cos(b.turn)) / d < 0.999) bad('slides')
           if (d > 1e-4 && life.people.everyone.some((p) => { const near = Math.hypot(p.x - b.x, p.z - b.z); return near < 0.6 && near < Math.hypot(p.x - was[k][n][0], p.z - was[k][n][1]) - 1e-9 })) bad('walks into somebody')
           if (i % 8) return // where they are only needs a look a few times a second
+          if (ground(b.x, b.z) > Math.max(0, height(b.x, b.z)) + 0.05) bad('sinks into a bridge')
           if (L.blocked(b.x, b.z)) bad('is inside a building')
           if (TREES.some((t) => Math.hypot(t.x - b.x, t.z - b.z) < 0.4)) bad('is inside a tree')
           if (BENCHES.some((t) => Math.hypot(t.x - b.x, t.z - b.z) < 0.4)) bad('is inside a bench')
