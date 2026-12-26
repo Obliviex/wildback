@@ -8,6 +8,7 @@ import { blocked, JUNK, LIGHTHOUSE, nearPier, OBSTACLES, PLAZA, type Spot } from
 import { Beast, type Gait, type Ring } from './beast.ts'
 import { makePeople } from './people.ts'
 import { TREES } from './plants.ts'
+import { ground } from './walk.ts'
 
 export type Species = 'rabbit' | 'cat' | 'gull' | 'songbird' | 'fox' | 'deer' | 'turtle' | 'dolphin' | 'flamingo' | 'whale' | 'squirrel' | 'duck' | 'heron'
 /** How many pieces have to be cleared before each animal comes home. */
@@ -203,7 +204,9 @@ export function makeCreatures() {
     flocks.push({ kind, mesh, step, going, leaning, lean: s.lean, sink: s.lean * s.hips * scale, list, size, at })
   }
   const clear = (list: readonly Spot[], x: number, z: number, r: number) => { for (const o of list) if (Math.abs(o.x - x) < r && Math.abs(o.z - z) < r && Math.hypot(o.x - x, o.z - z) < r) return false; return true }
-  const ok = (x: number, z: number, room = 0.4) => Math.hypot(x - PLAZA.x, z - PLAZA.z) > 3 && !blocked(x, z, room) && Math.abs(x - streamX(z)) > 2.8 && clear(TREES, x, z, 0.8) && clear(BENCHES, x, z, 0.9) && !OBSTACLES.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + 0.35) && !JUNK.some((j) => Math.hypot(j.x - x, j.z - z) < 1.3 && healAt(j.x, j.z) < 0.6)
+  // people cross the bridges; animals stay off them, and off the ends, where the boards stand clear of the ground
+  const boards = (x: number, z: number) => Math.abs(x - streamX(z)) < 7 && [[0, 0], [0.6, 0], [-0.6, 0], [0, 0.6], [0, -0.6]].some(([a, b]) => ground(x + a, z + b) > Math.max(0, height(x + a, z + b)) + 0.05)
+  const ok = (x: number, z: number, room = 0.4) => Math.hypot(x - PLAZA.x, z - PLAZA.z) > 3 && !blocked(x, z, room) && Math.abs(x - streamX(z)) > 2.8 && !boards(x, z) && clear(TREES, x, z, 0.8) && clear(BENCHES, x, z, 0.9) && !OBSTACLES.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + 0.35) && !JUNK.some((j) => Math.hypot(j.x - x, j.z - z) < 1.3 && healAt(j.x, j.z) < 0.6)
   const people = makePeople()
   const taken: Spot[] = [] // everyone starts with some room of their own, less where the shore is crowded
   const find = (test: (x: number, z: number, d: number) => boolean): Spot => {
