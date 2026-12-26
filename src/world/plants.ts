@@ -83,7 +83,7 @@ export function makePlants() {
   const leafyShadow = shadowMaterial({ grows: 'plant', sway: 0.012, leaves: true })
   const barky = material({ grows: 'plant', sway: 0.012, bark: true }), barkyShadow = shadowMaterial({ grows: 'plant', sway: 0.012 })
   const grassy = material({ grows: 'plant', sway: 0.16 }, { side: DoubleSide }), fronds = material({ grows: 'plant', sway: 0.012 }, { side: DoubleSide }), frondShadow = shadowMaterial({ grows: 'plant', sway: 0.012 })
-  const spawn = (g: BufferGeometry, mat: typeof leafy, list: Put[], shadow?: ReturnType<typeof shadowMaterial>, reach?: number) => {
+  const spawn = (g: BufferGeometry, mat: typeof leafy, list: Put[], shadow?: ReturnType<typeof shadowMaterial>, reach?: number, from = 0, sharp = from > 0) => {
     if (!list.length) return
     const mesh = new InstancedMesh(g.clone(), mat, list.length), start = new Float32Array(list.length)
     list.forEach((p, i) => { mesh.setMatrixAt(i, p.m); start[i] = p.start; if (p.tint) mesh.setColorAt(i, p.tint) })
@@ -92,14 +92,14 @@ export function makePlants() {
     mesh.receiveShadow = true
     if (shadow) { mesh.castShadow = true; (mesh as Mesh).customDepthMaterial = shadow }
     group.add(mesh)
-    thin(mesh, list.map((p) => p.m), (h, i) => h > list[i].start, reach)
+    thin(mesh, list.map((p) => p.m), (h, i) => h > list[i].start, reach, from, sharp)
   }
   const LEAFY = 62, loose = material({ grows: 'plant', sway: 0.012, leaves: true, fine: LEAFY }, { side: DoubleSide })
   const bloom = plan.grove.bloom.map((c) => '#' + new Color(c).lerp(new Color('#b9a892'), 0.16).getHexString())
   const PINE = ['#36493a', '#6d7a45'], OAK = ['#3e4f38', '#7f8a48'], CYPRESS = ['#2f4438', '#566b41'], BARK = '#a3979a'
   // two or three different trees of every kind
-  type Model = { middle: BufferGeometry; leaf?: BufferGeometry; wood: BufferGeometry }
-  const grown = (g: Grown, n: number, leaf: Parameters<typeof leaves>[2], [low, high]: string[], bark: string, seed: number): Model => ({ middle: core(g.clumps, low, high, seed), leaf: leaves(g.clumps, n, leaf, low, high, seed), wood: wood(g.limbs, bark, seed) })
+  type Model = { middle: BufferGeometry; leaf?: BufferGeometry; wood: BufferGeometry; /** A plainer copy for when it is far off. */ far?: { middle: BufferGeometry; wood: BufferGeometry } }
+  const grown = (g: Grown, n: number, leaf: Parameters<typeof leaves>[2], [low, high]: string[], bark: string, seed: number): Model => ({ middle: core(g.clumps, low, high, seed), leaf: leaves(g.clumps, n, leaf, low, high, seed), wood: wood(g.limbs, bark, seed), far: { middle: core(g.clumps, low, high, seed, 1.02, 1), wood: wood(g.limbs, bark, seed, 0, true) } })
   const palms = [1, 2].map(palm)
   const kinds = {
     oak: [1, 2, 3].map((n) => grown(oak(n), 1150, { long: 0.3, wide: 0.085, out: 0.32, droop: 0.1 }, OAK, BARK, n)),
@@ -150,9 +150,11 @@ export function makePlants() {
   }
   for (const k of Object.keys(kinds) as Kind[]) kinds[k].forEach((g: Model, n) => {
     const list = puts[k].filter((_, i) => i % kinds[k].length === n), bare = list.map(({ m, start }) => ({ m, start }))
-    spawn(g.middle, k === 'palm' ? fronds : leafy, list, k === 'palm' ? frondShadow : leafyShadow)
-    if (g.leaf) spawn(g.leaf, loose, list, undefined, LEAFY)
-    spawn(g.wood, barky, bare, barkyShadow)
+    const near = g.far ? LEAFY : undefined
+    spawn(g.middle, k === 'palm' ? fronds : leafy, list, k === 'palm' ? frondShadow : leafyShadow, near, 0, !!g.far)
+    if (g.leaf) spawn(g.leaf, loose, list, undefined, LEAFY, 0, true)
+    spawn(g.wood, barky, bare, barkyShadow, near, 0, !!g.far)
+    if (g.far) { spawn(g.far.middle, leafy, list, leafyShadow, undefined, LEAFY); spawn(g.far.wood, barky, bare, undefined, 130, LEAFY) }
     if (k === 'palm') spawn(palms[n].fruit, leafy, bare, undefined, 80)
   })
   // bushes: broad and glossy, stiff and grey-green with blue flowers, or yellow broom
@@ -161,9 +163,9 @@ export function makePlants() {
     { on: mound(21, 5), low: '#3f5038', high: '#86914c', leaf: { long: 0.17, wide: 0.05, out: 0.45, lift: 0.2 } }, { on: mound(22, 6), low: '#4a5a3e', high: '#959c55', leaf: { long: 0.14, wide: 0.05, out: 0.5 } },
     { on: mound(23, 4), low: '#4c6152', high: '#8c9f80', leaf: { long: 0.32, wide: 0.02, out: 0.8, lift: 0.7, bloom: [7, '#7f88cf'] as [number, string] } }, { on: mound(24, 5), low: '#55693f', high: '#9aa24f', leaf: { long: 0.36, wide: 0.018, out: 0.7, lift: 0.9, bloom: [4, '#e2bf4a'] as [number, string] } },
   ]
-  shrubs.forEach((o, n) => { const list = bushes.filter((_, i) => i % 4 === n); spawn(core(o.on, o.low, o.high, 40 + n, 0.86), leafy, list, leafyShadow); spawn(leaves(o.on, n < 2 ? 430 : 520, o.leaf, o.low, o.high, 40 + n), loose, list, undefined, LEAFY) })
+  shrubs.forEach((o, n) => { const list = bushes.filter((_, i) => i % 4 === n); spawn(core(o.on, o.low, o.high, 40 + n, 0.86), leafy, list, leafyShadow, LEAFY, 0, true); spawn(core(o.on, o.low, o.high, 40 + n, 1, 1), leafy, list, undefined, undefined, LEAFY); spawn(leaves(o.on, n < 2 ? 430 : 520, o.leaf, o.low, o.high, 40 + n), loose, list, undefined, LEAFY, 0, true) })
   const vine: Clump[] = [[0, 0.3, 0, 0.46, 0.5], [0.12, -0.12, 0.05, 0.3, 0.42]]
-  spawn(core(vine, '#3f5038', '#6f7f45', 60, 0.62), leafy, ivy); spawn(leaves(vine, 210, { long: 0.17, wide: 0.075, out: 0.3, droop: 0.35 }, '#44573a', '#8a9650', 60), loose, ivy, undefined, LEAFY)
+  spawn(core(vine, '#3f5038', '#6f7f45', 60, 0.62), leafy, ivy); spawn(leaves(vine, 210, { long: 0.17, wide: 0.075, out: 0.3, droop: 0.35 }, '#44573a', '#8a9650', 60), loose, ivy, undefined, LEAFY, 0, true)
   spawn(fallen(), grassy, litter, undefined, 45)
   // stones lie about on the slopes and along the paths
   const rocks: Matrix4[][] = [[], [], []]
