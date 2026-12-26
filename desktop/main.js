@@ -28,21 +28,33 @@ function serveFiles() {
 /** Websites get their own storage and none of the app's powers. */
 function fenceWebsites() {
   const outside = session.fromPartition('persist:windows')
+  // Sites like Notion see "Electron" in the browser's name, take the window for their own Mac app, and wait forever. Give the plain Chrome name instead.
+  outside.setUserAgent(outside.getUserAgent().split(' ').filter((part) => !/\//.test(part) || /^(Mozilla|AppleWebKit|Chrome|Safari)\//.test(part)).join(' '))
   const allowed = ['fullscreen', 'clipboard-sanitized-write']
   outside.setPermissionRequestHandler((_page, wants, answer) => answer(allowed.includes(wants)))
   outside.setPermissionCheckHandler((_page, wants) => allowed.includes(wants))
   app.on('web-contents-created', (_e, page) => {
-    if (page.getType() !== 'webview') return
-    page.setWindowOpenHandler(({ url }) => {
-      if (web(url)) page.hostWebContents?.send('window:popup', url)
+    if (page.session !== outside) return
+    page.setWindowOpenHandler(({ url, disposition }) => {
+      // sign-in boxes have to stay tied to the page that opened them, so they get a small window of their own
+      if (disposition === 'new-window' && (web(url) || url === 'about:blank')) return { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 680, minimizable: false, fullscreenable: false, webPreferences: { partition: 'persist:windows', nodeIntegration: false, contextIsolation: true, sandbox: true, webviewTag: false } } }
+      if (web(url)) (page.hostWebContents ?? home?.webContents)?.send('window:popup', url)
       return { action: 'deny' }
+    })
+    page.on('did-create-window', (box) => {
+      // always show whose page it is, since there is no address bar
+      const name = () => { try { box.setTitle(new URL(box.webContents.getURL()).host || 'Sign in') } catch { box.setTitle('Sign in') } }
+      box.on('page-title-updated', (e) => { e.preventDefault(); name() })
+      box.webContents.on('did-navigate', name)
+      page.once('destroyed', () => { if (!box.isDestroyed()) box.close() })
     })
     for (const name of ['will-navigate', 'will-redirect']) page.on(name, (e) => { if (!/^https?:\/\//i.test(e.url)) e.preventDefault() })
   })
 }
 
+let home
 function createWindow() {
-  const win = new BrowserWindow({
+  const win = home = new BrowserWindow({
     width: 1320, height: 840, minWidth: 720, minHeight: 540,
     titleBarStyle: 'hidden', trafficLightPosition: { x: 20, y: 13 },
     backgroundColor: '#0d1428',
@@ -87,7 +99,7 @@ function registerApps() {
 
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
-  const show = () => { const [win] = BrowserWindow.getAllWindows(); if (win?.isMinimized()) win.restore(); if (win) win.show(); else createWindow() }
+  const show = () => { const win = home?.isDestroyed() ? null : home; if (win?.isMinimized()) win.restore(); if (win) win.show(); else createWindow() }
   app.on('second-instance', show)
   app.whenReady().then(() => {
     Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { label: 'View', submenu: [{ role: 'togglefullscreen' }] }, { role: 'windowMenu' }]))

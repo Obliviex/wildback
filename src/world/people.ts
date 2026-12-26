@@ -3,7 +3,7 @@ import { Color, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Quatern
 import { BENCHES } from './buildings.ts'
 import { clamp, coast, height, mix, rng, stand, toWorld } from './globe.ts'
 import { healAt, inView, material, shadowMaterial } from './heal.ts'
-import { PLAZA, ROADS, type Spot } from './layout.ts'
+import { MEET, PLAZA, ROADS, type Spot } from './layout.ts'
 import { Shape } from './shape.ts'
 
 const SHIRTS = ['#e2574c', '#f3b63f', '#3f8fa8', '#f0855d', '#7b6bb0', '#5d8a5a'], SKIN = ['#e3a67c', '#b9744c', '#8a5539', '#f0bf98', '#6b4230'], HAIR = ['#33262a', '#6d4230', '#c98d45', '#d9d2cb'], LOWER = ['#3f5f9a', '#c9a878', '#5b4a5c', '#e8dcc4']
@@ -79,9 +79,9 @@ export function makePeople() {
     const w = everyone[i * 5 + 1], side = i % 2 ? 0.4 : -0.4
     Object.assign(w, { x: b.x + Math.cos(b.turn) * side + Math.sin(b.turn) * 0.02, z: b.z - Math.sin(b.turn) * side + Math.cos(b.turn) * 0.02, turn: b.turn, face: b.turn, state: 'sit', sit: 1 })
   })
-  for (const [i, at] of ([[2, 3], [9.5, -13.5], [-12, 4.5], [24, 6], [13, -8]] as const).entries()) {
-    const set = everyone.filter((w) => w.state === 'walk').slice(i, i + (i % 2 ? 3 : 2)), z = Math.min(at[1], coast(at[0]) - 11)
-    set.forEach((w, n) => { const a = (n / set.length) * 6.283 + i; w.x = at[0] + Math.cos(a) * 0.72; w.z = z + Math.sin(a) * 0.72 })
+  for (const [i, at] of MEET.entries()) {
+    const set = everyone.filter((w) => w.state === 'walk').slice(i, i + (i % 2 ? 3 : 2)), z = Math.min(at.z, coast(at.x) - 11)
+    set.forEach((w, n) => { const a = (n / set.length) * 6.283 + i; w.x = at.x + Math.cos(a) * 0.72; w.z = z + Math.sin(a) * 0.72 })
     chat(set, 25 + rand() * 40)
   }
   function aim(w: Who) {

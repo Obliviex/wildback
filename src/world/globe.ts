@@ -1,18 +1,13 @@
 // The planet is a real sphere. The town is laid out flat, in x (east) and z (south), and wrapped onto the top of it.
 import { Matrix4, Quaternion, Vector3 } from 'three'
+import { plan, raw } from './plan.ts'
 
-export const R = 340
+export const R = 680
 /** How far the detailed ground reaches from the middle of town. */
 export const PATCH = 140
 
-export function rng(seed: number) {
-  return () => {
-    seed = (seed + 0x6d2b79f5) | 0
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
+/** Chance, but the same every time in the same city. */
+export const rng = (seed: number) => raw(seed + plan.salt)
 
 export const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v))
 export const mix = (a: number, b: number, t: number) => a + (b - a) * t
@@ -62,8 +57,8 @@ export function stand(x: number, z: number, h: number, turn = 0, sx = 1, sy = sx
 }
 
 // ---- The lie of the land ----
-export const coast = (x: number) => 16 + 3.5 * Math.sin(x * 0.07) + (x / 45) ** 2 * 7
-export const streamX = (z: number) => -19 + 3.5 * Math.sin(z * 0.09)
+export const coast = (x: number) => plan.mid + plan.wave * Math.sin(x * plan.freq + plan.phase) + Math.min((x / 45) ** 2, plan.cap) * plan.curve
+export const streamX = (z: number) => plan.stream + plan.bend * Math.sin(z * plan.twist + plan.lean)
 
 function farHeight(d: Vector3) {
   const f = 3.1
@@ -73,12 +68,12 @@ function farHeight(d: Vector3) {
 }
 function townHeight(x: number, z: number) {
   const d = coast(x) - z
-  if (d < 0) return Math.max(-6, d * 0.24)
+  if (d < 0) { const sea = Math.max(-6, d * 0.24); return plan.islet ? Math.max(sea, -6 + 8.8 * smooth(14, 4, Math.hypot(x - plan.light.x, z - plan.light.z))) : sea }
   let h = Math.min(d, 11) * 0.14
-  const hills = smooth(58, 98, d)
-  h += hills * (9 + 9 * noise(x * 0.05 + 20, 0, z * 0.05 + 20)) + smooth(20, 40, d) * (noise(x * 0.09, 3, z * 0.09) * 1.6)
+  const hills = smooth(plan.hillFrom, plan.hillTo, d)
+  h += hills * (plan.hillUp + plan.hillRough * noise(x * 0.05 + 20 + plan.shift, 0, z * 0.05 + 20)) + smooth(20, 40, d) * (noise(x * 0.09 + plan.shift, 3, z * 0.09) * 1.6)
   // the lighthouse headland
-  h += 6.5 * smooth(12.5, 4, Math.hypot(x - 74, z - 21))
+  if (!plan.islet) h += 6.5 * smooth(12.5, 4, Math.hypot(x - plan.light.x, z - plan.light.z))
   const s = Math.abs(x - streamX(z))
   return h - smooth(4.4, 1.4, s) * Math.min(1.1, h + 0.4)
 }

@@ -4,11 +4,12 @@ import { makeTown } from './buildings.ts'
 import { makeCreatures, RETURNS, type Species } from './creatures.ts'
 import { LEAF, makeClouds, makeEffects, PARTY } from './effects.ts'
 import { R, clamp, coast, dirAt, fromWorld, height, mix, smooth, stand, toWorld } from './globe.ts'
-import { clearness, makeFarCities, makeGround, makeSky, makeWater } from './ground.ts'
-import { healAt, healed, lookFrom, material, setGift, setHealed, showEverything, stepHeal, uniforms, untouched } from './heal.ts'
+import { clearness, makeFarCities, makeGround, mixPaints, makeSky, makeWater } from './ground.ts'
+import { clearLand, healAt, healed, lookFrom, material, setGift, setHealed, showEverything, stepHeal, uniforms, untouched } from './heal.ts'
 import { CHURCH, FACTORY, LIGHTHOUSE, RUIN, GIFT, HOUSES, JUNK, TOWERS, nextPiece, PIECES, type Junk } from './layout.ts'
 import { makeJunk, models } from './junk.ts'
 import { makeLawn, paintGround, paintTall } from './lawn.ts'
+import { plan } from './plan.ts'
 import { makePlants, TREES } from './plants.ts'
 
 export type Mode = 'idle' | 'focus' | 'paused' | 'break'
@@ -25,7 +26,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = PCFShadowMap
   renderer.shadowMap.autoUpdate = false
-  const scene = new Scene(), camera = new PerspectiveCamera(36, 1, 1, 3000)
+  const scene = new Scene(), camera = new PerspectiveCamera(44, 1, 1, 6000)
   const sunDir = new Vector3(-0.42, 0.66, 0.66).normalize()
   const sun = new DirectionalLight('#fff', 3), sky = new HemisphereLight('#f4f5f2', '#d8d0ca', 1)
   sun.castShadow = true
@@ -35,7 +36,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   scene.add(sun, sun.target, sky)
 
   const T0 = performance.now(), took = (n: string) => { if (import.meta.env.DEV) (globalThis as { took?: string[] }).took = [...((globalThis as { took?: string[] }).took ?? []), `${n} ${Math.round(performance.now() - T0)}`] }
-  paintGround(); took('paint')
+  clearLand(); mixPaints(); paintGround(); took('paint')
   const lawn = makeLawn()
   const town = makeTown(); took('town')
   const plants = makePlants(); took('plants')
@@ -60,8 +61,8 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   for (const b of town.boats) b.m.userData.home = b.m.quaternion.clone()
 
   // ---- Camera ----
-  const HOME = { x: 2, z: 0, yaw: 0.32, pitch: 0.2, dist: 88 }
-  const SPACE = { x: 0, z: 0, yaw: 0.7, pitch: 1.12, dist: 1330 }
+  const HOME = { x: 2, z: plan.city ? coast(2) - 17.3 : 0, yaw: 0.32 * plan.side, pitch: 0.125, dist: 47 }
+  const SPACE = { x: 0, z: 0, yaw: 0.7, pitch: 1.12, dist: 2150 }
   const cam = { ...SPACE }, goal = { ...SPACE }, spin = { yaw: 0, pitch: 0 }
   let pace = 1.6, roam = 0
   const T = new Vector3(), N = new Vector3(), E = new Vector3(), S = new Vector3(), off = new Vector3(), look = new Vector3(), centre = new Vector3(0, -R, 0), q = new Quaternion()
@@ -74,25 +75,25 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   }
   function placeCamera() {
     dirAt(cam.x, cam.z, N)
-    toWorld(cam.x, cam.z, Math.max(0, height(cam.x, cam.z)) + 1.6, T)
+    toWorld(cam.x, cam.z, Math.max(0, height(cam.x, cam.z)) + 1.1, T)
     q.setFromUnitVectors(look.set(0, 1, 0), N)
     E.set(1, 0, 0).applyQuaternion(q); S.set(0, 0, 1).applyQuaternion(q)
     const c = Math.cos(cam.pitch)
     off.copy(E).multiplyScalar(Math.sin(cam.yaw) * c).addScaledVector(S, Math.cos(cam.yaw) * c).addScaledVector(N, Math.sin(cam.pitch))
     camera.position.copy(T).addScaledVector(off, cam.dist)
-    const [cx, cz] = fromWorld(camera.position), low = Math.max(0, height(cx, cz)) + 2.5, alt = look.copy(camera.position).sub(centre).length() - R
+    const [cx, cz] = fromWorld(camera.position), low = Math.max(0, height(cx, cz)) + 1.5, alt = look.copy(camera.position).sub(centre).length() - R
     if (alt < low) camera.position.addScaledVector(look.normalize(), low - alt)
-    const far = smooth(190, 760, cam.dist)
+    const far = smooth(190, 1240, cam.dist)
     look.copy(T).lerp(centre, far)
     camera.up.copy(N)
     camera.lookAt(look)
-    camera.near = clamp(cam.dist * 0.04, 0.5, 20)
+    camera.near = clamp(cam.dist * 0.03, 0.3, 40)
     // leave room for the panel along the bottom
     const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1
     camera.setViewOffset(w, h, -w * aside, h * lift, w, h)
     camera.updateProjectionMatrix()
     lookFrom(camera, cam.dist)
-    const space = smooth(260, 760, camera.position.distanceTo(centre) - R)
+    const space = smooth(230, 1240, camera.position.distanceTo(centre) - R)
     air.u.uSpace.value = space
     air.u.uUp.value.copy(camera.position).sub(centre).normalize()
     return space
@@ -104,7 +105,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   const count = () => cleared.size
   function paint(c: number, m: number[], space: number) {
     uniforms.uHaze.value.copy(dirtyHaze).lerp(goldHaze, clamp(c * 2)).lerp(cleanHaze, clamp(c * 2 - 1)).lerp(blue, space * 0.5)
-    uniforms.uHazeAmount.value = mix(mix(0.0042, 0.0021, c), 0.00012, Math.sqrt(space))
+    uniforms.uHazeAmount.value = mix(mix(0.0062, 0.0040, c), 0.00005, Math.sqrt(space))
     sun.color.copy(dirtySun).lerp(cleanSun, c)
     sun.intensity = mix(2, 2.55, c)
     sky.intensity = mix(0.95, 1.02, c)
@@ -170,6 +171,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
 
     if (uniforms.uPulseSize.value > 0) { uniforms.uPulse.value.z += dt * 34; if (uniforms.uPulse.value.z > 150) uniforms.uPulseSize.value = 0 }
     town.turbines.forEach((t, i) => { t.rotor.rotation.z -= d * (1.1 + i * 0.13) * (still() ? 0.15 : 1) })
+    town.wheels.forEach((w) => { w.m.rotation.z -= d * w.speed * (still() ? 0.2 : 1) * smooth(0.1, 0.6, clear) })
     town.boats.forEach((b, i) => { toWorld(b.x, b.z, Math.sin(time * 1.1 + i * 2) * 0.14 - 0.05, b.m.position); b.m.quaternion.copy(b.m.userData.home as Quaternion); b.m.rotateZ(Math.sin(time * 0.9 + i) * 0.06); b.m.rotateX(Math.sin(time * 0.7 + i * 3) * 0.04) })
     life.step(still() ? d * 0.4 : d, count(), uniforms.uPointer.value.y > -900 ? { x: uniforms.uPointer.value.x, z: uniforms.uPointer.value.z } : null, camera)
     fx.step(dt, (hard) => on.touched('ball', hard))
@@ -178,8 +180,8 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     const drag = Math.exp(-dt * 4)
     spin.yaw *= drag; spin.pitch *= drag
     roam += ((clock - lastTouch > 12 && !still() ? 1 : 0) - roam) * Math.min(1, dt * 0.5)
-    if (compare === null && !film) goal.yaw += dt * roam * (cam.dist > 560 ? 0.06 : Math.cos(clock * 0.06) * (mode === 'focus' ? 0.012 : 0.02)) * slow // a slow drift, never round behind the hills
-    goal.pitch = clamp(goal.pitch, 0.07, 1.5); goal.dist = clamp(goal.dist, 13, 1450)
+    if (compare === null && !film) goal.yaw += dt * roam * (cam.dist > 900 ? 0.06 : Math.cos(clock * 0.06) * (mode === 'focus' ? 0.012 : 0.02)) * slow // a slow drift, never round behind the hills
+    goal.pitch = clamp(goal.pitch, 0.07, 1.5); goal.dist = clamp(goal.dist, 6, 2350)
     const k = 1 - Math.exp(-dt * pace)
     for (const key of ['x', 'z', 'yaw', 'pitch'] as const) cam[key] += (goal[key] - cam[key]) * k
     cam.dist *= (goal.dist / cam.dist) ** k
@@ -190,7 +192,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     const space = placeCamera(), ahead = Math.min(22, cam.dist * 0.42)
     uniforms.uLawn.value.set(cam.x + Math.sin(cam.yaw) * ahead, cam.z + Math.cos(cam.yaw) * ahead, 32, smooth(92, 60, cam.dist))
     lawn.visible = cam.dist < 92 && compare === null
-    const size = clamp(cam.dist * 0.8, 24, 88)
+    const size = clamp(cam.dist * 1.15, 20, 88)
     sun.target.position.copy(T)
     sun.position.copy(T).addScaledVector(sunDir, 150)
     const sc = sun.shadow.camera
@@ -228,13 +230,16 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     renderer.setPixelRatio(Math.min(devicePixelRatio, sharp))
     renderer.setSize(w, h, false)
     camera.aspect = w / h
-    camera.fov = w < h ? 52 : 36
+    camera.fov = w < h ? 58 : 44
   }
-  new ResizeObserver(() => { resize(); if (!document.hidden) render() }).observe(canvas)
+  const watch = new ResizeObserver(() => { resize(); if (!document.hidden) render() })
+  watch.observe(canvas)
   resize()
 
   let last = 0, due = 0
+  let gone = false
   function loop(t: number) {
+    if (gone) return
     requestAnimationFrame(loop) // the browser stops calling this while the window is hidden
     // full speed only while something is being played with; a steady, cool pace the rest of the time
     const lively = film || clock - lastTouch < 4 || fx.busy || Math.abs(goal.dist - cam.dist) > 2 || Math.hypot(goal.x - cam.x, goal.z - cam.z) > 1
@@ -272,7 +277,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   let dragging = false, moved = 0
   const fingers = new Map<number, { x: number; y: number }>()
   const touch = () => { lastTouch = clock }
-  const zoom = (f: number) => { touch(); pace = 7; goal.dist = clamp(goal.dist * f, 13, 1450); if (goal.dist > 420) { goal.x *= 0.8; goal.z *= 0.8 } }
+  const zoom = (f: number) => { touch(); pace = 7; goal.dist = clamp(goal.dist * f, 6, 2350); if (goal.dist > 640) { goal.x *= 0.8; goal.z *= 0.8 } }
   const pan = (dx: number, dy: number) => {
     const k = cam.dist * 0.0013, s = Math.sin(goal.yaw), c = Math.cos(goal.yaw)
     goal.x -= (dx * c + dy * s) * k; goal.z -= (-dx * s + dy * c) * k
@@ -312,8 +317,8 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   if (!page) canvas.addEventListener('wheel', (e) => { e.preventDefault(); zoom(Math.exp(clamp(e.deltaY, -60, 60) * (e.ctrlKey ? 0.012 : 0.0032))) }, { passive: false })
 
   function tap(cx: number, cy: number) {
-    if (cam.dist > 380 && page) return
-    if (cam.dist > 380) { go({ ...HOME, yaw: goal.yaw }, 1.5); return }
+    if (cam.dist > 600 && page) return
+    if (cam.dist > 600) { go({ ...HOME, yaw: goal.yaw }, 1.5); return }
     const b = canvas.getBoundingClientRect(), far = away(cx - b.left, cy - b.top), friend = life.pick(far), g = ground(cx, cy)
     if (friend) {
       friend.being.hop = 1
@@ -330,7 +335,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
       on.touched('junk')
     } else on.touched('ground')
     if (!still()) { uniforms.uPulse.value.set(g.x, g.z, 0); uniforms.uPulseSize.value = 0.5; fx.ring(g.x, g.z, 5, 0.8) }
-    if (!page) go({ x: clamp(g.x, -84, 84), z: clamp(g.z, -84, 48), dist: Math.min(goal.dist, 78) }, 2.4)
+    if (!page) go({ x: clamp(g.x, -84, 84), z: clamp(g.z, -84, 48), dist: Math.min(goal.dist, 40) }, 2.4)
   }
   function choose(j: Junk) {
     if (current && current !== j) junk.pose(current.id)
@@ -339,10 +344,10 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   }
   /** Finds a spot down among the trees with a clear view of a piece of junk. */
   function viewOf(j: { x: number; z: number }) {
-    let best = { yaw: 0.35, dist: 34, pitch: 0.34 }, least = Infinity
-    const base = Math.max(0, height(j.x, j.z)) + 1.6, close = <T extends { x: number; z: number }>(l: T[]) => l.filter((o) => Math.hypot(o.x - j.x, o.z - j.z) < 46), homes = close(HOUSES), towers = close([...TOWERS, { ...FACTORY, r: 9, floors: 6 }, { x: FACTORY.x, z: FACTORY.z - 6, r: 7, floors: 6 }, { ...CHURCH, r: 5, floors: 4 }, { ...RUIN, r: 6, floors: 4 }, { ...LIGHTHOUSE, r: 2, floors: 5 }]), trees = close(TREES).filter((o) => healAt(o.x, o.z) > 0.2)
-    for (const dist of [24, 30, 38]) for (const pitch of [0.2, 0.3, 0.44]) for (let yaw = -2.8; yaw < 3.4; yaw += 0.22) {
-      let bad = Math.abs(yaw - 0.35) * 0.22 + (coast(j.x + Math.sin(yaw) * dist) - j.z - Math.cos(yaw) * dist < 2 ? 1.6 : 0) + pitch * 2.2 + Math.abs(dist - 28) * 0.02
+    let best = { yaw: 0.35, dist: 18, pitch: 0.24 }, least = Infinity
+    const base = Math.max(0, height(j.x, j.z)) + 1.1, close = <T extends { x: number; z: number }>(l: T[]) => l.filter((o) => Math.hypot(o.x - j.x, o.z - j.z) < 46), homes = close(HOUSES), towers = close([...TOWERS, { ...FACTORY, r: 9, floors: 6 }, { x: FACTORY.x, z: FACTORY.z - 6, r: 7, floors: 6 }, { ...CHURCH, r: 5, floors: 4 }, { ...RUIN, r: 6, floors: 4 }, { ...LIGHTHOUSE, r: 2, floors: 5 }]), trees = close(TREES).filter((o) => healAt(o.x, o.z) > 0.2)
+    for (const dist of [13, 17, 22]) for (const pitch of [0.13, 0.22, 0.34]) for (let yaw = -2.8; yaw < 3.4; yaw += 0.22) {
+      let bad = Math.abs(yaw - 0.35) * 0.22 + (coast(j.x + Math.sin(yaw) * dist) - j.z - Math.cos(yaw) * dist < 2 ? 1.6 : 0) + pitch * 2.2 + Math.abs(dist - 16) * 0.03
       for (let t = 0.12; t <= 1; t += 0.08) {
         const f = t * dist * Math.cos(pitch), x = j.x + Math.sin(yaw) * f, z = j.z + Math.cos(yaw) * f, y = base + t * dist * Math.sin(pitch), h = Math.max(0, height(x, z)), up = y - h
         if (up < 1.2) bad += 3
@@ -435,7 +440,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     home() { go(HOME, 1.8) },
     space() { go({ ...SPACE, yaw: goal.yaw }, 1.5) },
     celebrate(big: boolean) {
-      go({ x: work.x * 0.5, z: clamp(work.z * 0.4, -20, 8), dist: 84, pitch: 0.34, yaw: HOME.yaw + (cam.yaw > HOME.yaw ? -0.35 : 0.45) }, 1.4)
+      go({ x: work.x * 0.5, z: clamp(work.z * 0.4, -20, 8), dist: 56, pitch: 0.26, yaw: HOME.yaw + (cam.yaw > HOME.yaw ? -0.35 : 0.45) }, 1.4)
       if (still()) return
       life.startle()
       const c = { x: work.x, z: work.z }
@@ -454,10 +459,17 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
       pace = 6; touch()
       return true
     },
+    /** Takes this world down so the next city can be built. The canvas cannot be used again. */
+    destroy() {
+      gone = true
+      watch.disconnect()
+      scene.traverse((o) => { const m = o as Mesh; m.geometry?.dispose(); if (m.material) for (const k of [m.material].flat()) k.dispose(); m.customDepthMaterial?.dispose() })
+      renderer.dispose(); renderer.forceContextLoss()
+    },
     get count() { return count() },
     cities: cities.count,
     get place() { return work },
-    debug: { people: life.people.everyone, draw: () => { frames++; render() }, cam, goal, go, renderer, get frames() { return frames } },
+    debug: { home: HOME, people: life.people.everyone, draw: () => { frames++; render() }, cam, goal, go, renderer, get frames() { return frames } },
   }
 }
 export type World = ReturnType<typeof createWorld>

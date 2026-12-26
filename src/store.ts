@@ -1,6 +1,6 @@
 // What the app remembers, kept on this Mac only.
 import { MINUTE, idle, type TimerState } from './timer.ts'
-import { CITIES, PIECES, nextPiece } from './world/layout.ts'
+import { CITIES, PIECES, buildCity, nextPiece } from './world/layout.ts'
 
 export type Session = { at: number; task: string; ms: number; done: boolean; pieces: number }
 export type Pad = { id: string; name: string; color: string; sites: { name: string; url: string }[]; apps: { name: string; path: string }[] }
@@ -33,9 +33,10 @@ export function load(): Data {
   } catch { /* first run, or unreadable */ }
   return fresh()
 }
-/** Leaves a healed city for the next one. Minutes focused after it healed come along and clear pieces there. */
+/** Leaves a healed city for the next one, and lays out its streets. Minutes focused after it healed come along and clear pieces there. */
 export function travel(d: Data) {
   if (d.bay.cleared.length < PIECES || d.planet.healed >= CITIES - 1) return false
+  buildCity(d.planet.healed + 1)
   const ms = Math.max(0, d.bay.ms - PIECES * MINUTE), cleared: number[] = [], seen = new Set<number>()
   let at = { x: 6, z: 4 }
   for (let i = Math.min(PIECES, Math.floor(ms / MINUTE)); i > 0; i--) { const j = nextPiece(seen, at)!; seen.add(j.id); cleared.push(j.id); at = { x: j.x, z: j.z } }

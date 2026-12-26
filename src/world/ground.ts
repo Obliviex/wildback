@@ -1,24 +1,32 @@
 // The ground, the sea, the stream, the sky, and the rest of the still-choked planet.
 import { AdditiveBlending, BackSide, BufferAttribute, BufferGeometry, Color, Group, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, ShaderMaterial, Vector3 } from 'three'
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
-import { PATCH, R, clamp, coast, fromWorld, height, noise, rng, smooth, stand, streamX, toWorld } from './globe.ts'
+import { PATCH, R, clamp, coast, fromWorld, height, noise, smooth, stand, streamX, toWorld } from './globe.ts'
 import { GLSL, HAZE_GLSL, material, setWide, thin, uniforms } from './heal.ts'
 import { CITIES, PLAZA, roadDistance } from './layout.ts'
+import { plan, raw } from './plan.ts'
 import { Shape } from './shape.ts'
 
 const col = (h: string) => new Color(h)
-const SAND = col('#ecd09c'), WET = col('#cfb48e'), GRASS = [col('#efbe58'), col('#e5ad4a'), col('#f5cb70')], LUSH = [col('#bdb052'), col('#97994a')], PATH = col('#ecc48e'), PLAZA_C = col('#e6b98f'), ROCK = col('#c9a58c'), CLAY = col('#dfa878'), BED = col('#c9b984')
+const SAND = new Color(), WET = new Color(), GRASS = [new Color(), new Color(), new Color()], LUSH = [new Color(), new Color()], PATH = new Color(), PLAZA_C = col('#e6b98f'), ROCK = new Color(), CLAY = new Color(), BED = col('#c9b984')
+/** Mixes the paints for this city's land. */
+export function mixPaints() {
+  const l = plan.land
+  SAND.set(l.sand); WET.set(l.wet); PATH.set(l.path); ROCK.set(l.rock); CLAY.set(l.clay)
+  l.grass.forEach((c, i) => GRASS[i].set(c)); l.lush.forEach((c, i) => LUSH[i].set(c))
+}
 
 const c2 = new Color()
 export function groundColor(x: number, z: number, h: number, out = new Color()) {
-  const d = coast(x) - z, n = noise(x * 0.11 + 40, 1, z * 0.11 + 40), fine = noise(x * 0.5, 7, z * 0.5)
+  const d = coast(x) - z, n = noise(x * 0.11 + 40 + plan.shift, 1, z * 0.11 + 40), fine = noise(x * 0.5, 7, z * 0.5)
   out.copy(GRASS[0]).lerp(GRASS[1], smooth(0.4, 0.75, n)).lerp(GRASS[2], smooth(0.6, 0.95, fine) * 0.5)
   // gold on the open slopes, olive green where there is water and shade
-  const damp = Math.max(smooth(9, 4, Math.abs(x - streamX(z)) + (fine - 0.5) * 3), smooth(0.64, 0.7, noise(x * 0.075 + 9, 5, z * 0.075 + 3)) * 0.8)
+  const damp = Math.max(smooth(9, 4, Math.abs(x - streamX(z)) + (fine - 0.5) * 3), smooth(0.64, 0.7, noise(x * 0.075 + 9 + plan.shift, 5, z * 0.075 + 3)) * 0.8)
   out.lerp(c2.copy(LUSH[0]).lerp(LUSH[1], smooth(0.35, 0.7, fine)), damp)
   if (Math.hypot(x, z) < 126) {
     out.lerp(SAND, smooth(10.5, 8.5, d + (n - 0.5) * 3))
     out.lerp(WET, smooth(1.6, -0.5, d))
+    if (plan.islet && d < 0) out.lerp(ROCK, smooth(-0.4, 0.5, h))
     const road = roadDistance(x, z)
     if (road < 3) out.lerp(PATH, smooth(1.75, 1.25, road + (fine - 0.5) * 0.5))
     const p = Math.hypot(x - PLAZA.x, z - PLAZA.z)
@@ -57,18 +65,32 @@ export function makeGround() {
   group.add(near)
 
   // the other side of the world, coarser, tucked just under the edge of the detailed ground
-  const far = ball(58), p = far.attributes.position, fc = new Float32Array(p.count * 3), v = new Vector3()
+  const far = ball(60), p = far.attributes.position, fc = new Float32Array(p.count * 3), v = new Vector3()
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i)
     const [x, z] = fromWorld(v), h = height(x, z), r = Math.hypot(x, z)
-    toWorld(x, z, r < PATCH - 4 ? -14 : h, v)
+    toWorld(x, z, r < REACH - 26 ? -16 : h, v)
     p.setXYZ(i, v.x, v.y, v.z)
     groundColor(x, z, h, c).toArray(fc, i * 3)
   }
   far.setAttribute('color', new BufferAttribute(fc, 3))
   far.computeVertexNormals()
-  group.add(new Mesh(far, material({ far: true })))
+  group.add(new Mesh(far, material({ far: true })), new Mesh(hills(), material({ far: true })))
   return group
+}
+/** The countryside around town, coarser with every step outwards, so there is land all the way to the horizon. */
+const REACH = 560
+function hills() {
+  const round = 190, rows = 46, pos: number[] = [], cs: number[] = [], idx: number[] = [], v = new Vector3(), c = new Color()
+  for (let j = 0; j <= rows; j++) for (let i = 0; i < round; i++) {
+    const r = (PATCH - 5) * (REACH / (PATCH - 5)) ** (j / rows), a = (i / round) * 6.28319, x = Math.cos(a) * r, z = Math.sin(a) * r, h = height(x, z), k = j * round + i, on = j * round + ((i + 1) % round)
+    toWorld(x, z, j ? h : h - 0.6, v); pos.push(v.x, v.y, v.z)
+    groundColor(x, z, h, c); cs.push(c.r, c.g, c.b)
+    if (j < rows) idx.push(k, on, k + round, on, on + round, k + round)
+  }
+  const g = new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)).setAttribute('color', new BufferAttribute(new Float32Array(cs), 3))
+  g.setIndex(idx); g.computeVertexNormals()
+  return g
 }
 function ball(detail: number) {
   const g = new IcosahedronGeometry(R, detail)
@@ -178,7 +200,7 @@ export function makeWater() {
 
 /** The other cities, still grey, spread evenly over the rest of the world's land. */
 export function makeFarCities() {
-  const flat = new Shape(), tower = new Shape(), rand = rng(99)
+  const K = R / 340, flat = new Shape(), tower = new Shape(), rand = raw(99)
   flat.box('#a8a096', [0, 2, 0], [3.4, 6, 3.4]).box('#8f887f', [3.2, 1.2, 0.6], [2.6, 4.4, 2.8]).box('#b5aca0', [0.4, 1, 3.4], [3.8, 3.8, 2.4]).tube('#7b6f66', [-3, 3, -1.6], 0.7, 9, 0.5, 7)
   tower.box('#9d978f', [0, 3.4, 0], [2.6, 8.8, 2.6])
   for (let i = 0; i < 5; i++) tower.box('#6f6b68', [0, 0.9 + i * 1.45, 0], [2.7, 0.5, 2.7])
@@ -186,7 +208,7 @@ export function makeFarCities() {
   const spots: { x: number; z: number; d: Vector3; big: number }[] = [], here = new Vector3(0, 1, 0), goal = CITIES - 1
   for (let gap = 0.26; spots.length < goal && gap > 0.08; gap *= 0.94) for (let i = 0; i < 1400 && spots.length < goal; i++) {
     const r = Math.acos(rand() * 2 - 1) * R, a = rand() * 6.283, x = Math.cos(a) * r, z = Math.sin(a) * r
-    if (r < 178 || height(x, z) < 1.1) continue
+    if (r < 178 * K || height(x, z) < 1.1) continue
     const d = toWorld(x, z, 0, new Vector3()); d.y += R; d.normalize()
     if (d.angleTo(here) < 0.5 || spots.some((o) => o.d.angleTo(d) < gap)) continue
     spots.push({ x, z, d, big: 0.7 + rand() * 0.9 })
@@ -198,22 +220,22 @@ export function makeFarCities() {
   for (const [k, o] of spots.entries()) {
     side.set(o.d.z, 0, -o.d.x); if (side.lengthSq() < 1e-4) side.set(1, 0, 0); side.normalize(); other.crossVectors(o.d, side)
     for (let i = 0, n = Math.round(30 * o.big) + 12; i < n; i++) {
-      const q = Math.sqrt(rand()), a = rand() * 6.283, reach = 20 * o.big + 6
+      const q = Math.sqrt(rand()), a = rand() * 6.283, reach = (20 * o.big + 6) * K
       at.copy(o.d).multiplyScalar(R).addScaledVector(side, Math.cos(a) * q * reach).addScaledVector(other, Math.sin(a) * q * reach).normalize().multiplyScalar(R)
       at.y -= R
       const [x, z] = fromWorld(at), h = height(x, z)
       if (h < 0.9) continue
       const tall = 0.6 + (1 - q) ** 1.5 * 3.4 * o.big * (0.5 + rand())
-      lists[tall > 1.25 ? 1 : 0].push(stand(x, z, h - 0.5, rand() * 6.3, 0.75 + rand() * 0.5, tall, 0.75 + rand() * 0.5))
+      lists[tall > 1.25 ? 1 : 0].push(stand(x, z, h - 0.5, rand() * 6.3, (0.75 + rand() * 0.5) * K, tall * K, (0.75 + rand() * 0.5) * K))
     }
     // the trees that move in once this city has healed
     for (let i = 0; i < 34; i++) {
-      const q = Math.sqrt(rand()), a = rand() * 6.283, reach = 20 * o.big + 14
+      const q = Math.sqrt(rand()), a = rand() * 6.283, reach = (20 * o.big + 14) * K
       at.copy(o.d).multiplyScalar(R).addScaledVector(side, Math.cos(a) * q * reach).addScaledVector(other, Math.sin(a) * q * reach).normalize().multiplyScalar(R)
       at.y -= R
       const [x, z] = fromWorld(at), h = height(x, z)
       if (h < 0.9) continue
-      woods.push(stand(x, z, h - 0.3, rand() * 6.3, 0.9 + rand() * 0.9)); owner.push(k)
+      woods.push(stand(x, z, h - 0.3, rand() * 6.3, (0.9 + rand() * 0.9) * K)); owner.push(k)
     }
   }
   let healedCities = 0

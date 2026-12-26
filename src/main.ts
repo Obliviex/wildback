@@ -8,7 +8,7 @@ import { makeSound } from './music.ts'
 import { dayKey, lastWeek, load, save, streak, travel, type Pad } from './store.ts'
 import { clock, finished, idle, MINUTE, pause, remaining, resume, settle, start } from './timer.ts'
 import { launch, startWindows, toUrl, tuckAll } from './windows.ts'
-import { CITIES, PIECES, WORLD, cityName } from './world/layout.ts'
+import { CITIES, PIECES, WORLD, buildCity, cityName } from './world/layout.ts'
 import { RETURNS } from './world/creatures.ts'
 import { createWorld, type Mode } from './world/world.ts'
 
@@ -28,7 +28,9 @@ reduced.addEventListener('change', applyCalm)
 const sound = makeSound()
 const here = () => cityName(data.planet.healed), whole = () => data.bay.cleared.length >= PIECES, more = () => whole() && data.planet.healed < CITIES - 1
 const heal = () => data.bay.cleared.length / PIECES
-const world = createWorld($<HTMLCanvasElement>('#world'), {
+if (query.has('healed')) data.planet.healed = Number(query.get('healed'))
+buildCity(data.planet.healed)
+const makeWorld = () => createWorld($<HTMLCanvasElement>('#world'), {
   popped(_piece, count) {
     sound.pop(count)
     refreshTop()
@@ -43,6 +45,17 @@ const world = createWorld($<HTMLCanvasElement>('#world'), {
   },
   placed(place) { data.bay.at = place; save(data); if (data.timer.phase !== 'break') toast('Cleaning here next', 'spot') },
 }, still)
+let world = makeWorld()
+/** Swaps the city on screen for another one. Everything else, floating windows included, stays as it is. */
+function raise(city: number) {
+  const old = $<HTMLCanvasElement>('#world'), fresh = old.cloneNode() as HTMLCanvasElement
+  world.destroy()
+  fresh.setAttribute('aria-label', old.getAttribute('aria-label')!.replace(/^[^,]+/, cityName(city)))
+  old.replaceWith(fresh)
+  buildCity(city)
+  world = makeWorld()
+  world.healedCities = city
+}
 
 // ---- Small messages ----
 function toast(text: string, kind: 'home' | 'spot' | 'note' = 'note') {
@@ -117,16 +130,19 @@ function report() {
 /** Flies up, crosses the planet and comes down over the next city. */
 let flying = false
 async function onward() {
-  if (flying || data.timer.phase !== 'idle' || !travel(data)) return
-  flying = true; summary = null; save(data)
+  if (flying || data.timer.phase !== 'idle' || !more()) return
+  flying = true
   sound.start()
-  const veil = h('div', { class: 'veil', role: 'status' }, h('b', {}, here())), wait = (ms: number) => new Promise((f) => setTimeout(f, still() ? 0 : ms))
+  const veil = h('div', { class: 'veil', role: 'status' }, h('b', {}, cityName(data.planet.healed + 1))), wait = (ms: number) => new Promise((f) => setTimeout(f, still() ? 0 : ms))
   world.space()
   await wait(1500)
   document.body.append(veil)
   await wait(900)
-  world.healedCities = data.planet.healed
-  settleIn(true)
+  if (data.timer.phase === 'idle' && travel(data)) {
+    summary = null; save(data)
+    raise(data.planet.healed)
+    settleIn(true)
+  }
   await wait(900)
   veil.classList.add('gone')
   setTimeout(() => veil.remove(), still() ? 0 : 900)
@@ -326,7 +342,9 @@ let filming = false
 async function film() {
   filming = true
   sound.wake()
+  if (data.planet.healed) raise(0) // the film is about Marisol Bay, wherever you are now
   await playFilm(world, sound, still)
+  if (data.planet.healed) raise(data.planet.healed)
   filming = false
   data.seen = true
   save(data)
@@ -343,10 +361,9 @@ function settleIn(fromSpace: boolean) {
 }
 if (query.has('minutes')) { world.load([]); while (data.bay.cleared.length < Math.min(PIECES, Number(query.get('minutes')))) data.bay.cleared.push(world.clearOne()!) }
 startWindows()
-if (query.has('healed')) data.planet.healed = Number(query.get('healed'))
 if (data.planet.healed) world.healedCities = data.planet.healed
 sound.set({ volume: data.music, sounds: data.sounds, heal: heal() })
 if (window.desktop) sound.wake()
 if (data.seen) settleIn(true)
 else { refreshTop(); void film() }
-if (import.meta.env.DEV) Object.assign(window, { world, data, sound, SHOTS })
+if (import.meta.env.DEV) { Object.assign(window, { data, sound, SHOTS, raise }); Object.defineProperty(window, 'world', { get: () => world }) }

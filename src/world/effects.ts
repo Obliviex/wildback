@@ -124,7 +124,7 @@ export function makeClouds() {
       const at = (i: number, h: number, size: number) => { const o = spots[i], a = o.a + (time * 0.55 * o.v) / Math.max(30, o.r), x = Math.cos(a) * o.r, z = Math.sin(a) * o.r; toWorld(x, z, h, near); size *= smooth(70, 135, near.distanceTo(eye)); return stand(x, z, h, a, size, size * 0.62, size, m) }
       for (let i = 0; i < 46; i++) white.setMatrixAt(i, at(i, 34 + spots[i].h * 12, spots[i].s * clear * (spots[i].r > 32 ? 1.1 : 0)))
       // smog over the bay thins away; the rest of the world keeps its own
-      for (let i = 0; i < 130; i++) smog.setMatrixAt(i, at(i, 23 + spots[i].h * 9, spots[i].s * (spots[i].r < 172 ? Math.max(0, 1 - clear * 1.25) * (i % 2 && spots[i].r > 42 ? 1.15 : 0) : 1.7)))
+      for (let i = 0; i < 130; i++) smog.setMatrixAt(i, at(i, 23 + spots[i].h * 9, spots[i].s * (spots[i].r < 340 ? Math.max(0, 1 - clear * 1.25) * (i % 2 && spots[i].r > 42 ? 1.15 : 0) : 3.4)))
       for (let i = 0; i < 48; i++) {
         const c = chimneys[i % 3], f = (time * 0.13 + i / 48 + (i % 3) * 0.1) % 1, g = Math.sin(f * Math.PI) * (0.9 + f * 3.4) * working
         smoke.setMatrixAt(i, stand(c.x + f * 15 + Math.sin(i * 7) * f * 2.5, c.z + Math.cos(i * 5) * f * 3 - f * 4, c.h + 13.5 + f * 14, i, g, g, g, m))

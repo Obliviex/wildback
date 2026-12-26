@@ -119,6 +119,14 @@ function thinAll() {
   }
   stale = true
 }
+/** Forgets the city that stood here, so another can be built. */
+export function clearLand() {
+  thins.length = 0; everything = false
+  target.fill(0); now.fill(0); write(); moving = false
+  for (const u of [uniforms.uPaint, uniforms.uLay, uniforms.uTall]) { u.value?.dispose(); u.value = null }
+  uniforms.uHeal.value = healed
+  for (const t of [healed, untouched, wide]) { t.dispose(); t.needsUpdate = true }
+}
 const frustum = new Frustum(), both = new Matrix4(), ball = new Sphere(), seenFrom = new Vector3(0, 1e9, 0), seenTurn = new Quaternion(), eye = new Vector3()
 let stale = true, room = 12, seenLens = 0
 /** Whether something is on screen, or close enough to it that its shadow might be. */
@@ -184,6 +192,8 @@ type Kind = {
   far?: boolean
   /** The carpet of grass that follows the camera. */
   lawn?: boolean
+  /** Roof tiles, plaster, stone, planks, glass and shutters, painted by the shader. */
+  skin?: boolean
   /** Always shown at its real colours. */
   clean?: boolean
 }
@@ -227,12 +237,56 @@ vec3 pose(vec3 p){
 }
 `
 
+/** Every surface is worked out from real lengths, and melts into its plain colour far away so that it never shimmers. */
+const SKIN = /* glsl */ `
+      { int id = int(vSurf.z + .5); vec2 p = vSurf.xy; float fw = max(fwidth(p.x), fwidth(p.y)); vec3 base = diffuseColor.rgb;
+      vec3 V = normalize(vViewPosition);
+      if (id == 1) { // clay tiles, laid by hand
+        float det = smoothstep(.15, .03, fw); p.x += (soft(p * 1.9) - .5) * .05; p.y += (soft(p * vec2(.8, .5)) - .5) * .12;
+        vec2 c = p / vec2(.21, .36); float cl = floor(c.x), fx = fract(c.x) - .5, bar = sqrt(max(0., 1. - fx * fx * 3.7)), y = c.y + bar * .17 + speck(vec2(cl, 3.)) * .16, rw = floor(y), fy = fract(y), tone = speck(vec2(cl, rw) + .5);
+        vec3 t = base * mix(.80, 1.17, tone); t = mix(t, base * vec3(1.16, 1.03, .84), step(.8, speck(vec2(rw, cl) + 7.5))); t = mix(t, base * vec3(.60, .62, .60), step(.92, tone));
+        t *= mix(.50, 1.06, bar) * (1. - .42 * smoothstep(.84, .98, fy)) * (1. + .12 * smoothstep(.12, .0, fy)) * (1. - fx * .3);
+        float moss = smoothstep(.56, .7, soft(p * .8 + 11.)) * smoothstep(.3, .7, soft(p * 6.)); t = mix(t, vec3(.30, .28, .12), moss * .5);
+        diffuseColor.rgb = mix(base * (.86 + .16 * soft(p * vec2(.9, 1.6))), t, det); }
+      else if (id == 2) { // limewash over brick, stained by rain and damp at the foot
+        float det = smoothstep(.4, .05, fw), a = soft(p * .7), b = soft(p * vec2(3.1, 2.3)), g = soft(p * vec2(11., 8.));
+        float foot = smoothstep(1.25, .1, p.y + (b - .5) * 1.1), run = soft(vec2(p.x * 3.6, p.y * .3));
+        vec3 w = base * (1. + (a - .5) * .17 + (b - .5) * .10 + (g - .5) * .07 * det) * (1. - smoothstep(.55, .82, run) * .13);
+        w = mix(w, w * vec3(.77, .73, .66), foot * .8);
+        float hole = soft(p * .55 + 31.) * .74 + b * .26, bare = smoothstep(.735, .742, hole), lip = smoothstep(.71, .735, hole) * (1. - bare);
+        vec2 q = p / vec2(.30, .105); q.x += .5 * mod(floor(q.y), 2.); vec2 f = fract(q); float joint = min(min(f.x, 1. - f.x) * 2.6, min(f.y, 1. - f.y)), bt = speck(floor(q));
+        vec3 br = mix(vec3(.42, .19, .11), vec3(.56, .30, .19), bt) * mix(.62, 1., smoothstep(.04, .14, joint));
+        diffuseColor.rgb = mix(w * (1. + lip * .10), mix(vec3(.47, .27, .18), br, det), bare); }
+      else if (id == 3 || id == 7) { // rough stone blocks, or bricks
+        vec2 sz = id == 3 ? vec2(.74, .37) : vec2(.30, .11); float det = smoothstep(sz.y * .75, sz.y * .12, fw);
+        p += (vec2(soft(p * 3.1), soft(p * 3.1 + 9.)) - .5) * sz.y * .42; vec2 q = p / sz; float rw = floor(q.y); q.x = q.x * (.8 + .4 * speck(vec2(rw, 1.))) + speck(vec2(rw, 5.)) * 7.;
+        vec2 f = fract(q); float e = min(min(f.x, 1. - f.x) * sz.x, min(f.y, 1. - f.y) * sz.y) / sz.y, tone = speck(floor(q) + 2.5);
+        vec3 t = base * mix(.80, 1.14, tone); t = mix(t, base * vec3(.92, .80, .70), step(.78, speck(floor(q) + 8.5))); t *= 1. + (soft(p * 9.) - .5) * .16;
+        t *= mix(.52, 1., smoothstep(.02, .13, e)) * (1. + .08 * smoothstep(.2, .1, e) * smoothstep(.1, .14, e));
+        diffuseColor.rgb = mix(base * (.88 + .14 * soft(p * 1.3)), t, det); }
+      else if (id == 4) { // boards
+        float det = smoothstep(.16, .02, fw); float b = p.y / .21, rw = floor(b), f = fract(b), grain = soft(vec2(p.x * 1.3 + rw * 5., p.y * 34.)), tone = speck(vec2(rw, floor(p.x / 2.3 + speck(vec2(rw, 2.)))));
+        diffuseColor.rgb = mix(base * .93, base * mix(.82, 1.12, tone) * (1. + (grain - .5) * .3) * mix(.5, 1., smoothstep(0., .1, min(f, 1. - f))), det); }
+      else if (id == 5) { // the sky and the street, mirrored in the glass
+        vec3 n = normalize(vNormal), r = reflect(-V, n), upv = normalize((viewMatrix * vec4(normalize(vAt + vec3(0., PLANET, 0.)), 0.)).xyz); float rise = dot(r, upv), fr = pow(1. - max(dot(n, V), 0.), 3.);
+        vec3 wr = (vec4(r, 0.) * viewMatrix).xyz; float puff = smoothstep(.5, .62, soft(wr.xz * 3.5 + wr.y * 5.) * .7 + soft(wr.xz * 9.) * .3);
+        vec3 sky = mix(vec3(.62, .80, .82), vec3(.22, .50, .66), smoothstep(.0, .55, rise)); sky = mix(sky, vec3(.86, .90, .88), puff * .5 * step(0., rise));
+        vec3 land = mix(vec3(.30, .30, .17), vec3(.20, .23, .15), soft(wr.xz * 14.));
+        diffuseColor.rgb = mix(base * vec3(.40, .46, .50), mix(land, sky, smoothstep(-.03, .05, rise + (soft(wr.xz * 11.) - .5) * .12)), .42 + .5 * fr); }
+      else if (id == 6) { // shutters
+        float det = smoothstep(.05, .012, fw), f = fract(p.y / .088); diffuseColor.rgb = base * mix(.9, mix(.62, 1.12, f) * (1. + (speck(vec2(floor(p.y / .088), 4.)) - .5) * .1), det); }
+      else diffuseColor.rgb = base * (1. + (soft(p * 2.3) - .5) * .09);
+      // everything settles into the ground with a soft shadow
+      vec2 aq = townXZ(vAt); float off = length(vAt + vec3(0., PLANET, 0.)) - PLANET - texture2D(uLay, aq / SPAN + .5).r; diffuseColor.rgb *= mix(vec3(.70, .68, .70), vec3(1.), smoothstep(-.05, .75, off)); }`
+  .replaceAll('PLANET', R.toFixed(1)).replaceAll('SPAN', (PATCH * 2).toFixed(1))
+
 function patch(m: Material, k: Kind) {
   m.customProgramCacheKey = () => JSON.stringify(k)
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, uniforms)
-    const attrs = (k.lawn ? 'attribute vec4 aSeed;\n' : '') + (k.grows === 'plant' ? 'attribute float aStart;\n' : '') + (k.limbs ? (k.limbs === 'person' ? BODY : 'attribute vec4 aLimb; attribute vec2 aStep;\n') : '')
+    const attrs = (k.skin ? 'attribute vec3 aSurf; varying vec3 vSurf;\n' : '') + (k.lawn ? 'attribute vec4 aSeed;\n' : '') + (k.grows === 'plant' ? 'attribute float aStart;\n' : '') + (k.limbs ? (k.limbs === 'person' ? BODY : 'attribute vec4 aLimb; attribute vec2 aStep;\n') : '')
     let body = '#include <begin_vertex>\n#ifdef USE_INSTANCING\nvec2 rootXZ = townXZ((modelMatrix * instanceMatrix * vec4(0.,0.,0.,1.)).xyz);\n#else\nvec2 rootXZ = townXZ((modelMatrix * vec4(position,1.)).xyz);\n#endif\n'
+    if (k.skin) body += 'vSurf = aSurf;\n'
     if (k.limbs === 'legs') body += 'float la = sin(aStep.x + aLimb.z) * aLimb.w * aStep.y; vec2 lp = transformed.yz - aLimb.xy; transformed.yz = aLimb.xy + vec2(lp.x * cos(la) - lp.y * sin(la), lp.x * sin(la) + lp.y * cos(la));\n'
     if (k.limbs === 'person') body += 'transformed = pose(transformed);\n'
     if (k.limbs === 'wings') body += 'float la = (sin(aStep.x) * .75 + .15) * aLimb.w * aStep.y * sign(position.x); vec2 lp = transformed.xy; transformed.xy = vec2(lp.x * cos(la) - lp.y * sin(la), lp.x * sin(la) + lp.y * cos(la));\n'
@@ -261,6 +315,7 @@ function patch(m: Material, k: Kind) {
     if (m instanceof MeshDepthMaterial) return
     s.fragmentShader = s.fragmentShader.replace('void main() {', `${GLSL}\n${HAZE_GLSL}\nvarying vec3 vAt;\nvoid main() {`)
       .replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb = hazed(gl_FragColor.rgb, length(vViewPosition));\n#include <tonemapping_fragment>')
+    if (k.skin) s.fragmentShader = s.fragmentShader.replace('void main() {', 'varying vec3 vSurf;\nvoid main() {')
     // light falls in two clear tones, and shade leans cool, like gouache
     s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
       #if NUM_DIR_LIGHTS > 0
@@ -277,6 +332,7 @@ function patch(m: Material, k: Kind) {
       float stain = length(atXZ) > 146. ? .6 : soft(atXZ * .34 + vAt.y * .12) * .75 + soft(atXZ * 1.3) * .25;
       vec3 grim = mix(diffuseColor.rgb, vec3(lum) * vec3(1.04, .9, .74), .74) * mix(.42, .68, stain);
       diffuseColor.rgb = mix(grim, diffuseColor.rgb, hl); }`)
+    if (k.skin) s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>\n${SKIN}`)
     if (k.bark) s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>\n
       if (length(vViewPosition) < 80.) { vec2 bp = vec2((vAt.x + vAt.z) * 2.1, vAt.y * .85), bi = floor(bp), bf = fract(bp); float d1 = 9., d2 = 9., tone = 0.;
         for (int j = -1; j < 2; j++) for (int i = -1; i < 2; i++) { vec2 o = vec2(float(i), float(j)), w = o + vec2(speck(bi + o), speck(bi + o + 7.3)) - bf; float d = dot(w, w); if (d < d1) { d2 = d1; d1 = d; tone = speck(bi + o + 3.1); } else if (d < d2) d2 = d; }

@@ -3,27 +3,49 @@ import { BoxGeometry, BufferAttribute, BufferGeometry, Color, ConeGeometry, Cyli
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 
 export type V3 = [number, number, number]
+/** The painted surfaces that heal.ts knows how to draw. */
+const SKINS = { plain: 0, tile: 1, plaster: 2, stone: 3, wood: 4, glass: 5, louvre: 6, brick: 7 }
 const c = new Color(), FADE = new Color(0.72, 0.66, 0.72)
 export class Shape {
   parts: BufferGeometry[] = []
   base = new Matrix4()
   limb: [number, number, number, number] = [0, 0, 0, 0]
+  skin = 0
+  seed = 0
+  /** `town` parts carry a painted surface instead of joints. */
+  constructor(readonly town = false) {}
+  as(skin: keyof typeof SKINS) { this.skin = SKINS[skin]; return this }
   add(g: BufferGeometry, color: string | number, at: V3 = [0, 0, 0], size: V3 = [1, 1, 1], turn: V3 = [0, 0, 0]) {
     const m = new Matrix4().compose(new Vector3(...at), new Quaternion().setFromEuler(new Euler(...turn)), new Vector3(...size))
     g = g.index ? g.toNonIndexed() : g.clone()
     for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k)
-    g.applyMatrix4(m.premultiply(this.base))
-    const n = g.attributes.position.count, col = new Float32Array(n * 3), limb = new Float32Array(n * 4)
+    const n = g.attributes.position.count, col = new Float32Array(n * 3), limb = new Float32Array(this.town ? 0 : n * 4)
+    if (this.town) {
+      g.applyMatrix4(m)
+      g.setAttribute('aSurf', new BufferAttribute(this.unfold(g.attributes.position as BufferAttribute), 3))
+      g.applyMatrix4(this.base)
+    } else g.applyMatrix4(m.premultiply(this.base))
     c.set(color)
     // big walls fade a little darker and cooler towards the ground
     const tall = size[1] > 2.2 && !turn[0] && !turn[2], p0 = g.attributes.position, low = tall ? c.clone().multiply(FADE) : c
     let mid = 0
     if (tall) { for (let i = 0; i < n; i++) mid += p0.getY(i) / n }
-    for (let i = 0; i < n; i++) { (tall && p0.getY(i) < mid ? low : c).toArray(col, i * 3); limb.set(this.limb, i * 4) }
+    for (let i = 0; i < n; i++) { (tall && p0.getY(i) < mid ? low : c).toArray(col, i * 3); if (!this.town) limb.set(this.limb, i * 4) }
     g.setAttribute('color', new BufferAttribute(col, 3))
-    g.setAttribute('aLimb', new BufferAttribute(limb, 4))
+    if (!this.town) g.setAttribute('aLimb', new BufferAttribute(limb, 4))
     this.parts.push(g)
     return this
+  }
+  /** Lays every face out flat, in real lengths: across, up the slope, and which surface it is. */
+  private unfold(p: BufferAttribute) {
+    const out = new Float32Array(p.count * 3)
+    for (let i = 0; i < p.count; i += 3) {
+      A.fromBufferAttribute(p, i); B.fromBufferAttribute(p, i + 1).sub(A); C.fromBufferAttribute(p, i + 2).sub(A)
+      B.cross(C).normalize()
+      if (Math.abs(B.y) > 0.96) { C.set(1, 0, 0); A.set(0, 0, 1) } else { C.set(B.z, 0, -B.x).normalize(); A.crossVectors(B, C) }
+      for (let k = 0; k < 3; k++) { B.fromBufferAttribute(p, i + k); out[(i + k) * 3] = B.dot(C) + this.seed; out[(i + k) * 3 + 1] = B.dot(A); out[(i + k) * 3 + 2] = this.skin }
+    }
+    return out
   }
   box(color: string | number, at: V3, size: V3, turn?: V3) { return this.add(BOX, color, at, size, turn) }
   /** Small balls get far fewer triangles; nobody can tell. */
@@ -47,6 +69,7 @@ export class Shape {
     return g
   }
 }
+const A = new Vector3(), B = new Vector3(), C = new Vector3()
 const BOX = new BoxGeometry()
 const round = (detail: number) => {
   const g = new IcosahedronGeometry(1, detail)

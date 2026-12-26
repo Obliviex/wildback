@@ -1,8 +1,9 @@
 // People, animals, birds and sea life. Animals come home in groups as the bay heals.
 import { CatmullRomCurve3, TubeGeometry, BufferAttribute, BufferGeometry, DoubleSide, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Vector3, type Quaternion } from 'three'
 import { clamp, coast, height, R, rng, stand, streamX, toWorld } from './globe.ts'
+import { plan } from './plan.ts'
 import { inView, material, shadowMaterial, uniforms } from './heal.ts'
-import { blocked, LIGHTHOUSE, PLAZA, type Spot } from './layout.ts'
+import { blocked, LIGHTHOUSE, nearPier, PLAZA, type Spot } from './layout.ts'
 import { Shape } from './shape.ts'
 import { makePeople } from './people.ts'
 import { TREES } from './plants.ts'
@@ -166,8 +167,8 @@ export function makeCreatures() {
     return { x: 0, z: 0 }
   }
   const wants: Partial<Record<Species, (x: number, z: number, d: number) => boolean>> = {
-    squirrel: (_x, _z, d) => d > 11 && d < 60, duck: (x, _z, d) => d < -1.2 && d > -7 && Math.abs(x + 12) < 30 && Math.abs(x + 5) > 3, heron: (x, _z, d) => d > -1.4 && d < 1 && Math.abs(x + 14) < 34 && Math.abs(x + 5) > 3,
-    rabbit: (_x, _z, d) => d > 12 && d < 45, cat: (_x, _z, d) => d > 10 && d < 40, fox: (_x, _z, d) => d > 34 && d < 84, deer: (_x, _z, d) => d > 40 && d < 92, turtle: (_x, _z, d) => d > 1.5 && d < 8, flamingo: (x, _z, d) => d > -1.6 && d < 0.6 && Math.abs(x - streamX(20)) < 13 && Math.abs(x + 5) > 3,
+    squirrel: (_x, _z, d) => d > 11 && d < 60, duck: (x, _z, d) => d < -1.2 && d > -7 && Math.abs(x + 12 * plan.side) < 30 && !nearPier(x, 3), heron: (x, _z, d) => d > -1.4 && d < 1 && Math.abs(x + 14 * plan.side) < 34 && !nearPier(x, 3),
+    rabbit: (_x, _z, d) => d > 12 && d < 45, cat: (_x, _z, d) => d > 10 && d < 40, fox: (_x, _z, d) => d > 34 && d < 84, deer: (_x, _z, d) => d > 40 && d < 92, turtle: (_x, _z, d) => d > 1.5 && d < 8, flamingo: (x, _z, d) => d > -1.6 && d < 0.6 && Math.abs(x - streamX(20)) < 13 && !nearPier(x, 3),
   }
   for (const r of RETURNS) {
     const land = LAND[r.kind]
@@ -204,7 +205,7 @@ export function makeCreatures() {
           b.step += dt * (gull ? 7 : 17) * (1 + b.hop)
           beat = b.step; much = glide
         } else if (f.kind === 'dolphin' || f.kind === 'whale') {
-          const big = f.kind === 'whale', a = time * (big ? 0.055 : 0.17) + (big ? 1 : i * 0.13 + (i % 2) * 0.05), cx = big ? -24 : 4, cz = big ? 56 : 41, rx = big ? 20 : 27, rz = big ? 9 : 7
+          const big = f.kind === 'whale', a = time * (big ? 0.055 : 0.17) + (big ? 1 : i * 0.13 + (i % 2) * 0.05), cx = big ? -24 : 4, cz = (big ? 56 : 41) + plan.out, rx = big ? 20 : 27, rz = big ? 9 : 7
           b.x = cx + Math.cos(a) * rx; b.z = cz + Math.sin(a) * rz
           const wave = time * (big ? 0.4 : 1.35) + i * 0.8, up = big ? -0.5 + Math.sin(wave) * 1.3 : -0.75 + Math.sin(wave) * 1.35
           stand(b.x, b.z, up + b.hop * 2, Math.atan2(-Math.sin(a) * rx, Math.cos(a) * rz), size, size, size, m).multiply(pitch.makeRotationX(-Math.cos(wave) * (big ? 0.12 : 0.62)))
