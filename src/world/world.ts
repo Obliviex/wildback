@@ -1,5 +1,5 @@
 // Puts the planet together, moves the camera, and turns minutes of focus into a cleaner bay.
-import { Color, DirectionalLight, HemisphereLight, Mesh, PCFShadowMap, PerspectiveCamera, Quaternion, Raycaster, Scene, Vector2, Vector3, WebGLRenderer } from 'three'
+import { Color, DirectionalLight, HemisphereLight, type InstancedMesh, Mesh, PCFShadowMap, PerspectiveCamera, Quaternion, Raycaster, Scene, Vector2, Vector3, WebGLRenderer } from 'three'
 import { makeTown } from './buildings.ts'
 import { makeCreatures, RETURNS, type Species } from './creatures.ts'
 import { LEAF, makeClouds, PUFF_HIDES, makeEffects, PARTY } from './effects.ts'
@@ -16,6 +16,7 @@ import { makePlants, TREES } from './plants.ts'
 import { makeWater } from './water.ts'
 import { makeHand } from './hand.ts'
 import { makeJoy } from './joy.ts'
+import { detailAll, detail, forget, plainer, sortByDistance, sparser } from './detail.ts'
 import { setCleared } from './walk.ts'
 import { LENS, makeShift, makeVisitor, type Target } from './visitor.ts'
 
@@ -51,7 +52,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   scene.add(sun, sun.target, sky)
 
   const T0 = performance.now(), took = (n: string) => { if (import.meta.env.DEV) (globalThis as { took?: string[] }).took = [...((globalThis as { took?: string[] }).took ?? []), `${n} ${Math.round(performance.now() - T0)}`] }
-  clearLand(); mixPaints()
+  clearLand(); forget(); mixPaints()
   const lawn = makeLawn()
   const town = makeTown(); took('town')
   const streets = makeStreets(); took('streets')
@@ -63,6 +64,9 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   const sight = makeSight([town.group]); took('sight')
   water.sun.copy(sunDir); air.u.uSun.value.copy(sunDir)
   scene.add(air.sky, makeGround(), water.group, cities.group, town.group, streets.group, plants, lawn, junk.group, junk.all, junk.litter, life.group, clouds.group, fx.group, joy.group, air.air)
+  for (const g of [junk.group, junk.all, junk.litter, life.group]) detailAll(g)
+  for (const m of [...plants.children] as InstancedMesh[]) if (m.userData.blades) detail(m, sparser(m.geometry, 3, 1.75), m.userData.blades, true); else if (m.userData.crown) detail(m, plainer(m.geometry, 0.14), 9)
+  took('detail')
 
   const giftPiece = new Mesh(models[0].build(), material({ clean: true }))
   giftPiece.castShadow = true
@@ -243,6 +247,8 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   }
 
   const shade = new Vector3()
+  let sharp = 1.6, shaded = 0
+  const draw = () => { sortByDistance(camera); renderer.render(scene, camera) }
   function render() {
     const space = placeCamera(), ahead = visit.on ? 20 : Math.min(22, cam.dist * 0.42), way = visit.on ? -1 : 1
     uniforms.uLawn.value.set(cam.x + Math.sin(cam.yaw) * ahead * way, cam.z + Math.cos(cam.yaw) * ahead * way, 32, smooth(92, 60, cam.dist))
@@ -254,8 +260,10 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     sun.position.copy(shade).addScaledVector(sunDir, 150)
     const sc = sun.shadow.camera
     if (Math.abs(sc.right - size) > 0.5) { sc.left = sc.bottom = -size; sc.right = sc.top = size; sc.near = 20; sc.far = 300; sc.updateProjectionMatrix() }
-    renderer.shadowMap.needsUpdate = film || frames % (mode === 'focus' || mode === 'idle' ? 3 : 2) === 0
-    if (compare === null) { paint(clear, reached, space); renderer.render(scene, camera); return }
+    const now = performance.now()
+    renderer.shadowMap.needsUpdate = film || now - shaded > (sharp > 1.1 ? 42 : 90)
+    if (renderer.shadowMap.needsUpdate) shaded = now
+    if (compare === null) { paint(clear, reached, space); draw(); return }
     // two halves of the same view: how it was, and how it is
     const w = canvas.clientWidth, h = canvas.clientHeight, x = Math.round(w * compare), none = [0, 0, 0, 0, 0, 0]
     const before = (yes: boolean) => {
@@ -266,20 +274,20 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     }
     renderer.setScissorTest(true)
     renderer.shadowMap.autoUpdate = true
-    if (x > 0) { before(true); renderer.setScissor(0, 0, x, h); renderer.render(scene, camera) }
+    if (x > 0) { before(true); renderer.setScissor(0, 0, x, h); draw() }
     before(false)
-    if (x < w) { renderer.setScissor(x, 0, w - x, h); renderer.render(scene, camera) }
+    if (x < w) { renderer.setScissor(x, 0, w - x, h); draw() }
     renderer.setScissorTest(false)
     renderer.shadowMap.autoUpdate = false
   }
 
   // when the Mac is busy the picture softens a little instead of stuttering, and sharpens again later
-  let sharp = 1.6, slowness = 0, judged = 0
+  let slowness = 0, judged = 0
   function judge(gap: number, wanted: number) {
     slowness += (clamp(gap / wanted, 0, 4) - slowness) * 0.05
-    if (clock - judged < 2.5) return
-    if (slowness > 1.35 && sharp > 1) { sharp = Math.max(1, sharp - 0.2); judged = clock; resize() }
-    else if (slowness < 1.08 && sharp < 1.6 && clock - judged > 30) { sharp = Math.min(1.6, sharp + 0.2); judged = clock; resize() }
+    if (clock - judged < 1.2) return
+    if (slowness > 1.18 && sharp > 0.9) { sharp = Math.max(0.9, sharp - (slowness > 1.6 ? 0.35 : 0.2)); judged = clock; resize() }
+    else if (slowness < 1.08 && sharp < 1.6 && clock - judged > 20) { sharp = Math.min(1.6, sharp + 0.2); judged = clock; resize() }
   }
   function resize() {
     const w = canvas.clientWidth, h = canvas.clientHeight
@@ -293,19 +301,36 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   watch.observe(canvas)
   resize()
 
-  let last = 0, due = 0
+  let last = 0, due = 0, speed = 60, pace60 = 60
   let gone = false
+  const gl = renderer.getContext() as WebGL2RenderingContext, post = new MessageChannel()
+  let sent: WebGLSync | null = null, pumping = false
+  function frame(t: number) {
+    const dt = Math.min(0.06, (t - last) / 1000 || 0.016), gap = t - last
+    if (last && gap < 400) { judge(gap, speed === 30 ? 34 : 17); pace60 += (gap - pace60) * 0.06 }
+    last = t
+    step(dt); render(); frames++
+  }
+  /** `speed` is how many pictures a second to aim for; 0 draws as many as the Mac can manage. */
   function loop(t: number) {
     if (gone) return
     requestAnimationFrame(loop) // the browser stops calling this while the window is hidden
-    // full speed only while something is being played with; a steady, cool pace the rest of the time
-    const lively = film || visit.on || shift.moving || clock - lastTouch < 4 || fx.busy || joy.busy || Math.abs(goal.dist - cam.dist) > 2 || Math.hypot(goal.x - cam.x, goal.z - cam.z) > 1
-    if (!lively && t < due) return
-    due = t + 1000 / 30 - 6
-    const dt = Math.min(0.06, (t - last) / 1000 || 0.016)
-    if (last && t - last < 400) judge(t - last, lively ? 17 : 34)
-    last = t
-    step(dt); render(); frames++
+    if (speed === 0 || speed > 60) { if (!pumping) { pumping = true; post.port2.postMessage(0) } return }
+    if (t < due) return
+    due = t + 1000 / speed - 6
+    frame(t)
+  }
+  // faster than 60 doesn't wait for the screen, only for the graphics chip to finish the picture before
+  post.port1.onmessage = () => {
+    if (gone || document.hidden || (speed > 0 && speed <= 60)) { pumping = false; return }
+    const t = performance.now(), again = () => { if (speed === 0) post.port2.postMessage(0); else setTimeout(() => post.port2.postMessage(0), 1) }
+    if (sent) {
+      const s = gl.getSyncParameter(sent, gl.SYNC_STATUS)
+      if (s !== gl.SIGNALED && t - last < 250) { setTimeout(() => post.port2.postMessage(0), 0); return }
+      gl.deleteSync(sent); sent = null
+    }
+    if (speed === 0 || t >= due) { due = Math.max(due + 1000 / speed, t - 4); if (speed === 0) due = 0; frame(t); sent = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush() }
+    again()
   }
   requestAnimationFrame(loop)
 
@@ -461,6 +486,10 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   const follow = () => { if (current && mode === 'focus' && clock - lastTouch > 10 && cam.dist < 200) go(viewOf(current), 0.55) }
 
   return {
+    /** Pictures a second to aim for: 30, 60, 120, or 0 for no limit. */
+    set speed(v: number) { speed = v; due = 0 },
+    /** Pictures a second right now. */
+    get rate() { return 1000 / Math.max(0.5, pace60) },
     /** Walking around yourself, at eye height. */
     walk: {
       get on() { return visit.on },

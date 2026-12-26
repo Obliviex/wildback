@@ -54,6 +54,10 @@ const makeWorld = () => createWorld($<HTMLCanvasElement>('#world'), {
   placed(place) { data.bay.at = place; save(data); if (data.timer.phase !== 'break') toast('Cleaning here next', 'spot') },
 }, still)
 let world = makeWorld()
+/** Full speed while you are here. When you are busy in another app, half of that leaves the Mac's power to your work. */
+const setSpeed = () => { world.speed = document.hasFocus() || data.speed === 30 ? data.speed : 30 }
+setSpeed()
+addEventListener('focus', setSpeed); addEventListener('blur', () => setTimeout(setSpeed))
 const stroll = makeStroll({
   world: () => world, data, sound, still,
   place: () => ({ city: here(), next: data.planet.healed < CITIES - 1 ? cityName(data.planet.healed + 1) : null, heal: heal(), cleared: data.bay.cleared.length, left: PIECES - data.bay.cleared.length, litter: data.litter.ids.length, mode: data.timer.phase === 'idle' ? 'idle' : data.timer.running ? data.timer.phase : 'paused', home: stroll.home(data.bay.cleared.length) }),
@@ -68,7 +72,7 @@ function raise(city: number) {
   old.replaceWith(fresh)
   buildCity(city)
   world = makeWorld()
-  world.healedCities = city
+  world.healedCities = city; setSpeed()
 }
 
 // ---- Small messages ----
@@ -286,9 +290,20 @@ function openSound() {
   panel('Music and sound', h('label', { class: 'row' }, h('span', {}, 'Music', h('small', {}, 'It grows fuller as the bay heals')), range),
     toggleRow('Sounds', 'Waves, birds, pops and the finish', data.sounds, (v) => { data.sounds = v; sound.set({ sounds: v }) }))
 }
+/** How many pictures a second to draw, with what it reaches right now. */
+function speedRow() {
+  const now = h('small', { 'aria-live': 'off' }), notes: Record<number, string> = { 30: 'Cool and quiet, easy on the battery', 60: 'Smooth', 120: 'Extra smooth, if your screen can show it', 0: 'As fast as your Mac can go. Uses more battery' }
+  const picks = [30, 60, 120, 0].map((v) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(data.speed === v), onclick: () => { data.speed = v; setSpeed(); save(data); sound.click(); picks.forEach((b, i) => b.setAttribute('aria-checked', String([30, 60, 120, 0][i] === v))); tell() } }, v ? String(v) : 'Unlimited'))
+  const tell = () => { now.textContent = `${notes[data.speed]}. Right now: ${Math.round(world.rate)} a second` }
+  tell()
+  const timer = setInterval(() => { if (now.isConnected) tell(); else clearInterval(timer) }, 500)
+  setTimeout(tell)
+  return h('div', { class: 'row tall' }, h('span', {}, 'Pictures per second', now), h('div', { class: 'picks', role: 'radiogroup', 'aria-label': 'Pictures per second' }, ...picks))
+}
 function openSettings() {
   const { shut } = panel('Settings',
     toggleRow('Less motion', 'Swaps the big swoops and bursts for gentle changes', still(), (v) => { data.calm = v; applyCalm() }),
+    speedRow(),
     updates.row(),
     h('div', { class: 'row' }, h('span', {}, 'Opening film', h('small', {}, data.timer.phase === 'idle' ? 'See how it all began' : 'You can watch it when your session ends')), h('button', { class: 'plain', disabled: data.timer.phase !== 'idle', onclick: () => { shut(); setTimeout(() => void film(), 200) } }, 'Watch again')),
     h('div', { class: 'keys' }, h('h3', {}, 'Keys'), ...[['Space', 'Start or pause'], ['F', 'Walk around'], ['W A S D', 'Walk, once you are down there'], ['Arrows', 'Look around'], ['+  −', 'Zoom'], ['G', 'See the planet'], ['M', 'Music on or off'], ['Shift + drag', 'Move across the bay']].map(([k, v]) => h('p', {}, h('kbd', {}, k), v))))

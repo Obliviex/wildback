@@ -84,6 +84,7 @@ export function makePlants() {
   const leafyShadow = shadowMaterial({ grows: 'plant', sway: 0.012, leaves: true })
   const barky = material({ grows: 'plant', sway: 0.012, bark: true }), barkyShadow = shadowMaterial({ grows: 'plant', sway: 0.012 })
   const grassy = material({ grows: 'plant', sway: 0.16 }, { side: DoubleSide }), fronds = material({ grows: 'plant', sway: 0.012 }, { side: DoubleSide }), frondShadow = shadowMaterial({ grows: 'plant', sway: 0.012 })
+  const LEAFY = 62, loose = material({ grows: 'plant', sway: 0.012, leaves: true, fine: LEAFY }, { side: DoubleSide }), stiff = material({ grows: 'plant', sway: 0.03 }, { side: DoubleSide })
   const spawn = (g: BufferGeometry, mat: typeof leafy, list: Put[], shadow?: ReturnType<typeof shadowMaterial>, reach?: number, from = 0, sharp = from > 0) => {
     if (!list.length) return
     const mesh = new InstancedMesh(g.clone(), mat, list.length), start = new Float32Array(list.length)
@@ -92,10 +93,11 @@ export function makePlants() {
     mesh.frustumCulled = false
     mesh.receiveShadow = true
     if (shadow) { mesh.castShadow = true; (mesh as Mesh).customDepthMaterial = shadow }
+    if (shadow && mat === leafy) mesh.userData.crown = true
+    if (mat === loose || mat === grassy || mat === stiff) mesh.userData.blades = mat === grassy ? 20 : 26 // further off, fewer and broader leaves do
     group.add(mesh)
     thin(mesh, list.map((p) => p.m), (h, i) => h > list[i].start, reach, from, sharp)
   }
-  const LEAFY = 62, loose = material({ grows: 'plant', sway: 0.012, leaves: true, fine: LEAFY }, { side: DoubleSide })
   const bloom = plan.grove.bloom.map((c) => '#' + new Color(c).lerp(new Color('#b9a892'), 0.16).getHexString())
   const PINE = ['#36493a', '#6d7a45'], OAK = ['#3e4f38', '#7f8a48'], CYPRESS = ['#2f4438', '#566b41'], BARK = '#a3979a'
   // two or three different trees of every kind
@@ -191,7 +193,7 @@ export function makePlants() {
     if (agave.length % 3 === 2) { pears.push({ m: stand(x + 1.2, z, height(x + 1.2, z), rand() * 6.3, 0.8 + rand() * 0.5), start: 0.25 + rand() * 0.4 }) }
     agave.push({ m: stand(x, z, height(x, z), rand() * 6.3, 0.75 + rand() * 0.6), start: 0.2 + rand() * 0.4 })
   }
-  const stiff = material({ grows: 'plant', sway: 0.03 }, { side: DoubleSide }), stiffShadow = shadowMaterial({ grows: 'plant', sway: 0.03 })
+  const stiffShadow = shadowMaterial({ grows: 'plant', sway: 0.03 })
   spawn(reeds(24, 3, 0.085, 0.8, '#46604a', '#a3a45e', 14, '#d8b47c'), stiff, tall, stiffShadow)
   spawn(reeds(18, 1, 0.04, 0.45, '#7b3f3a', '#b0604a', 15), stiff, rust)
   spawn(reeds(34, 0.85, 0.055, 0.7, '#4f7a68', '#9db98a', 16), stiff, agave, stiffShadow)

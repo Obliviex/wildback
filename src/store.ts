@@ -10,6 +10,8 @@ export type Data = {
   version: 1
   focus: number; rest: number; task: string; pad: string
   music: number; sounds: boolean; calm: boolean | null; autoBreak: boolean
+  /** Pictures a second: 30, 60, 120, or 0 for no limit. */
+  speed: number
   bay: { ms: number; cleared: number[]; at?: { x: number; z: number } }
   /** Cities healed before the one you are in now. */
   planet: { healed: number }
@@ -23,7 +25,7 @@ export type Data = {
 }
 const KEY = 'wildback'
 const fresh = (): Data => ({
-  version: 1, focus: 25, rest: 5, task: '', pad: '', music: 0.6, sounds: true, calm: null, autoBreak: false,
+  version: 1, focus: 25, rest: 5, task: '', pad: '', music: 0.6, sounds: true, calm: null, autoBreak: false, speed: 60,
   bay: { ms: 0, cleared: [] }, planet: { healed: 0 }, litter: { city: 0, ids: [], total: 0, v: LITTER }, days: {}, sessions: [], timer: idle(), seen: false,
   pads: [
     { id: 'school', name: 'School', color: '#ffc93c', sites: [{ name: 'Google Docs', url: 'https://docs.google.com' }, { name: 'Wikipedia', url: 'https://www.wikipedia.org' }], apps: [] },
