@@ -13,7 +13,8 @@ export class Shape {
   skin = 0
   seed = 0
   /** `town` parts carry a painted surface instead of joints. */
-  constructor(readonly town = false) {}
+  readonly town: boolean
+  constructor(town = false) { this.town = town }
   as(skin: keyof typeof SKINS) { this.skin = SKINS[skin]; return this }
   add(g: BufferGeometry, color: string | number, at: V3 = [0, 0, 0], size: V3 = [1, 1, 1], turn: V3 = [0, 0, 0]) {
     const m = new Matrix4().compose(new Vector3(...at), new Quaternion().setFromEuler(new Euler(...turn)), new Vector3(...size))

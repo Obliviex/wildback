@@ -352,6 +352,7 @@ async function film() {
   settleIn(false)
 }
 function settleIn(fromSpace: boolean) {
+  inSpace = false
   world.gift('keep')
   world.load(data.bay.cleared, data.bay.at)
   world.minute = (data.bay.ms % MINUTE) / MINUTE

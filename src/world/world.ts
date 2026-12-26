@@ -357,7 +357,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
         for (const o of homes) if (Math.hypot(o.x - x, o.z - z) < 3.6 && up < o.floors * 2.35 + 2.6) bad += 3
         for (const o of towers) if (Math.hypot(o.x - x, o.z - z) < o.r + 1 && up < o.floors * 2.5 + 4) bad += 3
         for (const o of posts) if (up < 4.8 && Math.abs(o.x - x) < 0.8 && Math.abs(o.z - z) < 0.8) bad += t > 0.55 ? 1.5 : 0.4
-        for (const o of trees) if (up > 1.8 && up < 7.4 && Math.abs(o.x - x) < 2.8 && Math.abs(o.z - z) < 2.8) bad += t > 0.8 ? 2 : 1
+        for (const o of trees) { const far = Math.max(Math.abs(o.x - x), Math.abs(o.z - z)); if (up > 2.6 && up < 8.6 ? far < 3 : up < 2.7 && far < 0.8) bad += t > 0.8 ? 2 : 1 }
       }
       if (bad < least) { least = bad; best = { yaw, dist, pitch } }
     }
