@@ -2,7 +2,7 @@
 import { BufferAttribute, BufferGeometry, CylinderGeometry, Group, IcosahedronGeometry, Matrix4, Mesh } from 'three'
 import { coast, height, rng, stand, streamX } from './globe.ts'
 import { material } from './heal.ts'
-import { CHURCH, FACTORY, HOUSES, LIGHTHOUSE, PIERS, PLAZA, RIG, ROADS, RUIN, TOWERS, TURBINES, blocked, GIFT, nearPier, roadDistance, type Spot } from './layout.ts'
+import { CHURCH, FACTORY, HOUSES, LIGHTHOUSE, OBSTACLES, PIERS, PLAZA, RIG, ROADS, RUIN, TOWERS, TURBINES, blocked, GIFT, nearPier, roadDistance, type Spot } from './layout.ts'
 import { plan } from './plan.ts'
 import { Shape } from './shape.ts'
 import { Builder, darker, flats, house, lantern, pane, round, steps, tiled, type Pot } from './houses.ts'
@@ -117,6 +117,7 @@ export function makeTown() {
     }
     for (let i = 0; i < 20; i++) { const q = -13.8 + r() * 23; BEDS.push({ ...beside(RUIN, 0.35, q, (r() < 0.5 ? -1 : 1) * 1.15), h: ry + (i % 2 ? 12.1 : r() * 9), size: 0.45 + r() * 0.4, kind: i % 2 ? 'bush' : 'ivy', start: 0.35 + r() * 0.35 }) }
   } else if (plan.hill === 'stones') { // a ring of old standing stones
+    s.as('plain')
     const r = rng(12), stone = ['#cfc4b8', '#bfb2a6', '#ddd3c6']
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * 6.283, h = 4.4 + r() * 1.4, x = Math.cos(a) * 6, z = Math.sin(a) * 6
@@ -161,21 +162,22 @@ export function makeTown() {
   }
 
   // parasols and towels on the sand, and bunting across the square
-  for (let i = 0, k = 0; i < 400 && k < 26; i++) {
+  for (let i = 0, k = 0; i < 400 && k < 10; i++) {
     const r = rng(i + 7100), x = -66 + r() * 124, z = coast(x) - 4.2 - r() * 4
-    if (nearPier(x, 4) || Math.abs(x - streamX(z)) < 7 || Math.abs(x - GIFT.x) < 7) continue
+    if (OBSTACLES.some((o) => Math.hypot(o.x - x, o.z - z) < 3.4) || nearPier(x, 4) || Math.abs(x - streamX(z)) < 7 || Math.abs(x - GIFT.x) < 7) continue
     town.at(stand(x, z, height(x, z), r() * 6.3))
-    const c = ['#d8433b', '#2f8fa8', '#f0b23c', '#e8744a'][k % 4]
-    parasol(town, c, k % 3)
+    const c = ['#b4604d', '#6f938c', '#d8c69e', '#c8a468'][k % 4]
+    town.sized(0.65, 0, () => parasol(town, c, k % 3))
+    OBSTACLES.push({ x, z, r: 0.75 })
     k++
   }
   {
     town.at(stand(PLAZA.x, PLAZA.z, height(PLAZA.x, PLAZA.z), 0))
-    const post = Array.from({ length: 6 }, (_, i) => [Math.cos(i * 1.047 + 0.3) * 7.1, Math.sin(i * 1.047 + 0.3) * 7.1]), flags = ['#d8433b', '#f0b23c', '#3b7dbd', '#fff6e6', '#4b9e5f']
+    const post = Array.from({ length: 6 }, (_, i) => [Math.cos(i * 1.047 + 0.3) * 7.1, Math.sin(i * 1.047 + 0.3) * 7.1]), flags = ['#b4604d', '#cda65c', '#64899a', '#efe6d2', '#7a967e']
     post.forEach(([x, z], i) => {
-      s.tube('#3d5f5a', [x, 2.2, z], 0.09, 4.8, 0.05, 8).tube('#3d5f5a', [x, 0.2, z], 0.18, 0.6, 0.11, 8).ball('#e8c25a', [x, 4.65, z], [0.1, 0.1, 0.1])
-      const [u, w] = post[(i + 2) % 6], n = 13, face = Math.atan2(-(w - z), u - x)
-      for (let k = 0; k <= n; k++) { const t = k / n, sag = 4.5 - Math.sin(t * Math.PI) * 0.9; s.add(flag(), flags[(k + i) % 5], [x + (u - x) * t, sag, z + (w - z) * t], [1, 1, 1], [0, face, 0]); if (k) { const q = (k - 0.5) / n, s0 = 4.5 - Math.sin(((k - 1) / n) * Math.PI) * 0.9, len = Math.hypot(u - x, w - z) / n; f.box('#fff6e6', [x + (u - x) * q, (sag + s0) / 2, z + (w - z) * q], [len, 0.025, 0.025], [0, face, Math.atan2(sag - s0, len)]) } }
+      s.tube('#3d5f5a', [x, 2.2, z], 0.05, 4.8, 0.03, 7).tube('#3d5f5a', [x, 0.2, z], 0.1, 0.5, 0.06, 7).ball('#e8c25a', [x, 4.65, z], [0.06, 0.06, 0.06])
+      const [u, w] = post[(i + 2) % 6], n = 20, face = Math.atan2(-(w - z), u - x)
+      for (let k = 0; k <= n; k++) { const t = k / n, sag = 4.5 - Math.sin(t * Math.PI) * 0.9; s.add(flag(), flags[(k + i) % 5], [x + (u - x) * t, sag, z + (w - z) * t], [1, 1, 1], [0, face, 0]); if (k) { const q = (k - 0.5) / n, s0 = 4.5 - Math.sin(((k - 1) / n) * Math.PI) * 0.9, len = Math.hypot(u - x, w - z) / n; f.box('#fff6e6', [x + (u - x) * q, (sag + s0) / 2, z + (w - z) * q], [len, 0.014, 0.014], [0, face, Math.atan2(sag - s0, len)]) } }
     })
   }
 
@@ -188,7 +190,7 @@ export function makeTown() {
       town.at(stand(x, z, height(x - 6, z), Math.atan2(-(b.z - a.z), b.x - a.x)))
       s.as('wood').box('#b98a5e', [0, -0.12, 0], [9, 0.22, 3])
       for (let k = 0; k < 24; k++) s.box(['#dcb27c', '#cfa36c', '#e6c08c'][(k * 7) % 3], [-4.35 + k * 0.378, 0.1 + ((k * 5) % 3) * 0.008, 0], [0.35, 0.12, 3.4 + ((k * 3) % 4) * 0.05])
-      for (const side of [-1.6, 1.6]) { s.box('#a97650', [0, 1, side], [9.2, 0.12, 0.18]).box('#a97650', [0, 0.6, side], [9, 0.09, 0.09]); for (let k = -4; k <= 4; k += 2) { s.box('#8f6444', [k, 0.4, side], [0.2, 1.5, 0.2]); f.box('#e8d6b6', [k, 1.18, side], [0.26, 0.08, 0.26]) } }
+      for (const side of [-1.6, 1.6]) { s.box('#a97650', [0, 0.82, side], [9.2, 0.1, 0.15]).box('#a97650', [0, 0.48, side], [9, 0.07, 0.07]); for (let k = -4; k <= 4; k += 2) { s.box('#8f6444', [k, 0.25, side], [0.17, 1.3, 0.17]); f.box('#e8d6b6', [k, 0.92, side], [0.22, 0.07, 0.22]) } }
       s.as('stone'); for (const e of [-4.5, 4.5]) s.box('#d9c3a0', [e, -0.7, 0], [0.9, 1.5, 3.7]); s.as('plain')
       break
     }
@@ -227,8 +229,8 @@ export function makeTown() {
   // ---- Things that are transformed as the bay heals ----
   const fy = height(FACTORY.x, FACTORY.z)
   const painted = material({ skin: true })
-  const place = (shape: Shape, x: number, z: number, h: number, turn = 0) => {
-    const m = new Mesh(shape.build(), painted)
+  const place = (shape: Shape, x: number, z: number, h: number, turn = 0, size = 1) => {
+    const m = new Mesh(shape.build().scale(size, size, size), painted)
     stand(x, z, h, turn).decompose(m.position, m.quaternion, m.scale)
     m.castShadow = m.receiveShadow = true
     group.add(m)
@@ -262,9 +264,13 @@ export function makeTown() {
       for (let i = 0; i < n * 2; i++) { const a = (i / (n * 2)) * 6.283; rim.box('#ffffff', [Math.cos(a) * W, Math.sin(a) * W, side], [0.26, 1.86, 0.26], [0, 0, a]) }
       for (let i = 0; i < n; i++) { const a = (i / n) * 6.283; rim.box(TRIM[0], [Math.cos(a) * W / 2, Math.sin(a) * W / 2, side], [W, 0.13, 0.13], [0, 0, a]) }
     }
-    for (let i = 0; i < n; i++) { const a = (i / n) * 6.283; rim.ball(['#e2574c', '#f2b63b', '#3f9fc4', '#5fae5a'][i % 4], [Math.cos(a) * W, Math.sin(a) * W, 0], [0.85, 0.85, 0.7]) }
+    for (let i = 0; i < n; i++) { const a = (i / n) * 6.283; const x = Math.cos(a) * W, y = Math.sin(a) * W, c = ['#b4604d', '#cda65c', '#64899a', '#859a64'][i % 4]; rim.tube(c, [x, y, 0], 0.72, 1.2, 0.72, 16, [Math.PI / 2, 0, 0]).tube('#fffaf0', [x, y, 0], 0.1, 2, 0.1, 8, [Math.PI / 2, 0, 0]); for (const e of [-1, 1]) rim.as('glass').tube('#5fa8bd', [x, y, e * 0.61], 0.48, 0.05, 0.48, 14, [Math.PI / 2, 0, 0]).as('plain').ring('#fffaf0', [x, y, e * 0.63], 0.52, 0.06, [0, 0, 0], 5, 16) }
     const legs = new Shape(true).tube('#ffffff', [0, 9.6, 0], 0.55, 3.6, 0.55, 12, [Math.PI / 2, 0, 0]).box(look.ledge, [0, 0, 0], [8, 1.6, 5.4]).box(TRIM[0], [0, 1.4, 2.4], [2.2, 2, 1.2])
     for (const side of [-1.7, 1.7]) for (const lean of [-1, 1]) legs.box('#ffffff', [lean * 1.75, 4.8, side], [0.42, 10.4, 0.42], [0, 0, lean * 0.36])
+    for (const side of [-1.7, 1.7]) for (const y of [2.6, 5.2]) legs.box('#ffffff', [0, y, side], [(9.6 - y) * 0.72, 0.2, 0.2])
+    legs.as('wood'); for (let i = 0; i < 9; i++) legs.box('#cfa36c', [-3.6 + i * 0.9, 0.84, 0], [0.86, 0.08, 5.3]); legs.as('tile').roof(ROOFS[0], [0, 2.4, 2.4], 2.6, 0.7, 1.6).as('glass').box('#5fa8bd', [0, 1.75, 3.01], [1.2, 0.7, 0.06]).as('plain').box('#fffaf0', [0, 1.34, 3.06], [1.5, 0.08, 0.3])
+    for (const z of [-2.6, 2.6]) for (let i = 0; i < 13; i++) if (z < 0 || Math.abs(i - 6) > 2) legs.box('#fffaf0', [-3.9 + i * 0.65, 1.2, z], [0.05, 0.7, 0.05])
+    legs.box('#fffaf0', [0, 1.55, -2.6], [7.9, 0.06, 0.06]); for (const e of [-1, 1]) legs.box('#fffaf0', [e * 2.75, 1.55, 2.6], [2.3, 0.06, 0.06])
     const base = place(legs, CHURCH.x, CHURCH.z, hy, plan.side * 0.35), m = new Mesh(rim.build(), painted)
     m.position.set(0, 9.6, 0); m.castShadow = true; base.add(m); wheels.push({ m, speed: 0.12 })
   }
@@ -290,18 +296,18 @@ export function makeTown() {
   const derrickMesh = place(derrick, RIG.x + 2, RIG.z - 2, 5.8)
   for (let i = 0; i < 34; i++) { const r = rng(i + 700); BEDS.push({ x: RIG.x + (r() - 0.5) * 7.6, z: RIG.z + (r() - 0.5) * 7.6, h: 5.8, size: 0.6 + r() * 0.6, kind: i % 3 === 0 ? 'tree' : i % 3 === 1 ? 'flowers' : 'bush', start: 0.4 + r() * 0.3 }) }
 
-  const boats = ([[-14, 34, '#e8544a'], [2, 42, '#2f9c95'], [-30, 38, '#f2a63b'], [34, 38, '#3b7dbd']] as const).map(([bx, bz, c], i) => {
+  const boats = ([[-14, 34, '#a85a4a'], [2, 42, '#5f8c86'], [-30, 38, '#c9a258'], [34, 38, '#5b7f96']] as const).map(([bx, bz, c], i) => {
     const x = bx * plan.side, z = bz + plan.out
-    const m = place(boat(c).add(sail(), i % 2 ? '#fffaf0' : c, [0.02, 1.2, 0.2]).add(sail(), '#fffaf0', [-0.02, 1.2, 0.5], [1, 0.8, -0.6]), x, z, 0, i * 1.7)
+    const m = place(boat(c).add(sail(), i % 2 ? '#fffaf0' : c, [0.02, 1.2, 0.2]).add(sail(), '#fffaf0', [-0.02, 1.2, 0.5], [1, 0.8, -0.6]), x, z, 0, i * 1.7, 0.65)
     return { m, x, z, turn: i * 1.7 }
   })
   return { group, stacks, turbines, wheels, rig, derrick: derrickMesh, boats }
 }
-function bench(s: Shape, x: number, z: number, turn: number) {
-  const c = Math.cos(turn), n = Math.sin(turn), at = (dx: number, y: number, dz: number): [number, number, number] => [x + dx * c + dz * n, y, z - dx * n + dz * c]
-  for (let i = 0; i < 4; i++) s.box(i % 2 ? '#d2a06a' : '#c4925e', at(0, 0.52, -0.2 + i * 0.145), [1.75, 0.06, 0.125], [0, turn, 0])
-  for (let i = 0; i < 3; i++) s.box(i % 2 ? '#d2a06a' : '#c4925e', at(0, 0.72 + i * 0.155, -0.29 - i * 0.02), [1.75, 0.13, 0.05], [0, turn, 0])
-  for (const x of [-0.7, 0.7]) s.box('#3d5f5a', at(x, 0.46, 0), [0.08, 0.07, 0.6], [0, turn, 0]).box('#3d5f5a', at(x, 0.2, 0.22), [0.08, 0.5, 0.08], [0, turn, 0]).box('#3d5f5a', at(x, 0.55, -0.3), [0.08, 1.1, 0.08], [0, turn, 0]).box('#3d5f5a', at(x, 0.76, 0.02), [0.07, 0.06, 0.62], [0, turn, 0]).box('#3d5f5a', at(x, 0.62, 0.28), [0.07, 0.28, 0.07], [0, turn, 0])
+function bench(s: Shape, x: number, z: number, turn: number) { // a seat 0.33 high
+  const c = Math.cos(turn), n = Math.sin(turn), k = 0.64, at = (dx: number, y: number, dz: number): [number, number, number] => [x + (dx * 0.86 * c + dz * k * n), y * k, z + (dz * k * c - dx * 0.86 * n)], size = (w: number, h: number, d: number): [number, number, number] => [w > 1 ? w * 0.86 : w * k, h * k, d * k]
+  for (let i = 0; i < 4; i++) s.box(i % 2 ? '#d2a06a' : '#c4925e', at(0, 0.52, -0.2 + i * 0.145), size(1.75, 0.06, 0.125), [0, turn, 0])
+  for (let i = 0; i < 3; i++) s.box(i % 2 ? '#d2a06a' : '#c4925e', at(0, 0.72 + i * 0.155, -0.29 - i * 0.02), size(1.75, 0.13, 0.05), [0, turn, 0])
+  for (const x of [-0.7, 0.7]) s.box('#3d5f5a', at(x, 0.46, 0), size(0.08, 0.07, 0.6), [0, turn, 0]).box('#3d5f5a', at(x, 0.2, 0.22), size(0.08, 0.5, 0.08), [0, turn, 0]).box('#3d5f5a', at(x, 0.55, -0.3), size(0.08, 1.1, 0.08), [0, turn, 0]).box('#3d5f5a', at(x, 0.76, 0.02), size(0.07, 0.06, 0.62), [0, turn, 0]).box('#3d5f5a', at(x, 0.62, 0.28), size(0.07, 0.28, 0.07), [0, turn, 0])
 }
 /** A window or doorway with a round head. `x`, `y` are the middle of its straight part. */
 function arch(b: Builder, x: number, y: number, w: number, h: number, fill: string, door = false) {
@@ -362,7 +368,7 @@ function chimneyStack() {
 }
 /** One flag of the bunting, seen from both sides. */
 function flag() {
-  const p = [-0.2, 0, 0.01, 0.0, -0.46, 0.01, 0.2, 0, 0.01, 0.2, 0, -0.01, 0.0, -0.46, -0.01, -0.2, 0, -0.01]
+  const p = [-0.11, 0, 0.01, 0, -0.25, 0.01, 0.11, 0, 0.01, 0.11, 0, -0.01, 0, -0.25, -0.01, -0.11, 0, -0.01]
   const g = new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(p), 3))
   g.computeVertexNormals()
   return g

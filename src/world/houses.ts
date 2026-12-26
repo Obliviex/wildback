@@ -1,17 +1,94 @@
 // The houses and towers people live in. Big shapes go into one mesh; the small things you only notice up close go into another that is left out from afar.
-import { BufferAttribute, BufferGeometry, LOD, Group, Matrix4, Mesh, Object3D, Vector3 } from 'three'
+import { BufferAttribute, BufferGeometry, Color, CylinderGeometry, Euler, Group, LOD, Matrix3, Matrix4, Mesh, Object3D, Quaternion, TorusGeometry, Vector3 } from 'three'
 import { material } from './heal.ts'
-import { Shape } from './shape.ts'
+import { Shape, type V3 } from './shape.ts'
 
 /** How near the camera has to be, in metres, before the small things on a building are drawn. */
-const CLOSE = 92
+const CLOSE = 78
 const WHITE = '#fffaf0', IRON = '#3d4648', TIMBER = '#a97650', LEAD = '#8b9391', CLAY = '#c4714c'
 const pick = <T,>(a: T[], r: number) => a[Math.floor(r * a.length) % a.length]
 
+/** One block of a town, filled up as buildings are added. */
+class Block {
+  n = 0
+  data = [new Float32Array(9000), new Float32Array(9000), new Float32Array(9000), new Float32Array(9000)] // place, facing, colour, surface
+  room(more: number) {
+    if ((this.n + more) * 3 > this.data[0].length) this.data = this.data.map((old) => { const big = new Float32Array(Math.max(old.length * 2, (this.n + more) * 3)); big.set(old); return big })
+  }
+  build() {
+    const g = new BufferGeometry()
+    ;['position', 'normal', 'color', 'aSurf'].forEach((name, i) => g.setAttribute(name, new BufferAttribute(this.data[i].slice(0, this.n * 3), 3)))
+    g.computeBoundingSphere()
+    return g
+  }
+}
+const FADE = [0.72, 0.66, 0.72], tint = new Color(), local = new Matrix4(), turned = new Matrix4(), spin = new Quaternion(), lean = new Euler(), place = new Vector3(), scale = new Vector3(), facing = new Matrix3(), nrm = new Vector3(), across = new Vector3(), rise = new Vector3(), dot = new Vector3()
+const FACES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].map((n) => {
+  const u = n[1] ? [1, 0, 0] : [n[2], 0, -n[0]], v = [n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0]]
+  return { n, corners: [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]].map(([a, b]) => n.map((k, i) => (k + u[i] * a + v[i] * b) / 2)) }
+})
+/** Railings, pots and pipes come in the same few sizes, so each size is only worked out once. */
+const shelf = new Map<string, BufferGeometry>()
+const made = (key: string, make: () => BufferGeometry) => {
+  let g = shelf.get(key)
+  if (!g) { g = make().toNonIndexed(); g.deleteAttribute('uv'); if (shelf.size < 4000) shelf.set(key, g) }
+  return g
+}
+/** The same modelling kit, but parts go straight into the block they stand in. A town has tens of thousands of boxes, so those skip the general route. */
+class Bulk extends Shape {
+  blocks = new Map<string, Block>()
+  private size: number
+  constructor(size: number) { super(true); this.size = size }
+  private block(x: number, z: number, more: number) {
+    const k = `${Math.floor(x / this.size)},${Math.floor(z / this.size)}`
+    let b = this.blocks.get(k)
+    if (!b) this.blocks.set(k, (b = new Block()))
+    b.room(more)
+    return b
+  }
+  override add(g: BufferGeometry, color: string | number, at?: V3, size?: V3, turn?: V3) {
+    super.add(g, color, at, size, turn)
+    const p = this.parts.pop()!, n = p.attributes.position.count
+    p.computeBoundingBox()
+    const box = p.boundingBox!, b = this.block((box.min.x + box.max.x) / 2, (box.min.z + box.max.z) / 2, n)
+    ;['position', 'normal', 'color', 'aSurf'].forEach((name, i) => b.data[i].set(p.attributes[name].array as Float32Array, b.n * 3))
+    b.n += n
+    return this
+  }
+  override tube(color: string | number, at: V3, r: number, h: number, top = r, sides = 10, turn?: V3) { return this.add(made(`t${top},${r},${h},${sides}`, () => new CylinderGeometry(top, r, h, sides)), color, at, [1, 1, 1], turn) }
+  override ring(color: string | number, at: V3, r: number, t: number, turn?: V3, sides = 7, steps = 16) { return this.add(made(`r${r},${t},${sides},${steps}`, () => new TorusGeometry(r, t, sides, steps)), color, at, [1, 1, 1], turn) }
+  override box(color: string | number, at: V3, size: V3, turn?: V3) {
+    local.compose(place.set(...at), turn ? spin.setFromEuler(lean.set(...turn)) : spin.identity(), scale.set(...size))
+    turned.multiplyMatrices(this.base, local)
+    facing.getNormalMatrix(turned)
+    const b = this.block(turned.elements[12], turned.elements[14], 36), [P, N, C, S] = b.data, tall = size[1] > 2.2 && !turn?.[0] && !turn?.[2], mid = turned.elements[13]
+    tint.set(color)
+    let o = b.n * 3
+    for (const f of FACES) {
+      // laid out flat from where the part was modelled, exactly as Shape does it
+      nrm.set(f.n[0] / size[0], f.n[1] / size[1], f.n[2] / size[2]).applyQuaternion(spin).normalize()
+      if (Math.abs(nrm.y) > 0.96) { across.set(1, 0, 0); rise.set(0, 0, 1) } else { across.set(nrm.z, 0, -nrm.x).normalize(); rise.crossVectors(nrm, across) }
+      nrm.set(f.n[0], f.n[1], f.n[2]).applyMatrix3(facing).normalize()
+      for (const c of f.corners) {
+        dot.set(c[0], c[1], c[2]).applyMatrix4(local)
+        S[o] = dot.dot(across) + this.seed; S[o + 1] = dot.dot(rise); S[o + 2] = this.skin
+        dot.set(c[0], c[1], c[2]).applyMatrix4(turned)
+        P[o] = dot.x; P[o + 1] = dot.y; P[o + 2] = dot.z
+        N[o] = nrm.x; N[o + 1] = nrm.y; N[o + 2] = nrm.z
+        const low = tall && dot.y < mid
+        C[o] = tint.r * (low ? FADE[0] : 1); C[o + 1] = tint.g * (low ? FADE[1] : 1); C[o + 2] = tint.b * (low ? FADE[2] : 1)
+        o += 3
+      }
+    }
+    b.n += 36
+    return this
+  }
+}
+
 /** Two shapes drawn as one building: `big` is always there, `small` only close by. Walls are worked on lying flat: x along, y up, z outwards. */
 export class Builder {
-  big = new Shape(true)
-  small = new Shape(true)
+  big = new Bulk(32)
+  small = new Bulk(24)
   private home = new Matrix4()
   /** Moves the origin to a building's foot. */
   at(m: Matrix4, seed = 0) { this.home.copy(m); this.big.seed = this.small.seed = seed; return this.front() }
@@ -22,22 +99,20 @@ export class Builder {
     this.small.base.copy(this.big.base)
     return this
   }
-  /** Cuts everything into neighbourhoods, so only the ones in view are drawn. */
+  /** Draws something at another size, keeping its foot where it is. */
+  sized(size: number, x: number, draw: () => void, wide = size) {
+    const big = this.big.base.clone(), small = this.small.base.clone(), k = new Matrix4().makeTranslation(x, 0, 0).multiply(new Matrix4().makeScale(wide, size, size))
+    this.big.base.multiply(k); this.small.base.multiply(k)
+    draw()
+    this.big.base.copy(big); this.small.base.copy(small)
+  }
+  /** Each neighbourhood becomes a mesh of its own, so only the ones in view are drawn. */
   build() {
     const group = new Group(), skin = material({ skin: true })
-    const cells = (parts: BufferGeometry[], size: number) => {
-      const found = new Map<string, Shape>()
-      for (const p of parts) {
-        p.computeBoundingBox()
-        const b = p.boundingBox!, k = `${Math.floor((b.min.x + b.max.x) / 2 / size)},${Math.floor((b.min.z + b.max.z) / 2 / size)}`
-        if (!found.has(k)) found.set(k, new Shape(true))
-        found.get(k)!.parts.push(p)
-      }
-      return [...found.values()].map((s) => { const m = new Mesh(s.build(), skin); m.castShadow = m.receiveShadow = true; return m })
-    }
-    group.add(...cells(this.big.parts, 32))
-    for (const m of cells(this.small.parts, 24)) {
-      const mid = m.geometry.boundingSphere!.center.clone(), near = new LOD()
+    const mesh = (b: Block, shade: boolean) => { const m = new Mesh(b.build(), skin); m.castShadow = shade; m.receiveShadow = true; return m }
+    for (const b of this.big.blocks.values()) group.add(mesh(b, true))
+    for (const b of this.small.blocks.values()) {
+      const m = mesh(b, false), mid = m.geometry.boundingSphere!.center.clone(), near = new LOD()
       m.geometry.translate(-mid.x, -mid.y, -mid.z)
       near.position.copy(mid)
       near.addLevel(m, 0).addLevel(new Object3D(), CLOSE, 0.06)
@@ -59,6 +134,8 @@ export function pane(b: Builder, x: number, y: number, w: number, h: number, tri
   s.box(frame, [x, y + h / 2 + 0.05, 0.06], [w + 0.2, 0.1, 0.16]).box(frame, [x, y - h / 2 - 0.05, 0.1], [w + 0.34, 0.1, 0.26])
   f.as('plain').box(frame, [x, y, 0.055], [0.055, h, 0.05])
   f.box(frame, [x, y + h * 0.17, 0.055], [w, 0.045, 0.045])
+  const drawn = Math.abs(Math.sin(x * 12.9 + y * 78.2 + s.seed * 3.7)), cloth = drawn < 0.5 ? '#efe6d2' : drawn < 0.7 ? '#d9b9a0' : '#c3cfc4'
+  if (drawn > 0.16) for (const k of [-1, 1]) { const cw = w * (0.1 + ((drawn * 7) % 1) * 0.16); f.box(cloth, [x + k * (w - cw) / 2, y, 0.046], [cw, h, 0.02]).box(darker(cloth, 0.86), [x + k * (w / 2 - cw * 0.45), y, 0.052], [cw * 0.16, h, 0.02]) }
   if (h > 1.5) f.box(frame, [x, y - h * 0.18, 0.055], [w, 0.045, 0.045])
   if (shutter === 'none') return
   const sw = w / 2 + 0.02
@@ -78,13 +155,14 @@ export function awning(b: Builder, x: number, y: number, w: number, out: number,
   for (let i = 0; i < n; i++) {
     const cx = x - w / 2 + step * (i + 0.5), c = i % 2 ? stripe : color
     s.box(c, [cx, y - (out / 2) * Math.tan(tilt), out / 2], [step, 0.045, len], [tilt, 0, 0])
-    s.box(c, [cx, y - out * Math.tan(tilt) - 0.1, out], [step * 0.98, 0.2, 0.03])
+    s.box(c, [cx, y - out * Math.tan(tilt) - 0.06, out], [step * 0.99, 0.13, 0.03])
+    f.as('plain').tube(c, [cx, y - out * Math.tan(tilt) - 0.12, out], step * 0.49, 0.026, step * 0.49, 12, [Math.PI / 2, 0, 0])
   }
   s.tube(WHITE, [x, y + 0.02, 0.06], 0.07, w, 0.07, 6, [0, 0, Math.PI / 2])
   for (const k of [-1, 1]) f.box(IRON, [x + k * (w / 2 - 0.06), y - 0.2 - out * Math.tan(tilt) * 0.5, out / 2], [0.03, 0.03, out], [0.12, 0, 0])
 }
 /** Iron railings around a ledge that sticks `out` from the wall. */
-function railing(b: Builder, x: number, y: number, w: number, out: number, high = 0.86, color = IRON) {
+function railing(b: Builder, x: number, y: number, w: number, out: number, high = 0.7, color = IRON) {
   const { big: s, small: f } = b
   s.box(color, [x, y + high, out], [w + 0.05, 0.055, 0.055])
   for (const k of [-1, 1]) { s.box(color, [x + k * w / 2, y + high, out / 2], [0.05, 0.055, out]); f.box(color, [x + k * w / 2, y + 0.09, out / 2], [0.03, 0.035, out]) }
@@ -96,7 +174,7 @@ function railing(b: Builder, x: number, y: number, w: number, out: number, high 
 /** A small balcony on brackets, with a glass door behind it. */
 function balcony(b: Builder, x: number, floor: number, w: number, out: number, trim: string, shutter: Shutter) {
   const { big: s, small: f } = b
-  pane(b, x, floor + 1.06, 0.92, 1.95, trim, shutter)
+  pane(b, x, floor + 0.98, 0.84, 1.72, trim, shutter)
   s.box('#efe2cb', [x, floor + 0.02, out / 2], [w, 0.13, out])
   for (const k of [-1, 1]) f.box('#d9c8aa', [x + k * (w / 2 - 0.22), floor - 0.13, 0.18], [0.12, 0.2, 0.36]).box('#d9c8aa', [x + k * (w / 2 - 0.22), floor - 0.27, 0.1], [0.12, 0.12, 0.2])
   railing(b, x, floor + 0.08, w - 0.08, out - 0.05)
@@ -104,7 +182,8 @@ function balcony(b: Builder, x: number, floor: number, w: number, out: number, t
 export function lantern(b: Builder, x: number, y: number) {
   b.small.as('plain').box(IRON, [x, y + 0.22, 0.13], [0.04, 0.04, 0.26]).box(IRON, [x, y + 0.16, 0.25], [0.19, 0.04, 0.19]).box('#ffe9a8', [x, y, 0.25], [0.13, 0.27, 0.13]).box(IRON, [x, y - 0.15, 0.25], [0.16, 0.03, 0.16])
 }
-function door(b: Builder, x: number, trim: string, r: () => number) {
+const door = (b: Builder, x: number, trim: string, r: () => number) => b.sized(0.82, x, () => doorway(b, 0, trim, r))
+function doorway(b: Builder, x: number, trim: string, r: () => number) {
   const { big: s, small: f } = b, arched = r() < 0.4, stone = '#e8d6b6'
   s.as('plain').box(stone, [x, 0.02, 0.32], [1.6, 0.26, 0.64]).box(stone, [x, 0.17, 0.18], [1.4, 0.14, 0.36])
   s.as('wood').box(trim, [x, 1.2, 0.05], [0.98, 1.95, 0.08]).as('plain')
@@ -138,7 +217,8 @@ function sign(b: Builder, text: string, y: number, z: number, high: number, colo
     })
   })
 }
-function shop(b: Builder, w: number, trim: string, r: () => number) {
+const shop = (b: Builder, w: number, trim: string, r: () => number) => b.sized(0.83, 0, () => front(b, w, trim, r), 1)
+function front(b: Builder, w: number, trim: string, r: () => number) {
   const { big: s, small: f } = b, name = pick(SHOPS, r()), wide = w - 0.7, dark = darker(trim, 0.72), side = r() < 0.5 ? -1 : 1
   s.as('wood').box(trim, [0, 0.35, 0.09], [wide, 0.7, 0.18]).as('plain')
   s.as('glass').box('#5fa8bd', [0, 1.35, 0.04], [wide - 0.1, 1.35, 0.06]).as('plain')
@@ -153,20 +233,23 @@ function shop(b: Builder, w: number, trim: string, r: () => number) {
   const sx = -side * 0.55, sw = wide - 1.3
   for (const k of [-1, 0, 1]) f.box(trim, [sx + (k * sw) / 3.2, 1.38, 0.09], [0.05, 1.3, 0.06])
   f.box(trim, [sx, 1.72, 0.09], [sw, 0.05, 0.06])
-  for (let i = 0; i < 7; i++) { const c = pick(['#e2574c', '#f0b23c', '#5fae5a', '#e88a5a', '#fff3d2', '#7566b8'], r()), h = 0.12 + r() * 0.2; f.box(c, [sx - sw / 2 + 0.2 + (i * (sw - 0.4)) / 6, 0.74 + h / 2, 0.1], [0.17, h, 0.08]) }
-  if (r() < 0.85) awning(b, 0, 2.95, wide + 0.1, 0.95, pick([trim, '#d8433b', '#2f8f8a', '#e8a23c'], r()))
+  for (let i = 0; i < 7; i++) { const c = pick(['#bb6a57', '#cda65c', '#859a64', '#e88a5a', '#fff3d2', '#857a9c'], r()), h = 0.12 + r() * 0.2; f.box(c, [sx - sw / 2 + 0.2 + (i * (sw - 0.4)) / 6, 0.74 + h / 2, 0.1], [0.17, h, 0.08]) }
+  if (r() < 0.85) awning(b, 0, 2.95, wide + 0.1, 0.95, pick([trim, '#b4604d', '#5f8c86', '#c89c56'], r()))
   // out on the pavement, close to the wall where nobody walks
   const p = r()
+  b.sized(0.8, sx, () => {
+  const sx = 0
   if (p < 0.5) { // crates of fruit
     for (let i = 0; i < 3; i++) {
-      const x = sx + (i - 1) * 0.62, c = pick(['#e2574c', '#f0943c', '#8fb04a', '#f2c94c'], r())
+      const x = sx + (i - 1) * 0.62, c = pick(['#bb6a57', '#f0943c', '#8fb04a', '#f2c94c'], r())
       f.as('wood').box('#c99a63', [x, 0.42, 0.52], [0.56, 0.24, 0.46], [0.3, 0, 0]).box('#a97650', [x, 0.16, 0.44], [0.5, 0.34, 0.36]).as('plain')
       for (let k = 0; k < 8; k++) f.ball(c, [x - 0.19 + (k % 4) * 0.125, 0.56 - Math.floor(k / 4) * 0.06, 0.43 + Math.floor(k / 4) * 0.18], [0.075, 0.075, 0.075])
     }
   } else { // a little table for two
-    f.tube(WHITE, [sx, 0.76, 0.56], 0.34, 0.045, 0.34, 14).tube(IRON, [sx, 0.4, 0.56], 0.03, 0.72, 0.03, 6).tube(IRON, [sx, 0.06, 0.56], 0.2, 0.04, 0.16, 10).tube('#e2574c', [sx + 0.1, 0.83, 0.5], 0.035, 0.1, 0.045, 7).tube(WHITE, [sx - 0.12, 0.81, 0.6], 0.045, 0.06, 0.05, 7)
+    f.tube(WHITE, [sx, 0.76, 0.56], 0.34, 0.045, 0.34, 14).tube(IRON, [sx, 0.4, 0.56], 0.03, 0.72, 0.03, 6).tube(IRON, [sx, 0.06, 0.56], 0.2, 0.04, 0.16, 10).tube('#bb6a57', [sx + 0.1, 0.83, 0.5], 0.035, 0.1, 0.045, 7).tube(WHITE, [sx - 0.12, 0.81, 0.6], 0.045, 0.06, 0.05, 7)
     for (const k of [-1, 1]) { const x = sx + k * 0.62; f.box(trim, [x, 0.46, 0.56], [0.36, 0.045, 0.36]).box(trim, [x + k * 0.17, 0.74, 0.56], [0.035, 0.4, 0.34]); for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) f.box(trim, [x + u * 0.15, 0.23, 0.56 + v * 0.15], [0.032, 0.46, 0.032]) }
   }
+  })
 }
 
 // ---- Roofs ----
@@ -235,7 +318,7 @@ function terrace(b: Builder, y: number, w: number, d: number, wall: string, trim
   } else if (kind < 0.8) { // washing day
     const x1 = px - 0.9, x2 = px + 1.2
     for (const x of [x1, x2]) f.as('plain').box('#e8e0d2', [x, y + 0.9, 0.5], [0.06, 1.8, 0.06]).box('#e8e0d2', [x, y + 1.75, 0.5], [0.05, 0.05, 0.9])
-    for (const z of [0.12, 0.88]) { f.box('#fff', [(x1 + x2) / 2, y + 1.77, z], [x2 - x1, 0.015, 0.015]); for (let i = 0; i < 4; i++) { const h = 0.5 + r() * 0.5; f.box(pick(['#fffaf0', '#f3b63f', '#e2574c', '#7fb4cf', '#f6c7bb', '#8fb58a'], r()), [x1 + 0.3 + i * 0.5, y + 1.76 - h / 2, z], [0.4, h, 0.02], [0, 0, (r() - 0.5) * 0.08]) } }
+    for (const z of [0.12, 0.88]) { f.box('#fff', [(x1 + x2) / 2, y + 1.77, z], [x2 - x1, 0.015, 0.015]); for (let i = 0; i < 4; i++) { const h = 0.5 + r() * 0.5; f.box(pick(['#fffaf0', '#d3ab5e', '#bb6a57', '#8fb0ba', '#e2c0b0', '#8fb58a'], r()), [x1 + 0.3 + i * 0.5, y + 1.76 - h / 2, z], [0.4, h, 0.02], [0, 0, (r() - 0.5) * 0.08]) } }
   } else { // sun panels
     for (let i = 0; i < 3; i++) s.as('glass').box('#2f4a78', [px + 0.1, y + 0.42, -d / 2 + 0.95 + i * 1.15], [1.6, 0.05, 0.95], [0.5, 0, 0]).as('plain').box(WHITE, [px + 0.1, y + 0.38, -d / 2 + 0.95 + i * 1.15], [1.68, 0.04, 1.02], [0.5, 0, 0])
   }
@@ -270,13 +353,19 @@ export function house(b: Builder, m: Matrix4, o: HouseLook, r: () => number, pot
     const fy = k * 2.35 + 0.3
     if (wide && k === 1) { for (const x of cols) if (x) pane(b, x, fy + 1.15, ww, 1.25, trim, 'none'); balcony(b, 0, fy, w - 0.5, 0.78, trim, 'none'); for (const x of [-w / 2 + 0.6, w / 2 - 0.6]) pot(x, fy + 0.12, d / 2 + 0.5, 0.36, 'bush', 0.35 + r() * 0.3); continue }
     for (const [i, x] of cols.entries()) {
-      if (r() < 0.34 && (!three || i === 1)) { balcony(b, x, fy, 1.5, 0.66, trim, three ? 'none' : 'open'); if (r() < 0.6) pot(x + 0.45, fy + 0.12, d / 2 + 0.36, 0.3, 'flowers', 0.35 + r() * 0.3); if (r() < 0.35) awning(b, x, fy + 2.32, 1.5, 0.6, pick([trim, '#e8a23c', '#7fa85a'], r())) }
+      if (r() < 0.34 && (!three || i === 1)) { balcony(b, x, fy, 1.5, 0.66, trim, three ? 'none' : 'open'); if (r() < 0.6) pot(x + 0.45, fy + 0.12, d / 2 + 0.36, 0.3, 'flowers', 0.35 + r() * 0.3); if (r() < 0.35) awning(b, x, fy + 2.32, 1.5, 0.6, pick([trim, '#c89c56', '#7fa85a'], r())) }
       else { pane(b, x, fy + 1.15, ww, 1.25, trim, three ? (r() < 0.3 ? 'shut' : 'none') : shut()); f.as('plain').box('#b5835a', [x, fy + 0.42, 0.2], [ww + 0.24, 0.2, 0.26]); pot(x, fy + 0.5, d / 2 + 0.21, 0.38, 'flowers', 0.35 + r() * 0.3) }
     }
   }
   // the back, and a smaller window or two up the sides
   b.wall(Math.PI, d / 2)
   for (let k = 0; k < floors; k++) for (const x of [-w / 2 + 1.1, w / 2 - 1.1]) pane(b, x, k * 2.35 + 1.5, 0.74, 1.15, trim, shut())
+  if (r() < 0.4) { // a lean-to shed against the back wall
+    const x = (r() < 0.5 ? -1 : 1) * (w / 2 - 1.15)
+    s.as('wood').box('#b99a72', [x, 0.7, 0.42], [1.7, 2, 0.84]).as('tile').box(o.roof, [x, 1.86, 0.5], [2, 0.09, 1.2], [0.42, 0, 0]).as('plain')
+    f.as('wood').box('#8f7352', [x + 0.3, 0.72, 0.86], [0.66, 1.4, 0.05]).as('plain').box(IRON, [x + 0.08, 0.75, 0.9], [0.04, 0.12, 0.03]).box('#7d6448', [x, 2.12, 0.05], [2, 0.08, 0.08])
+    for (let i = 0; i < 9; i++) f.tube(i % 3 ? '#a98660' : '#c4a47c', [x - 0.68 + (i % 3) * 0.16 + (i > 5 ? 0 : 0.04), 0.1 + Math.floor(i / 3) * 0.13, 0.98], 0.075, 0.3, 0.075, 7, [Math.PI / 2, 0, 0])
+  }
   for (const side of [1, -1]) {
     b.wall(side * Math.PI / 2, w / 2)
     const pipe = d / 2 - 0.22
@@ -328,7 +417,7 @@ type TowerLook = { x: number; z: number; r: number; floors: number; n: number }
 type Paint = { wall: string; trim: string; ledge: string; glass: [string, string] }
 /** Apartments with a balcony for everyone, the kind that stands behind every beach. */
 export function flats(b: Builder, m: Matrix4, t: TowerLook, c: Paint, r: () => number, pot: Pot) {
-  const { big: s, small: f } = b.at(m, t.n * 13), W = t.r * 1.7, D = t.r * 1.25, H = t.floors * 2.5, blind = pick(['#e8a23c', '#d8433b', '#5f9a7c', '#4d8fb0'], r()), bay = W * 0.42
+  const { big: s, small: f } = b.at(m, t.n * 13), W = t.r * 1.7, D = t.r * 1.25, H = t.floors * 2.5, blind = pick(['#c89c56', '#b4604d', '#7a967e', '#64899a'], r()), bay = W * 0.42
   s.as('plaster').box(c.wall, [0, H / 2 - 1, 0], [W, H + 2, D]).as('stone').box('#d9c3a0', [0, 0.1, 0], [W + 0.2, 2.2, D + 0.2]).as('plain')
   s.box('#f1e4cb', [0, H + 0.08, 0], [W + 0.5, 0.26, D + 0.5]).box('#e2d1b2', [0, H - 0.12, 0], [W + 0.26, 0.16, D + 0.26])
   s.as('brick').box('#d3a07c', [0, H + 0.23, 0], [W + 0.1, 0.06, D + 0.1]).as('plain')
@@ -355,10 +444,10 @@ export function flats(b: Builder, m: Matrix4, t: TowerLook, c: Paint, r: () => n
         s.box('#f3e8d3', [x, fy + 0.2, 0.55], [bay, 0.18, 1.12])
         for (const q of [-1, 1]) s.box(c.wall, [x + q * (bay / 2 - 0.04), fy + 1.35, 0.5], [0.1, 2.3, 1])
         if (t.n % 2) s.box(c.trim, [x, fy + 0.72, 1.06], [bay, 0.72, 0.09]).box('#f3e8d3', [x, fy + 1.12, 1.06], [bay + 0.06, 0.07, 0.16])
-        else railing(b, x, fy + 0.29, bay - 0.1, 1.04, 0.85, '#f3efe4')
+        else railing(b, x, fy + 0.29, bay - 0.1, 1.04, 0.7, '#f3efe4')
         const u = r()
         if (u < 0.34) awning(b, x, fy + 2.5, bay - 0.22, 1.12, blind)
-        else if (u < 0.6) { const n = 3; for (let i = 0; i < n; i++) f.box(pick(['#fffaf0', '#f3b63f', '#e2574c', '#7fb4cf', '#f6c7bb'], r()), [x - bay * 0.28 + i * bay * 0.26, fy + 1.72, 0.92], [bay * 0.2, 0.66, 0.02]); f.box(WHITE, [x, fy + 2.06, 0.92], [bay - 0.2, 0.02, 0.02]) }
+        else if (u < 0.6) { const n = 3; for (let i = 0; i < n; i++) f.box(pick(['#fffaf0', '#d3ab5e', '#bb6a57', '#8fb0ba', '#e2c0b0'], r()), [x - bay * 0.28 + i * bay * 0.26, fy + 1.72, 0.92], [bay * 0.2, 0.66, 0.02]); f.box(WHITE, [x, fy + 2.06, 0.92], [bay - 0.2, 0.02, 0.02]) }
         else if (u < 0.8) { f.box(blind, [x + bay * 0.22, fy + 0.62, 0.6], [0.4, 0.05, 0.4]).box(blind, [x + bay * 0.22, fy + 0.86, 0.42], [0.4, 0.5, 0.05]); f.box('#ece7dc', [x + bay * 0.3, fy + 2, 0.24], [0.7, 0.42, 0.3]) }
         if (r() < 0.72) pot(x + (r() - 0.5) * bay * 0.7, fy + 0.34, side * (D / 2 + 0.82), 0.32 + r() * 0.2, r() < 0.45 ? 'flowers' : 'bush', 0.4 + k * 0.025 + r() * 0.1)
       }
