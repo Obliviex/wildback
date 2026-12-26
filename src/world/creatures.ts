@@ -1,6 +1,7 @@
 // People, animals, birds and sea life. Animals come home in groups as the bay heals.
 import { Float32BufferAttribute, Group, IcosahedronGeometry, InstancedBufferAttribute, InstancedMesh, Matrix4, Vector3, type Quaternion } from 'three'
 import { clamp, coast, height, R, rng, stand, streamX, toWorld } from './globe.ts'
+import { floorAt as ground } from './layout.ts'
 import { plan } from './plan.ts'
 import { healAt, inView, material, shadowMaterial, uniforms } from './heal.ts'
 import { BENCHES } from './buildings.ts'
@@ -401,7 +402,7 @@ export function makeCreatures() {
           else { bob = Math.sin(b.step * 12.5664) * life.bob; rock = Math.sin(b.step * 12.5664 + 1) * life.rock }
           const place = toWorld(b.x, b.z, 0, point)
           if (!inView(place, f.size + 1)) return
-          const low = WADES.has(f.kind) ? -0.3 : 0, floor = (x: number, z: number) => Math.max(low, height(x, z)), sx = Math.sin(b.turn) * life.long * 0.4, sz = Math.cos(b.turn) * life.long * 0.4
+          const low = WADES.has(f.kind) ? -0.3 : 0, floor = (x: number, z: number) => (low ? Math.max(low, height(x, z)) : ground(x, z)), sx = Math.sin(b.turn) * life.long * 0.4, sz = Math.cos(b.turn) * life.long * 0.4
           const front = floor(b.x + sx, b.z + sz), back = floor(b.x - sx, b.z - sz), float = f.kind === 'duck' ? Math.sin(time * 1.4 + i * 2) * 0.012 : 0.01
           stand(b.x, b.z, (front + back) / 2 + float + jump * f.size * 0.6 + leap, b.turn, size * (1 - long * 0.35), size * (1 - long * 0.55), size * (1 + long), m).multiply(pitch.makeRotationX(-Math.atan2(front - back, life.long * 0.8)))
         }

@@ -1,5 +1,5 @@
 // Where everything in a city stands. It is worked out from fixed seeds, so it is the same every time.
-import { coast, height, rng, streamX } from './globe.ts'
+import { clamp, coast, height, mix, rng, streamX } from './globe.ts'
 import { plan, usePlan, type Hall, type Hill } from './plan.ts'
 export { CITIES, cityName } from './plan.ts'
 import { CITIES } from './plan.ts'
@@ -68,7 +68,7 @@ export function floorAt(x: number, z: number) {
     const dx = x - b.x, dz = z - b.z
     if (Math.abs(dx) > 6 || Math.abs(dz) > 6) continue
     const cs = Math.cos(b.turn), sn = Math.sin(b.turn), along = Math.abs(dx * cs - dz * sn), across = Math.abs(dx * sn + dz * cs)
-    if (along < 4.9 && across < 1.9) h = Math.max(h, b.h + 0.17 - Math.max(0, along - 4.5) * 0.4)
+    if (along < 5.4 && across < 1.75) h = Math.max(h, mix(b.h + 0.17, h, clamp((along - 4.5) / 0.9))) // a short slope up at each end
   }
   return h
 }

@@ -9,6 +9,9 @@ let cleared: ReadonlySet<number> = new Set()
 /** Junk in this set has been taken away, so the ground under it is free again. */
 export const setCleared = (ids: ReadonlySet<number>) => { cleared = ids }
 
+/** How high feet are at a spot: the land, or the boards of a bridge. */
+export { floorAt as ground } from './layout.ts'
+
 const CELL = 4, REACH = 1.8, cellOf = (x: number, z: number) => (Math.floor(x / CELL) + 60) * 128 + Math.floor(z / CELL) + 60, none: Thing[] = []
 
 /** Everything solid in the city. Call it once the town, streets and plants stand. */
@@ -18,7 +21,7 @@ export function obstacles() {
   const round = (o: Spot, r: number, junk = -1) => add({ x: o.x, z: o.z, r, w: 0, d: 0, turn: 0, junk })
   for (const h of HOUSES) add({ x: h.x, z: h.z, r: Math.hypot(h.w, h.d) / 2, w: h.w / 2, d: h.d / 2, turn: h.turn, junk: -1 })
   // the streets stay open, however close a big building stands
-  for (const [o, r] of [...TOWERS.map((t) => [t, t.r] as const), [FACTORY, 7.5], [CHURCH, 5], [RUIN, 6], [LIGHTHOUSE, 2.8]] as const) round(o, Math.max(1, Math.min(r, roadDistance(o.x, o.z) - 0.7)))
+  for (const [o, r] of [...TOWERS.map((t) => [t, t.r] as const), [FACTORY, 7.5], [CHURCH, 5], [RUIN, 6], [LIGHTHOUSE, 2.8]] as const) round(o, Math.max(o === LIGHTHOUSE ? 1.8 : 1, Math.min(r, roadDistance(o.x, o.z) - 0.7)))
   round(PLAZA, 2.6)
   for (const t of TREES) round(t, 0.35)
   for (const b of BENCHES) add({ x: b.x, z: b.z, r: 0.92, w: 0.87, d: 0.33, turn: b.turn, junk: -1 })
