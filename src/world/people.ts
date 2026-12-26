@@ -79,12 +79,13 @@ type Who = {
   x: number; z: number; turn: number; face: number; road: Spot[]; leg: number; dir: number; tx: number; tz: number; speed: number; size: number; seed: number
   phase: number; walk: number; talk: number; sit: number; wave: number; hop: number; shown: number
   state: 'walk' | 'rest' | 'talk' | 'sit'; left: number; friends: Who[]; voice: number; shy: number; skip: boolean; lane: number; stuck: number; goal: number; via: 0 | 1 | 2
+  host: Spot | null; speech: number; quiet: boolean; look: number; held: number; bye: Spot | null
 }
 
 export function makePeople() {
   const group = new Group(), rand = rng(88), KINDS = 12, EACH = 7, everyone: Who[] = [], solid = obstacles(), STRIDE = strideOf(REACH), head = { x: 0, z: 0 }, way = { x: 0, z: 0 }, ROOM = 0.2, APART = 0.42
   const meshes = Array.from({ length: KINDS }, (_, i) => {
-    const mesh = new InstancedMesh(person(i).build(), personSkin(), EACH), step = new InstancedBufferAttribute(new Float32Array(EACH * 4), 4), mood = new InstancedBufferAttribute(new Float32Array(EACH * 2), 2)
+    const mesh = new InstancedMesh(person(i).build(), personSkin(), EACH), step = new InstancedBufferAttribute(new Float32Array(EACH * 4), 4), mood = new InstancedBufferAttribute(new Float32Array(EACH * 4), 4)
     mesh.geometry.setAttribute('aStep', step); mesh.geometry.setAttribute('aMood', mood)
     mesh.castShadow = mesh.receiveShadow = true
     mesh.customDepthMaterial = personShadow()
@@ -94,11 +95,12 @@ export function makePeople() {
   })
   /** Animals on the ground, put here by creatures.ts: people walk round them. `long` is half of one's length. */
   const animals: { at: Spot & { shown: number }; long: number }[] = []
+  let guest: Spot | null = null // whoever is walking about in first person
   for (let n = 0; n < KINDS * EACH; n++) {
     const road = ROADS[Math.floor(rand() * ROADS.length)], leg = Math.floor(rand() * (road.length - 1)), t = rand(), kid = n % 7 === 3
     const w: Who = {
       x: mix(road[leg].x, road[leg + 1].x, t), z: mix(road[leg].z, road[leg + 1].z, t), turn: 0, face: 0, road, leg, dir: 1, tx: 0, tz: 0, speed: kid ? 0.68 : 0.75 + rand() * 0.25, size: kid ? 0.49 : 0.69 + rand() * 0.05, seed: rand(),
-      phase: rand() * 6, walk: 0, talk: 0, sit: 0, wave: 0, hop: 0, shown: 1, state: 'walk', left: 0, friends: [], voice: 0, shy: rand() * 20, skip: kid, lane: (0.2 + rand() * 0.75) * (rand() < 0.5 ? -1 : 1), stuck: 0, goal: 1e9, via: 0,
+      phase: rand() * 6, walk: 0, talk: 0, sit: 0, wave: 0, hop: 0, shown: 1, state: 'walk', left: 0, friends: [], voice: 0, shy: rand() * 20, skip: kid, lane: (0.2 + rand() * 0.75) * (rand() < 0.5 ? -1 : 1), stuck: 0, goal: 1e9, via: 0, host: null, speech: 0, quiet: false, look: 0, held: 0, bye: null,
     }
     everyone.push(w)
     for (let k = 0; k < 200 && !(solid.free(w.x, w.z, ROOM) && !crowded(w, w.x, w.z)); k++) {
@@ -132,6 +134,7 @@ export function makePeople() {
       const d = Math.hypot(o.x - x, o.z - z)
       if (d < APART && d <= Math.hypot(o.x - w.x, o.z - w.z)) return true
     }
+    if (guest) { const d = Math.hypot(guest.x - x, guest.z - z); if (d < 0.55 && d <= Math.hypot(guest.x - w.x, guest.z - w.z)) return true }
     for (const { at, long } of animals) {
       if (!at.shown || Math.abs(at.x - x) > long + ROOM || Math.abs(at.z - z) > long + ROOM) continue
       const d = Math.hypot(at.x - x, at.z - z)
@@ -178,6 +181,19 @@ export function makePeople() {
     set.forEach((w, i) => { w.state = 'talk'; w.left = time; w.friends = set; w.face = Math.atan2(cx - w.x, cz - w.z); w.voice = i === 0 ? 2 + Math.random() * 2 : 0 })
   }
 
+  /** Stops someone for a word: they finish their step, face you and wave. */
+  function hail(w: Who, eye: Spot) { w.host = eye; w.bye = null; w.wave = 1.5; w.speech = 0; w.quiet = true; if (w.voice > 0) pass(w) }
+  /** They talk to you for this long. */
+  function speak(w: Who, seconds: number) { w.speech = seconds; w.quiet = true }
+  /** A small wave, and back to what they were doing. */
+  function bye(w: Who) { if (w.host) { w.bye = { x: w.host.x, z: w.host.z }; w.wave = 1 } w.host = null; w.speech = 0; w.shy = Math.max(w.shy, 12); w.stuck = 0 }
+  /** Somebody else in the group takes over the talking, if there is anybody free to. */
+  function pass(w: Who) {
+    const others = w.friends.filter((o) => o !== w && o.state === 'talk' && !o.host)
+    w.voice = 0
+    if (others.length) others[Math.floor(Math.random() * others.length)].voice = 1.6 + Math.random() * 2.8
+  }
+
   // the little "…" that floats over whoever is speaking
   const b = new Shape().ball('#ffffff', [0, 0, 0], [0.46, 0.27, 0.06]).cone('#ffffff', [0, -0.28, 0], 0.1, 0.2, 3, [Math.PI, 0, 0])
   for (const x of [-0.18, 0, 0.18]) b.ball('#4c5a70', [x, 0, 0.055], [0.05, 0.05, 0.03])
@@ -187,16 +203,25 @@ export function makePeople() {
 
   const m = new Matrix4(), p = new Vector3(), q = new Quaternion() , one = new Vector3()
   const turnTo = (w: Who, to: number, rate: number) => { const d = to - w.turn; w.turn += Math.atan2(Math.sin(d), Math.cos(d)) * Math.min(1, rate) }
-  function step(dt: number, eye: { position: Vector3; quaternion: Quaternion }) {
+  function step(dt: number, eye: { position: Vector3; quaternion: Quaternion }, visitor: Spot | null = null) {
+    guest = visitor
     let said = 0
     const used = new Array(KINDS).fill(0)
     everyone.forEach((w, n) => {
       let go = 0
       w.hop = Math.max(0, w.hop - dt * 1.7)
-      if (w.hop > 0.9) { w.wave = 2.4; w.hop = 0.89 }
+      if (w.hop > 0.9) { w.wave = 2.4; w.hop = 0.89; w.bye = null }
       w.wave = Math.max(0, w.wave - dt)
       const heal = healAt(w.x, w.z)
-      if (w.wave > 0) { // they stop, turn to you and wave
+      w.speech = Math.max(0, w.speech - dt)
+      const you = w.host ? visitor ?? w.host : w.wave > 0 ? w.bye : null
+      if (you) { // in conversation with you
+        const to = Math.atan2(you.x - w.x, you.z - w.z), by = Math.atan2(Math.sin(to - w.turn), Math.cos(to - w.turn))
+        if (w.state !== 'sit') turnTo(w, to, dt * 5)
+        w.look += (clamp(by, -1.25, 1.25) - w.look) * Math.min(1, dt * 7)
+        // the rest of the group waits a moment for them, rather than wandering off
+        if (w.host && w.state === 'talk') for (const o of w.friends) o.left = Math.max(o.left, 1.5)
+      } else if (w.wave > 0) { // they stop, turn to you and wave
         const [ex, ez] = [eye.position.x, eye.position.z]
         if (w.state !== 'sit') turnTo(w, Math.atan2(ex - w.x, ez - w.z), dt * 6)
       } else if (w.state === 'walk') {
@@ -223,6 +248,10 @@ export function makePeople() {
             const f = ox * head.x + oz * head.z, side = oz * head.x - ox * head.z
             if (f > 0 && f < 1.7 && Math.abs(side) < 0.55) push -= (side < -0.12 ? -1 : 1) * (1 - f / 1.8) * 1.1
           }
+          if (guest) { // you, too
+            const ox = guest.x - w.x, oz = guest.z - w.z, f = ox * head.x + oz * head.z, side = oz * head.x - ox * head.z
+            if (f > 0 && f < 2.2 && Math.abs(side) < 0.75) push -= (side < -0.12 ? -1 : 1) * (1 - f / 2.3) * 1.5
+          }
           for (const { at, long } of animals) {
             const ox = at.x - w.x, oz = at.z - w.z, wide = long + ROOM + 0.15, far = wide + 1.4
             if (!at.shown || Math.abs(ox) > far || Math.abs(oz) > far) continue
@@ -240,7 +269,7 @@ export function makePeople() {
           w.shy = 1 + Math.random()
           // lookalikes don't stroll side by side: one of them turns back
           if (everyone.some((o, k) => k < n && k % KINDS === n % KINDS && Math.hypot(o.x - w.x, o.z - w.z) < 5)) { w.dir = -w.dir; aim(w); w.shy = 9 }
-          const o = everyone.find((o) => o !== w && o.state === 'walk' && o.shy < 6 && Math.hypot(o.x - w.x, o.z - w.z) < 1.7)
+          const o = everyone.find((o) => o !== w && !o.host && o.state === 'walk' && o.shy < 6 && Math.hypot(o.x - w.x, o.z - w.z) < 1.7)
           if (o && Math.random() < 0.55) chat([w, o], 8 + Math.random() * 12)
         }
       } else if (w.state === 'talk') {
@@ -250,7 +279,8 @@ export function makePeople() {
           const dx = w.x - o.x, dz = w.z - o.z, d = Math.hypot(dx, dz) || 1, want = 1.2 * (w.size + o.size) * 0.5
           if (Math.abs(d - want) > 0.05) { const s = clamp(want - d, -0.5, 0.5) * dt; shift(w, (dx / d) * s, (dz / d) * s) }
         }
-        if (w.voice > 0) { w.voice -= dt; if (w.voice <= 0) { const others = w.friends.filter((o) => o !== w && o.state === 'talk'); if (others.length) others[Math.floor(Math.random() * others.length)].voice = 1.6 + Math.random() * 2.8 } }
+        if (w.voice > 0) { w.voice -= dt; if (w.voice <= 0) pass(w) }
+        else if (!w.friends.some((o) => o.voice > 0 || o.host)) w.voice = 1 + Math.random() * 2 // picking up the thread again
         if (w.left <= 0) { join(w); w.state = 'walk'; w.shy = 15 + Math.random() * 25; w.voice = 0; if (Math.random() < 0.5) w.wave = 1.1; w.friends = [] }
       } else if (w.state === 'rest') { w.left -= dt; if (w.left <= 0) w.state = 'walk' }
       const want = go
@@ -260,19 +290,21 @@ export function makePeople() {
         if (shift(w, Math.sin(w.turn) * by * w.walk, Math.cos(w.turn) * by * w.walk)) w.phase += (by / w.size / STRIDE) * 6.28318
         else w.walk *= 0.5
       }
-      w.talk += ((w.state === 'talk' && w.voice > 0 ? 1 : 0) - w.talk) * Math.min(1, dt * 7)
+      w.talk += ((w.speech > 0 || (w.state === 'talk' && w.voice > 0) ? 1 : 0) - w.talk) * Math.min(1, dt * 7)
+      w.held += ((you ? 1 : 0) - w.held) * Math.min(1, dt * 5)
+      if (w.quiet && !w.host && !w.speech && w.talk < 0.1) w.quiet = false
       const { mesh, step, mood } = meshes[n % KINDS], bounce = w.skip ? Math.abs(Math.sin(w.phase)) * 0.04 * w.walk : 0, y = Math.max(0, height(w.x, w.z)) + 0.02 + bounce
       if (!inView(toWorld(w.x, w.z, y, p), 2)) return
       const i = used[n % KINDS]++
       mesh.setMatrixAt(i, stand(w.x, w.z, y, w.turn, w.size, w.size, w.size, m))
       step.setXYZW(i, w.phase, w.walk, w.talk, w.seed)
-      mood.setXY(i, w.sit, clamp(w.wave * 3))
-      if (w.talk > 0.3 && said < 14 && toWorld(w.x, w.z, y + 2.35 * w.size, p).distanceTo(eye.position) < 95) bubbles.setMatrixAt(said++, m.compose(p, q.copy(eye.quaternion), one.setScalar(clamp(w.talk * 1.2 - 0.2) * 0.52)))
+      mood.setXYZW(i, w.sit, clamp(w.wave * 3), w.look, w.held)
+      if (w.talk > 0.3 && !w.quiet && said < 14 && toWorld(w.x, w.z, y + 2.35 * w.size, p).distanceTo(eye.position) < 95) bubbles.setMatrixAt(said++, m.compose(p, q.copy(eye.quaternion), one.setScalar(clamp(w.talk * 1.2 - 0.2) * 0.52)))
     })
     bubbles.count = said
     bubbles.visible = said > 0
     bubbles.instanceMatrix.needsUpdate = true
     for (const [k, o] of meshes.entries()) { o.mesh.count = used[k]; o.mesh.instanceMatrix.needsUpdate = true; o.step.needsUpdate = true; o.mood.needsUpdate = true }
   }
-  return { group, step, everyone, animals, meshes: meshes.map((o) => o.mesh), kinds: KINDS }
+  return { group, step, everyone, animals, hail, speak, bye, meshes: meshes.map((o) => o.mesh), kinds: KINDS }
 }
