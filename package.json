@@ -1,0 +1,24 @@
+{
+  "name": "wildback",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5191 --strictPort",
+    "build": "tsc --noEmit && vite build",
+    "site": "vite --config site/vite.config.ts",
+    "site:build": "tsc --noEmit && vite build --config site/vite.config.ts",
+    "test": "node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@fontsource-variable/fredoka": "^6.0.0",
+    "@fontsource-variable/nunito": "^6.0.0",
+    "lucide": "^1.96.0",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.188.0",
+    "typescript": "~6.0.2",
+    "vite": "^8.4.6"
+  }
+}

@@ -1,0 +1,308 @@
+// One small picture of the town says how healed each spot is. The ground, walls, water, plants and people all read it,
+// so clearing a piece of junk only has to paint a soft dot and the rest grows from there.
+import { Color, DataTexture, Frustum, InstancedMesh, LinearFilter, Matrix4, MeshDepthMaterial, MeshLambertMaterial, Quaternion, RedFormat, RepeatWrapping, Sphere, UnsignedByteType, Vector3, Vector4, type Material, type PerspectiveCamera, type MeshLambertMaterialParameters, type Texture } from 'three'
+import { PATCH, R, clamp, fromWorld, smooth } from './globe.ts'
+import { GIFT, JUNK, PIECES } from './layout.ts'
+
+const N = 176
+const map = () => {
+  const t = new DataTexture(new Uint8Array(N * N), N, N, RedFormat, UnsignedByteType)
+  t.magFilter = t.minFilter = LinearFilter
+  t.unpackAlignment = 1
+  t.needsUpdate = true
+  return t
+}
+export const uniforms = {
+  uHeal: { value: map() as Texture },
+  uTime: { value: 0 },
+  uWind: { value: 1 },
+  uPointer: { value: new Vector3(0, -999, 0) },
+  uPulse: { value: new Vector3(0, 0, 999) }, // x, z, distance travelled
+  uPulseSize: { value: 0 },
+  uHaze: { value: new Color() },
+  uHazeAmount: { value: 0.01 },
+  uPaint: { value: null as Texture | null }, // ground colours, and how grassy each spot is
+  uLay: { value: null as Texture | null }, // ground height
+  uWide: { value: null as Texture | null }, // which parts of the rest of the planet have healed
+  uTall: { value: null as Texture | null }, // what stands there, and how tall, for reflections
+  uLawn: { value: new Vector4(0, 0, 30, 1) }, // middle x, z, reach, how tall
+}
+export const healed = uniforms.uHeal.value as DataTexture
+export const untouched = map()
+
+const target = new Float32Array(N * N), now = new Float32Array(N * N)
+let moving = false, gift = false
+export const setGift = (on: boolean) => { gift = on }
+const at = (i: number) => ((i + 0.5) / N) * 2 * PATCH - PATCH
+
+/** The deep water has little rubbish to collect, so it clears in two big steps near the end. */
+const SEA = [{ x: 20, z: 54, r: 38, at: 165 }, { x: -34, z: 58, r: 44, at: 180 }, { x: 74, z: 62, r: 40, at: 190 }]
+
+const WU = 512, WV = 256, wide = new DataTexture(new Uint8Array(WU * WV), WU, WV, RedFormat, UnsignedByteType)
+wide.magFilter = wide.minFilter = LinearFilter; wide.wrapS = RepeatWrapping; wide.needsUpdate = true
+uniforms.uWide.value = wide
+/** Turns the rest of the planet green around these directions. */
+export function setWide(dirs: Vector3[]) {
+  const px = wide.image.data as Uint8Array, d = new Vector3()
+  for (let v = 0; v < WV; v++) for (let u = 0; u < WU; u++) {
+    const a = ((u + 0.5) / WU - 0.5) * Math.PI * 2, p = ((v + 0.5) / WV) * Math.PI
+    d.set(Math.cos(a) * Math.sin(p), Math.cos(p), Math.sin(a) * Math.sin(p))
+    let best = -1
+    for (const o of dirs) best = Math.max(best, o.dot(d))
+    px[v * WU + u] = smooth(0.2, 0.12, Math.acos(Math.min(1, best))) * 255
+  }
+  wide.needsUpdate = true
+  thinAll()
+}
+export function setHealed(cleared: ReadonlySet<number>, instantly = false) {
+  target.fill(0)
+  let n = 0
+  const paint = (j: { x: number; z: number }, r: number, much: number) => {
+    for (let v = 0; v < N; v++) {
+      const dz = at(v) - j.z
+      if (Math.abs(dz) > r) continue
+      for (let u = 0; u < N; u++) {
+        const d = Math.hypot(at(u) - j.x, dz)
+        if (d < r) { const k = v * N + u; target[k] = 1 - (1 - target[k]) * (1 - much * smooth(r, r * 0.2, d)) }
+      }
+    }
+  }
+  for (const id of cleared) {
+    n++
+    // every fifth piece lets a bigger patch grow
+    if (JUNK[id]) paint(JUNK[id], n % 5 === 0 ? 17 : 13, 0.8)
+  }
+  if (gift) paint(GIFT, 9, 1)
+  for (const s of SEA) if (n >= s.at) paint(s, s.r, 1)
+  if (n >= PIECES) for (let k = 0; k < N * N; k++) target[k] = Math.max(target[k], smooth(136, 108, Math.hypot(at(k % N), at(Math.floor(k / N)))))
+  moving = true
+  thinAll()
+  if (instantly) { now.set(target); write() }
+}
+function write() {
+  const data = healed.image.data as Uint8Array
+  for (let k = 0; k < now.length; k++) data[k] = now[k] * 255
+  healed.needsUpdate = true
+}
+export function stepHeal(dt: number) {
+  if (!moving) return
+  const f = 1 - Math.exp(-dt * 1.1)
+  moving = false
+  for (let k = 0; k < now.length; k++) {
+    const d = target[k] - now[k]
+    if (Math.abs(d) > 0.004) { now[k] += d * f; moving = true } else now[k] = target[k]
+  }
+  write()
+}
+/** Plants that have not sprouted and litter that has gone are left out entirely, which saves most of the work.
+    The list is only rebuilt when a piece is cleared. */
+type Thin = { mesh: InstancedMesh; all: Matrix4[]; at: Vector3[]; keep: (heal: number, i: number) => boolean; colors: Float32Array | null; starts: Float32Array | null; cells: number[]; alive: number[]; reach: number }
+const thins: Thin[] = []
+const cell = (x: number, z: number) => clamp(Math.floor(((z + PATCH) / (2 * PATCH)) * N), 0, N - 1) * N + clamp(Math.floor(((x + PATCH) / (2 * PATCH)) * N), 0, N - 1)
+/** `reach` is how far away small things are still worth drawing. */
+export function thin(mesh: InstancedMesh, all: Matrix4[], keep: Thin['keep'], reach = Infinity) {
+  const at = all.map((m) => new Vector3().setFromMatrixPosition(m))
+  thins.push({ mesh, all, at, keep, reach, alive: all.map((_, i) => i), cells: at.map((p) => cell(...fromWorld(p))), colors: mesh.instanceColor ? (mesh.instanceColor.array as Float32Array).slice() : null, starts: (mesh.geometry.attributes.aStart?.array as Float32Array | undefined)?.slice() ?? null })
+}
+let everything = false
+/** While comparing before and after, both halves need their own things, so nothing is left out. */
+export function showEverything(on: boolean) { everything = on; thinAll() }
+function thinAll() {
+  for (const t of thins) {
+    const plant = !!t.starts
+    t.alive.length = 0
+    t.cells.forEach((k, i) => {
+      // keep anything alive now or about to be, so nothing vanishes mid-change
+      const best = Math.max(target[k], target[Math.min(k + 1, N * N - 1)], target[Math.max(k - 1, 0)], target[Math.min(k + N, N * N - 1)], target[Math.max(k - N, 0)], now[k]), least = Math.min(target[k], target[Math.min(k + 1, N * N - 1)], target[Math.max(k - 1, 0)], now[k])
+      if (everything || t.keep(plant ? best : least, i)) t.alive.push(i)
+    })
+  }
+  stale = true
+}
+const frustum = new Frustum(), both = new Matrix4(), ball = new Sphere(), seenFrom = new Vector3(0, 1e9, 0), seenTurn = new Quaternion(), eye = new Vector3()
+let stale = true, room = 12, seenLens = 0
+/** Whether something is on screen, or close enough to it that its shadow might be. */
+export const inView = (p: Vector3, r = 0) => { ball.center.copy(p); ball.radius = room + r; return frustum.intersectsSphere(ball) }
+/** Called each frame. The lists are only rebuilt once the camera has moved a little. */
+export function lookFrom(camera: PerspectiveCamera, dist: number) {
+  camera.updateMatrixWorld()
+  const lens = camera.projectionMatrix.elements[0] + camera.projectionMatrix.elements[8] * 3 + camera.projectionMatrix.elements[9]
+  if (!stale && lens === seenLens && seenFrom.distanceTo(camera.position) < 1.5 + dist * 0.02 && Math.abs(seenTurn.dot(camera.quaternion)) > 0.9996) return
+  stale = false; seenLens = lens
+  seenFrom.copy(camera.position); seenTurn.copy(camera.quaternion); eye.copy(camera.position)
+  room = 11 + dist * 0.09
+  frustum.setFromProjectionMatrix(both.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
+  for (const t of thins) {
+    let n = 0
+    const to = t.mesh.instanceMatrix.array as Float32Array, far = t.reach * t.reach
+    for (const i of t.alive) {
+      const p = t.at[i]
+      // the far side of the planet is hidden behind the near side
+      const beyond = (p.x * (eye.x - p.x) + (p.y + R) * (eye.y - p.y) + p.z * (eye.z - p.z)) / R
+      if (!everything && (beyond < -45 || !inView(p) || (i % 4 && eye.distanceToSquared(p) > far))) continue
+      to.set(t.all[i].elements, n * 16)
+      if (t.colors) t.mesh.instanceColor!.array.set(t.colors.subarray(i * 3, i * 3 + 3), n * 3)
+      if (t.starts) t.mesh.geometry.attributes.aStart.array[n] = t.starts[i]
+      n++
+    }
+    t.mesh.count = n
+    t.mesh.visible = n > 0
+    if (!n) continue
+    t.mesh.instanceMatrix.clearUpdateRanges(); t.mesh.instanceMatrix.addUpdateRange(0, n * 16); t.mesh.instanceMatrix.needsUpdate = true
+    if (t.colors) t.mesh.instanceColor!.needsUpdate = true
+    if (t.starts) t.mesh.geometry.attributes.aStart.needsUpdate = true
+  }
+}
+export function healAt(x: number, z: number) {
+  const u = clamp(Math.floor(((x + PATCH) / (2 * PATCH)) * N), 0, N - 1), v = clamp(Math.floor(((z + PATCH) / (2 * PATCH)) * N), 0, N - 1)
+  return now[v * N + u]
+}
+
+export const GLSL = /* glsl */ `
+uniform sampler2D uHeal, uPaint, uLay, uTall, uWide; uniform vec4 uLawn; uniform float uTime, uWind, uPulseSize; uniform vec3 uPointer, uPulse;
+vec2 townXZ(vec3 p){ p.y += ${R.toFixed(1)}; float r = max(length(p.xz), 1e-4); return p.xz / r * atan(r, p.y) * ${R.toFixed(1)}; }
+float healOf(vec2 q){ return texture2D(uHeal, clamp(q / ${(PATCH * 2).toFixed(1)} + .5, 0., 1.)).r; }
+float wideOf(vec3 p){ p = normalize(p + vec3(0., ${R.toFixed(1)}, 0.)); return texture2D(uWide, vec2(atan(p.z, p.x) / 6.28318 + .5, acos(clamp(p.y, -1., 1.)) / 3.14159)).r; }
+float speck(vec2 p){ return fract(sin(dot(p, vec2(12.99,78.23))) * 43758.5); }
+float soft(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(speck(i),speck(i+vec2(1,0)),f.x),mix(speck(i+vec2(0,1)),speck(i+vec2(1,1)),f.x),f.y); }
+float pulseAt(vec2 q){ float d = distance(q, uPulse.xy) - uPulse.z; return exp(-d * d * .035) * uPulseSize; }`
+export const HAZE_GLSL = /* glsl */ `
+uniform vec3 uHaze; uniform float uHazeAmount;
+vec3 hazed(vec3 c, float d){ return mix(c, uHaze, 1. - exp(-pow(d * uHazeAmount, 1.6))); }`
+
+type Kind = {
+  /** plant: grows as the ground under it heals. litter: shrinks as it heals. */
+  grows?: 'plant' | 'litter'
+  sway?: number
+  /** Legs, wings and tails swing around their own joint. */
+  limbs?: 'legs' | 'wings' | 'person'
+  leaves?: boolean
+  bark?: boolean
+  /** Adds loose brush dabs to the ground. */
+  ground?: boolean
+  /** The far side of the planet, which turns green where cities have healed. */
+  far?: boolean
+  /** The carpet of grass that follows the camera. */
+  lawn?: boolean
+  /** Always shown at its real colours. */
+  clean?: boolean
+}
+
+/** Moves one body part around its joints. Turning is always about the left-right axis, so limbs swing forward and back. */
+const BODY = /* glsl */ `attribute vec4 aLimb, aStep; attribute vec2 aMood;
+vec3 swing(vec3 p, float y, float z, float a){ float c = cos(a), s = sin(a); vec2 q = p.yz - vec2(y, z); return vec3(p.x, y + q.x * c + q.y * s, z - q.x * s + q.y * c); }
+vec3 spin(vec3 p, float a){ float c = cos(a), s = sin(a); return vec3(p.x * c + p.z * s, p.y, p.z * c - p.x * s); }
+vec3 pose(vec3 p){
+  float part = aLimb.x, side = aLimb.y, walk = aStep.y, talk = aStep.z, seed = aStep.w * 30., sit = aMood.x, wave = aMood.y, t = uTime;
+  float ph = aStep.x + (side > 0. ? 0. : 3.14159), still = 1. - walk;
+  if (part == 1. || part == 2.) {
+    float hip = sin(ph) * .5 * walk, knee = (.1 + .95 * pow(max(0., cos(ph + .25)), 1.4)) * walk;
+    hip = mix(hip + knee * .22, 1.5, sit); knee = mix(knee, 1.45 + sin(t * 1.1 + seed + side) * .08, sit);
+    if (part == 2.) { p = swing(p, .065, 0., (sin(ph + .5) * .35 * step(p.y, .16)) * walk); p = swing(p, .44, 0., -knee); }
+    p = swing(p, .78, 0., hip);
+  } else {
+    float twist = sin(aStep.x) * .13 * walk;
+    if (part == 3. || part == 4.) {
+      float mine = talk * smoothstep(-.3, .5, sin(t * 1.15 + seed + side * 1.4));
+      float sh = -sin(ph) * .48 * walk + .04 * sin(t * 1.4 + seed) * still, el = .16 + walk * (.4 + .22 * -sin(ph)) + still * .06;
+      sh += mine * (.5 + .22 * sin(t * 4.3 + seed)); el += mine * (1.15 + .42 * sin(t * 5.7 + seed * 2.));
+      sh = mix(sh, .55, sit * (1. - mine)); el = mix(el, .85, sit * (1. - mine));
+      if (side > 0.) { sh = mix(sh, 2.65, wave); el = mix(el, .35, wave); }
+      if (part == 4.) { p = swing(p, 1.015, 0., el); p.x += wave * step(0., side) * sin(t * 10.) * .1; }
+      p = swing(p, 1.3, 0., sh);
+      p.x += side * (.02 + mine * .05);
+    }
+    if (part >= 5.) {
+      if (part == 6.) p.y = 1.627 + (p.y - 1.627) * (.35 + talk * (.35 + abs(sin(t * 9. + seed) * sin(t * 5.3 + seed * 3.)) * 1.9));
+      float look = sin(t * .43 + seed) * sin(t * .19 + seed * 2.) * .75 * still * (1. - talk * .8) * (1. - wave);
+      p = swing(p, 1.42, 0., -.05 * walk + sin(t * 3.4 + seed) * .07 * talk + max(0., sin(t * 1.7 + seed)) * .05 * still);
+      p = spin(p, look - twist * .8);
+    } else if (part == 0.) p.xz *= 1. + sin(t * 1.9 + seed) * .012;
+    p = spin(p, twist * smoothstep(.75, 1.25, p.y));
+    p = swing(p, .8, 0., -.055 * walk + .03 * talk * sin(t * 2.1 + seed));
+    p.x += sin(aStep.x) * .022 * walk;
+  }
+  p.y -= abs(sin(aStep.x)) * .05 * walk + sit * .24;
+  return p;
+}
+`
+
+function patch(m: Material, k: Kind) {
+  m.customProgramCacheKey = () => JSON.stringify(k)
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, uniforms)
+    const attrs = (k.lawn ? 'attribute vec4 aSeed;\n' : '') + (k.grows === 'plant' ? 'attribute float aStart;\n' : '') + (k.limbs ? (k.limbs === 'person' ? BODY : 'attribute vec4 aLimb; attribute vec2 aStep;\n') : '')
+    let body = '#include <begin_vertex>\n#ifdef USE_INSTANCING\nvec2 rootXZ = townXZ((modelMatrix * instanceMatrix * vec4(0.,0.,0.,1.)).xyz);\n#else\nvec2 rootXZ = townXZ((modelMatrix * vec4(position,1.)).xyz);\n#endif\n'
+    if (k.limbs === 'legs') body += 'float la = sin(aStep.x + aLimb.z) * aLimb.w * aStep.y; vec2 lp = transformed.yz - aLimb.xy; transformed.yz = aLimb.xy + vec2(lp.x * cos(la) - lp.y * sin(la), lp.x * sin(la) + lp.y * cos(la));\n'
+    if (k.limbs === 'person') body += 'transformed = pose(transformed);\n'
+    if (k.limbs === 'wings') body += 'float la = (sin(aStep.x) * .75 + .15) * aLimb.w * aStep.y * sign(position.x); vec2 lp = transformed.xy; transformed.xy = vec2(lp.x * cos(la) - lp.y * sin(la), lp.x * sin(la) + lp.y * cos(la));\n'
+    if (k.grows === 'plant') body += `float g = clamp((healOf(rootXZ) - aStart) / .22, 0., 1.); float gb = g - 1.; g = g <= 0. ? 0. : 1. + 2.9 * gb * gb * gb + 1.9 * gb * gb;
+      float pu = pulseAt(rootXZ); transformed *= max(g, 0.); transformed.y *= 1. + pu * .45; transformed.xz *= 1. - pu * .14;\n`
+    if (k.grows === 'litter') body += 'transformed *= 1. - smoothstep(.12, .55, healOf(rootXZ));\n'
+    if (k.sway) body += `float near = smoothstep(7., 0., distance(rootXZ, uPointer.xz)); float sw = pow(max(transformed.y, 0.), 1.25) * ${k.sway.toFixed(3)} * uWind;
+      transformed.x += sin(uTime * 1.25 + rootXZ.x * .17 + rootXZ.y * .11) * sw + sin(uTime * 9. + rootXZ.x) * sw * near * 1.6; transformed.z += cos(uTime * .95 + rootXZ.y * .19) * sw * .7;\n`
+    if (k.leaves) body += 'transformed += normal * sin(uTime * 2.1 + position.x * 3. + position.z * 2.) * .03 * uWind;\n'
+    if (k.lawn) {
+      // each tuft belongs to a tile that repeats, so the same few thousand always surround the view
+      s.vertexShader = s.vertexShader.replace('#include <beginnormal_vertex>', `vec2 sd = aSeed.xy * uLawn.z, lq = uLawn.xy + mod(sd - uLawn.xy + uLawn.z, 2. * uLawn.z) - uLawn.z;
+        float lr = max(length(lq), 1e-3), la = lr / ${R.toFixed(1)}; vec3 lup = vec3(lq.x / lr * sin(la), cos(la), lq.y / lr * sin(la)); vec3 objectNormal = lup;`)
+      body = `vec2 luv = lq / ${(PATCH * 2).toFixed(1)} + .5; vec4 lp = texture2D(uPaint, luv); float lg = clamp((healOf(lq) - aSeed.w * .4) / .25, 0., 1.);
+        float ls = lg * smoothstep(.5, .85, lp.a) * smoothstep(1., .7, length(lq - uLawn.xy) / uLawn.z) * uLawn.w * (.7 + aSeed.w * .75) * (1. + pulseAt(lq) * .5);
+        float lt = aSeed.z * 6.283; vec3 lv = position * vec3(1.25, 1., 1.25) * ls; lv.xz = vec2(lv.x * cos(lt) - lv.z * sin(lt), lv.x * sin(lt) + lv.z * cos(lt));
+        float lnear = smoothstep(4., 0., distance(lq, uPointer.xz)), lsw = lv.y * (.22 * uWind + lnear * .6);
+        lv.x += (sin(uTime * 1.3 + lq.x * .2 + lq.y * .13) + sin(uTime * 8. + lq.x) * lnear) * lsw; lv.z += cos(uTime * .95 + lq.y * .21) * lsw * .6;
+        lq += lv.xz; lr = max(length(lq), 1e-3); la = lr / ${R.toFixed(1)};
+        vec3 transformed = vec3(lq.x / lr * sin(la), cos(la), lq.y / lr * sin(la)) * (${R.toFixed(1)} + texture2D(uLay, luv).r - .04 + lv.y); transformed.y -= ${R.toFixed(1)};
+        vColor.rgb = lp.rgb * (1. + color.r * vec3(.2, .24, .3) + (aSeed.w - .5) * .1);\n`
+    }
+    s.vertexShader = s.vertexShader.replace('void main() {', `${GLSL}\n${attrs}varying vec3 vAt;\nvoid main() {`)
+      .replace('#include <begin_vertex>', body)
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvec4 atW = vec4(transformed, 1.);\n#ifdef USE_INSTANCING\natW = instanceMatrix * atW;\n#endif\nvAt = (modelMatrix * atW).xyz;')
+    if (m instanceof MeshDepthMaterial) return
+    s.fragmentShader = s.fragmentShader.replace('void main() {', `${GLSL}\n${HAZE_GLSL}\nvarying vec3 vAt;\nvoid main() {`)
+      .replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb = hazed(gl_FragColor.rgb, length(vViewPosition));\n#include <tonemapping_fragment>')
+    // light falls in two clear tones, and shade leans cool, like gouache
+    s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+      #if NUM_DIR_LIGHTS > 0
+        vec3 fullSun = directionalLights[0].color * BRDF_Lambert(diffuseColor.rgb);
+        float lit = dot(reflectedLight.directDiffuse, vec3(1.)) / max(dot(fullSun, vec3(1.)), 1e-4), sunny = smoothstep(.19, .26, lit);
+        reflectedLight.directDiffuse = fullSun * sunny * (.88 + .12 * lit);
+        reflectedLight.indirectDiffuse *= mix(vec3(.8, 1.05, 1.3), vec3(1.), sunny);
+      #endif`)
+    // added first so that it ends up last: grime goes over everything else
+    if (!k.clean) s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      vec2 atXZ = townXZ(vAt); float hl = smoothstep(.05, .7, length(atXZ) > 146. ? wideOf(vAt) : healOf(atXZ));
+      ${k.far ? 'if (length(atXZ) > 146.) diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.13, .22, .05), vec3(.27, .33, .09), smoothstep(.35, .65, soft(atXZ * .12))), hl * .78);' : ''}
+      if (hl < .995) { float lum = dot(diffuseColor.rgb, vec3(.3, .55, .15));
+      float stain = length(atXZ) > 146. ? .6 : soft(atXZ * .34 + vAt.y * .12) * .75 + soft(atXZ * 1.3) * .25;
+      vec3 grim = mix(diffuseColor.rgb, vec3(lum) * vec3(1.04, .9, .74), .74) * mix(.42, .68, stain);
+      diffuseColor.rgb = mix(grim, diffuseColor.rgb, hl); }`)
+    if (k.bark) s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>\n
+      if (length(vViewPosition) < 80.) { vec2 bp = vec2((vAt.x + vAt.z) * 2.1, vAt.y * .85), bi = floor(bp), bf = fract(bp); float d1 = 9., d2 = 9., tone = 0.;
+        for (int j = -1; j < 2; j++) for (int i = -1; i < 2; i++) { vec2 o = vec2(float(i), float(j)), w = o + vec2(speck(bi + o), speck(bi + o + 7.3)) - bf; float d = dot(w, w); if (d < d1) { d2 = d1; d1 = d; tone = speck(bi + o + 3.1); } else if (d < d2) d2 = d; }
+        diffuseColor.rgb *= mix(.93, 1.05, tone) * mix(.86, 1., smoothstep(.03, .1, sqrt(d2) - sqrt(d1))); }`)
+    if (k.ground) s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      vec2 gq = townXZ(vAt);
+      // the colours are looked up a little out of place, so they meet in loose brush strokes
+      vec2 wob = (vec2(soft(gq * .8), soft(gq * .8 + 17.)) - .5) * 1.7 + (vec2(soft(gq * 3.4 + 5.), soft(gq * 3.4 + 31.)) - .5) * 1.1;
+      vec4 pt = texture2D(uPaint, (gq + wob) / ${(PATCH * 2).toFixed(1)} + .5); diffuseColor.rgb = pt.rgb;
+      float dabs = smoothstep(110., 35., length(vViewPosition)); if (dabs > 0.) {
+      vec2 pc = floor(gq * 2.3), pf = fract(gq * 2.3) - .5; float pr = speck(pc), patchy = smoothstep(.5, .62, soft(gq * .35 + 9.));
+      float fleck = step(.45, pr) * smoothstep(.26, .2, length((pf - (vec2(speck(pc + 3.), speck(pc + 5.)) - .5) * .5) * vec2(1., 1.7)) + (1. - pr) * .1) * patchy * (1. - pt.a);
+      diffuseColor.rgb *= 1. + fleck * vec3(.16, .2, .26) * dabs;
+      float dab = soft(gq * vec2(2.6, 1.9)) * .6 + soft(gq * 5.3) * .4, broad = soft(gq * .23);
+      diffuseColor.rgb *= 1. + (smoothstep(.56, .6, dab) * .07 - smoothstep(.4, .36, dab) * .07 + smoothstep(.54, .58, broad) * .05) * dabs; }`)
+    // leaves are lit as one soft round canopy, not as hundreds of flat cards
+    if (k.grows === 'plant' || k.lawn) s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;')
+  }
+}
+export function material(k: Kind = {}, p: MeshLambertMaterialParameters = {}) {
+  const m = new MeshLambertMaterial({ vertexColors: true, ...p })
+  patch(m, k)
+  return m
+}
+export function shadowMaterial(k: Kind, map?: Texture) {
+  const m = new MeshDepthMaterial(map ? { map, alphaTest: 0.4 } : {})
+  patch(m, k)
+  return m
+}

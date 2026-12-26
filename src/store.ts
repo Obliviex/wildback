@@ -1,0 +1,57 @@
+// What the app remembers, kept on this Mac only.
+import { MINUTE, idle, type TimerState } from './timer.ts'
+import { CITIES, PIECES, nextPiece } from './world/layout.ts'
+
+export type Session = { at: number; task: string; ms: number; done: boolean; pieces: number }
+export type Pad = { id: string; name: string; color: string; sites: { name: string; url: string }[]; apps: { name: string; path: string }[] }
+export type Data = {
+  version: 1
+  focus: number; rest: number; task: string; pad: string
+  music: number; sounds: boolean; calm: boolean | null; autoBreak: boolean
+  bay: { ms: number; cleared: number[]; at?: { x: number; z: number } }
+  /** Cities healed before the one you are in now. */
+  planet: { healed: number }
+  days: Record<string, number>
+  sessions: Session[]
+  pads: Pad[]
+  timer: TimerState
+  seen: boolean
+}
+const KEY = 'wildback'
+const fresh = (): Data => ({
+  version: 1, focus: 25, rest: 5, task: '', pad: '', music: 0.6, sounds: true, calm: null, autoBreak: false,
+  bay: { ms: 0, cleared: [] }, planet: { healed: 0 }, days: {}, sessions: [], timer: idle(), seen: false,
+  pads: [
+    { id: 'school', name: 'School', color: '#ffc93c', sites: [{ name: 'Google Docs', url: 'https://docs.google.com' }, { name: 'Wikipedia', url: 'https://www.wikipedia.org' }], apps: [] },
+    { id: 'editing', name: 'Editing', color: '#ff7e67', sites: [{ name: 'YouTube', url: 'https://www.youtube.com' }], apps: [] },
+  ],
+})
+export function load(): Data {
+  try {
+    const d = JSON.parse(localStorage.getItem(KEY) ?? '')
+    if (d?.version === 1) return { ...fresh(), ...d }
+  } catch { /* first run, or unreadable */ }
+  return fresh()
+}
+/** Leaves a healed city for the next one. Minutes focused after it healed come along and clear pieces there. */
+export function travel(d: Data) {
+  if (d.bay.cleared.length < PIECES || d.planet.healed >= CITIES - 1) return false
+  const ms = Math.max(0, d.bay.ms - PIECES * MINUTE), cleared: number[] = [], seen = new Set<number>()
+  let at = { x: 6, z: 4 }
+  for (let i = Math.min(PIECES, Math.floor(ms / MINUTE)); i > 0; i--) { const j = nextPiece(seen, at)!; seen.add(j.id); cleared.push(j.id); at = { x: j.x, z: j.z } }
+  d.planet.healed++
+  d.bay = { ms, cleared, at }
+  return true
+}
+export const save = (d: Data) => { try { localStorage.setItem(KEY, JSON.stringify(d)) } catch { /* storage is full or off; keep going */ } }
+
+export const dayKey = (t: number) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+const shift = (t: number, n: number) => { const d = new Date(t); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + n); return d.getTime() }
+/** Days in a row with at least a minute of focus. Today only counts once you have started. */
+export function streak(days: Record<string, number>, now: number) {
+  const on = (n: number) => (days[dayKey(shift(now, n))] ?? 0) >= 60_000
+  let n = 0
+  for (let i = on(0) ? 0 : -1; on(i); i--) n++
+  return n
+}
+export const lastWeek = (days: Record<string, number>, now: number) => Array.from({ length: 7 }, (_, i) => { const t = shift(now, i - 6); return { t, ms: days[dayKey(t)] ?? 0 } })

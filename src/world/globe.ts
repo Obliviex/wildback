@@ -1,0 +1,91 @@
+// The planet is a real sphere. The town is laid out flat, in x (east) and z (south), and wrapped onto the top of it.
+import { Matrix4, Quaternion, Vector3 } from 'three'
+
+export const R = 340
+/** How far the detailed ground reaches from the middle of town. */
+export const PATCH = 140
+
+export function rng(seed: number) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+export const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v))
+export const mix = (a: number, b: number, t: number) => a + (b - a) * t
+export const smooth = (a: number, b: number, v: number) => {
+  const t = clamp((v - a) / (b - a))
+  return t * t * (3 - 2 * t)
+}
+
+const hash = (x: number, y: number, z: number) => {
+  let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(z, 2147483647 - 61)
+  h = Math.imul(h ^ (h >>> 13), 1274126177)
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296
+}
+export function noise(x: number, y: number, z: number) {
+  const X = Math.floor(x), Y = Math.floor(y), Z = Math.floor(z)
+  const f = (v: number) => v * v * (3 - 2 * v)
+  const u = f(x - X), v = f(y - Y), w = f(z - Z)
+  const row = (b: number, c: number) => mix(hash(X, Y + b, Z + c), hash(X + 1, Y + b, Z + c), u)
+  return mix(mix(row(0, 0), row(1, 0), v), mix(row(0, 1), row(1, 1), v), w)
+}
+
+const UP = new Vector3(0, 1, 0)
+export function dirAt(x: number, z: number, out = new Vector3()) {
+  const r = Math.hypot(x, z)
+  if (r < 1e-6) return out.copy(UP)
+  const a = r / R, s = Math.sin(a) / r
+  return out.set(x * s, Math.cos(a), z * s)
+}
+export const toWorld = (x: number, z: number, h: number, out = new Vector3()) => {
+  dirAt(x, z, out).multiplyScalar(R + h)
+  out.y -= R
+  return out
+}
+export function fromWorld(p: Vector3): [number, number] {
+  const y = p.y + R, r = Math.hypot(p.x, p.z)
+  if (r < 1e-6) return [0, 0]
+  const k = (Math.atan2(r, y) * R) / r
+  return [p.x * k, p.z * k]
+}
+
+const q1 = new Quaternion(), q2 = new Quaternion(), v1 = new Vector3(), v2 = new Vector3(), v3 = new Vector3()
+/** Stands something on the ground at x, z, turned by `turn`. */
+export function stand(x: number, z: number, h: number, turn = 0, sx = 1, sy = sx, sz = sx, out = new Matrix4()) {
+  q1.setFromUnitVectors(UP, dirAt(x, z, v1))
+  q2.setFromAxisAngle(UP, turn)
+  return out.compose(toWorld(x, z, h, v2), q1.multiply(q2), v3.set(sx, sy, sz))
+}
+
+// ---- The lie of the land ----
+export const coast = (x: number) => 16 + 3.5 * Math.sin(x * 0.07) + (x / 45) ** 2 * 7
+export const streamX = (z: number) => -19 + 3.5 * Math.sin(z * 0.09)
+
+function farHeight(d: Vector3) {
+  const f = 3.1
+  const n = noise(d.x * f + 9, d.y * f + 4, d.z * f + 7) * 0.62 + noise(d.x * f * 2.3 + 3, d.y * f * 2.3, d.z * f * 2.3 + 5) * 0.27 + noise(d.x * 13, d.y * 13, d.z * 13) * 0.11
+  const v = (n - 0.49) * 60
+  return v < 0 ? Math.max(-6, v) : 0.8 + v * 0.8
+}
+function townHeight(x: number, z: number) {
+  const d = coast(x) - z
+  if (d < 0) return Math.max(-6, d * 0.24)
+  let h = Math.min(d, 11) * 0.14
+  const hills = smooth(58, 98, d)
+  h += hills * (9 + 9 * noise(x * 0.05 + 20, 0, z * 0.05 + 20)) + smooth(20, 40, d) * (noise(x * 0.09, 3, z * 0.09) * 1.6)
+  // the lighthouse headland
+  h += 6.5 * smooth(12.5, 4, Math.hypot(x - 74, z - 21))
+  const s = Math.abs(x - streamX(z))
+  return h - smooth(4.4, 1.4, s) * Math.min(1.1, h + 0.4)
+}
+const dv = new Vector3()
+export function height(x: number, z: number) {
+  const r = Math.hypot(x, z)
+  if (r < 100) return townHeight(x, z)
+  const far = farHeight(dirAt(x, z, dv))
+  return r > 137 ? far : mix(townHeight(x, z), far, smooth(100, 137, r))
+}

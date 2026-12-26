@@ -1,0 +1,463 @@
+// Puts the planet together, moves the camera, and turns minutes of focus into a cleaner bay.
+import { Color, DirectionalLight, HemisphereLight, Mesh, PCFShadowMap, PerspectiveCamera, Quaternion, Raycaster, Scene, Vector2, Vector3, WebGLRenderer } from 'three'
+import { makeTown } from './buildings.ts'
+import { makeCreatures, RETURNS, type Species } from './creatures.ts'
+import { LEAF, makeClouds, makeEffects, PARTY } from './effects.ts'
+import { R, clamp, coast, dirAt, fromWorld, height, mix, smooth, stand, toWorld } from './globe.ts'
+import { clearness, makeFarCities, makeGround, makeSky, makeWater } from './ground.ts'
+import { healAt, healed, lookFrom, material, setGift, setHealed, showEverything, stepHeal, uniforms, untouched } from './heal.ts'
+import { CHURCH, FACTORY, LIGHTHOUSE, RUIN, GIFT, HOUSES, JUNK, TOWERS, nextPiece, PIECES, type Junk } from './layout.ts'
+import { makeJunk, models } from './junk.ts'
+import { makeLawn, paintGround, paintTall } from './lawn.ts'
+import { makePlants, TREES } from './plants.ts'
+
+export type Mode = 'idle' | 'focus' | 'paused' | 'break'
+type Events = {
+  popped(j: Junk, count: number): void
+  returned(name: string): void
+  touched(what: Species | 'person' | 'junk' | 'ground' | 'ball', hard?: number): void
+  placed(place: { x: number; z: number }): void
+}
+
+/** `page` is for the website: the world sits behind a scrolling page, so it leaves scrolling and zooming alone. */
+export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => boolean, page = false) {
+  const renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'low-power' })
+  renderer.shadowMap.enabled = true
+  renderer.shadowMap.type = PCFShadowMap
+  renderer.shadowMap.autoUpdate = false
+  const scene = new Scene(), camera = new PerspectiveCamera(36, 1, 1, 3000)
+  const sunDir = new Vector3(-0.42, 0.66, 0.66).normalize()
+  const sun = new DirectionalLight('#fff', 3), sky = new HemisphereLight('#f4f5f2', '#d8d0ca', 1)
+  sun.castShadow = true
+  sun.shadow.mapSize.set(2048, 2048)
+  sun.shadow.bias = -0.0006
+  sun.shadow.normalBias = 0.06
+  scene.add(sun, sun.target, sky)
+
+  const T0 = performance.now(), took = (n: string) => { if (import.meta.env.DEV) (globalThis as { took?: string[] }).took = [...((globalThis as { took?: string[] }).took ?? []), `${n} ${Math.round(performance.now() - T0)}`] }
+  paintGround(); took('paint')
+  const lawn = makeLawn()
+  const town = makeTown(); took('town')
+  const plants = makePlants(); took('plants')
+  const junk = makeJunk(), water = makeWater(), air = makeSky(), life = makeCreatures(), fx = makeEffects(), clouds = makeClouds(), cities = makeFarCities()
+  took('rest'); paintTall(); took('tall')
+  water.sun.copy(sunDir); air.u.uSun.value.copy(sunDir)
+  scene.add(air.sky, makeGround(), water.group, cities.group, town.group, plants, lawn, junk.group, junk.all, junk.litter, life.group, clouds.group, fx.group, air.air)
+
+  const giftPiece = new Mesh(models[0].build(), material({ clean: true }))
+  giftPiece.castShadow = true
+  giftPiece.visible = false
+  scene.add(giftPiece)
+  let frames = 0, film = false, giftTime = -1
+
+  let cleared = new Set<number>(), work = { x: 6, z: 4 }, current: Junk | undefined, minute = 0, mode: Mode = 'idle'
+  let clear = 0, slow = 1, time = 0, compare: number | null = null, lastTouch = -99, clock = 0
+  const STEP = PIECES / 6
+  const reached = [0, 0, 0, 0, 0, 0] // each sixth of the job, easing from 0 to 1
+  const outward = [...JUNK].sort((a, b) => Math.hypot(a.x - GIFT.x, a.z - GIFT.z) - Math.hypot(b.x - GIFT.x, b.z - GIFT.z))
+  const popping: { j: Junk; t: number; done: boolean }[] = []
+  const chimneys = town.stacks.map((_, i) => { const x = FACTORY.x - 4.5 + i * 4.5, z = FACTORY.z - 6 + (i % 2); return { x, z, h: height(x, z) } })
+  for (const b of town.boats) b.m.userData.home = b.m.quaternion.clone()
+
+  // ---- Camera ----
+  const HOME = { x: 2, z: 0, yaw: 0.32, pitch: 0.2, dist: 88 }
+  const SPACE = { x: 0, z: 0, yaw: 0.7, pitch: 1.12, dist: 1330 }
+  const cam = { ...SPACE }, goal = { ...SPACE }, spin = { yaw: 0, pitch: 0 }
+  let pace = 1.6, roam = 0
+  const T = new Vector3(), N = new Vector3(), E = new Vector3(), S = new Vector3(), off = new Vector3(), look = new Vector3(), centre = new Vector3(0, -R, 0), q = new Quaternion()
+  const go = (to: Partial<typeof HOME>, speed = 1.6) => {
+    Object.assign(goal, to)
+    while (goal.yaw - cam.yaw > Math.PI) goal.yaw -= Math.PI * 2
+    while (goal.yaw - cam.yaw < -Math.PI) goal.yaw += Math.PI * 2
+    pace = speed
+    if (still()) Object.assign(cam, goal)
+  }
+  function placeCamera() {
+    dirAt(cam.x, cam.z, N)
+    toWorld(cam.x, cam.z, Math.max(0, height(cam.x, cam.z)) + 1.6, T)
+    q.setFromUnitVectors(look.set(0, 1, 0), N)
+    E.set(1, 0, 0).applyQuaternion(q); S.set(0, 0, 1).applyQuaternion(q)
+    const c = Math.cos(cam.pitch)
+    off.copy(E).multiplyScalar(Math.sin(cam.yaw) * c).addScaledVector(S, Math.cos(cam.yaw) * c).addScaledVector(N, Math.sin(cam.pitch))
+    camera.position.copy(T).addScaledVector(off, cam.dist)
+    const [cx, cz] = fromWorld(camera.position), low = Math.max(0, height(cx, cz)) + 2.5, alt = look.copy(camera.position).sub(centre).length() - R
+    if (alt < low) camera.position.addScaledVector(look.normalize(), low - alt)
+    const far = smooth(190, 760, cam.dist)
+    look.copy(T).lerp(centre, far)
+    camera.up.copy(N)
+    camera.lookAt(look)
+    camera.near = clamp(cam.dist * 0.04, 0.5, 20)
+    // leave room for the panel along the bottom
+    const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1
+    camera.setViewOffset(w, h, -w * aside, h * lift, w, h)
+    camera.updateProjectionMatrix()
+    lookFrom(camera, cam.dist)
+    const space = smooth(260, 760, camera.position.distanceTo(centre) - R)
+    air.u.uSpace.value = space
+    air.u.uUp.value.copy(camera.position).sub(centre).normalize()
+    return space
+  }
+  let lift = 0.08, liftGoal = 0.08, aside = 0, asideGoal = 0
+
+  // ---- What the world looks like at a given amount of healing ----
+  const goldHaze = new Color('#ecd3a0'), dirtyHaze = new Color('#8d6c4e'), cleanHaze = new Color('#bfdde2'), dirtySun = new Color('#ffcf94'), cleanSun = new Color('#fff0d0'), blue = new Color('#5b8fc4')
+  const count = () => cleared.size
+  function paint(c: number, m: number[], space: number) {
+    uniforms.uHaze.value.copy(dirtyHaze).lerp(goldHaze, clamp(c * 2)).lerp(cleanHaze, clamp(c * 2 - 1)).lerp(blue, space * 0.5)
+    uniforms.uHazeAmount.value = mix(mix(0.0042, 0.0021, c), 0.00012, Math.sqrt(space))
+    sun.color.copy(dirtySun).lerp(cleanSun, c)
+    sun.intensity = mix(2, 2.55, c)
+    sky.intensity = mix(0.95, 1.02, c)
+    air.u.uClear.value = c
+    water.flow.value = m[0]
+    const wind = m[2], back = (v: number) => (v <= 0 ? 0.0001 : 1 + 2.5 * (v - 1) ** 3 + 1.5 * (v - 1) ** 2)
+    town.stacks.forEach((s) => s.scale.set(1, Math.max(0.0001, 1 - smooth(0, 0.5, wind)), 1))
+    town.turbines.forEach((t, i) => t.mast.scale.setScalar(t.size * back(clamp(wind * 1.6 - 0.4 - i * 0.06))))
+    town.derrick.scale.setScalar(Math.max(0.0001, 1 - m[4]))
+    clouds.step(time, c, chimneys, 1 - smooth(0, 0.4, wind), camera.position)
+  }
+
+  function pop(j: Junk) {
+    if (still()) {
+      junk.pose(j.id, 0, 0, 0)
+      setHealed(cleared)
+      on.popped(j, count())
+    } else popping.push({ j, t: 0, done: false })
+  }
+  const at = new Vector3()
+  function step(dt: number) {
+    clock += dt
+    slow += ((mode === 'paused' ? 0.12 : 1) - slow) * Math.min(1, dt * 4)
+    const d = dt * slow
+    time += d
+    uniforms.uTime.value = time
+    uniforms.uWind.value = still() ? 0.25 : 1
+    clear += (clearness(count() / PIECES) - clear) * Math.min(1, dt * 0.8)
+    for (let i = 0; i < 6; i++) reached[i] = clamp(reached[i] + (count() >= (i + 1) * STEP ? dt : -dt) * (still() ? 99 : 0.45))
+    stepHeal(dt * (still() ? 20 : 1))
+
+    // the piece being worked on eases off the ground over its minute
+    if (current && !popping.some((p) => p.j === current)) {
+      const f = mode === 'focus' || mode === 'paused' ? minute : 0
+      junk.pose(current.id, f ? smooth(0, 1, f) * 1.5 + (still() ? 0 : Math.sin(time * 1.6) * 0.07 * f) : 0, still() ? 0 : f * 1.4)
+    }
+    for (const p of popping) {
+      p.t += dt
+      const t = p.t, j = p.j
+      if (t < 0.28) { const k = t / 0.28; junk.pose(j.id, 1.5 - k * 0.35, 1.4, 1 + k * 0.12, 1 - k * 0.3) }
+      else if (t < 0.85) { const k = (t - 0.28) / 0.57; junk.pose(j.id, 1.15 + k * (2 - k) * 5.5, 1.4 + k * 9, Math.max(0.01, 1 - k * k), 1.25 - k * 0.25) }
+      else junk.pose(j.id, 0, 0, 0)
+      if (t > 0.3 && !p.done) {
+        p.done = true
+        setHealed(cleared)
+        fx.burst(toWorld(j.x, j.z, j.h + 1, at), mode === 'focus' ? 14 : 24, 6, LEAF, 0.42)
+        fx.ring(j.x, j.z, 7, 1.3)
+        on.popped(j, count())
+      }
+    }
+    while (popping[0]?.t > 1) popping.shift()
+    if (giftTime >= 0) { // the film's one piece: a slow rise, a breath, and away
+      giftTime += dt
+      const t = giftTime, h = height(GIFT.x, GIFT.z), size = t < 2.2 ? 1 : Math.max(0.001, 1 - ((t - 2.2) / 0.6) ** 2)
+      giftPiece.visible = t < 2.8
+      stand(GIFT.x, GIFT.z, h + smooth(0, 2.2, t) * 1.7 + Math.max(0, t - 2.2) * 6, t * 0.5 + Math.max(0, t - 2.2) * 8, size).decompose(giftPiece.position, giftPiece.quaternion, giftPiece.scale)
+      if (t > 2.3 && t - dt <= 2.3) {
+        setGift(true); setHealed(cleared)
+        if (!still()) { fx.burst(toWorld(GIFT.x, GIFT.z, h + 2, at), 60, 8, LEAF, 0.4); fx.ring(GIFT.x, GIFT.z, 13, 2) }
+      }
+      if (t > 3) giftTime = -1
+    }
+
+    if (uniforms.uPulseSize.value > 0) { uniforms.uPulse.value.z += dt * 34; if (uniforms.uPulse.value.z > 150) uniforms.uPulseSize.value = 0 }
+    town.turbines.forEach((t, i) => { t.rotor.rotation.z -= d * (1.1 + i * 0.13) * (still() ? 0.15 : 1) })
+    town.boats.forEach((b, i) => { toWorld(b.x, b.z, Math.sin(time * 1.1 + i * 2) * 0.14 - 0.05, b.m.position); b.m.quaternion.copy(b.m.userData.home as Quaternion); b.m.rotateZ(Math.sin(time * 0.9 + i) * 0.06); b.m.rotateX(Math.sin(time * 0.7 + i * 3) * 0.04) })
+    life.step(still() ? d * 0.4 : d, count(), uniforms.uPointer.value.y > -900 ? { x: uniforms.uPointer.value.x, z: uniforms.uPointer.value.z } : null, camera)
+    fx.step(dt, (hard) => on.touched('ball', hard))
+
+    if (!dragging && !film) { goal.yaw += spin.yaw; goal.pitch += spin.pitch; cam.yaw += spin.yaw; cam.pitch += spin.pitch }
+    const drag = Math.exp(-dt * 4)
+    spin.yaw *= drag; spin.pitch *= drag
+    roam += ((clock - lastTouch > 12 && !still() ? 1 : 0) - roam) * Math.min(1, dt * 0.5)
+    if (compare === null && !film) goal.yaw += dt * roam * (cam.dist > 560 ? 0.06 : Math.cos(clock * 0.06) * (mode === 'focus' ? 0.012 : 0.02)) * slow // a slow drift, never round behind the hills
+    goal.pitch = clamp(goal.pitch, 0.07, 1.5); goal.dist = clamp(goal.dist, 13, 1450)
+    const k = 1 - Math.exp(-dt * pace)
+    for (const key of ['x', 'z', 'yaw', 'pitch'] as const) cam[key] += (goal[key] - cam[key]) * k
+    cam.dist *= (goal.dist / cam.dist) ** k
+    lift += (liftGoal - lift) * Math.min(1, dt * 2.5); aside += (asideGoal - aside) * Math.min(1, dt * 2.5)
+  }
+
+  function render() {
+    const space = placeCamera(), ahead = Math.min(22, cam.dist * 0.42)
+    uniforms.uLawn.value.set(cam.x + Math.sin(cam.yaw) * ahead, cam.z + Math.cos(cam.yaw) * ahead, 32, smooth(92, 60, cam.dist))
+    lawn.visible = cam.dist < 92 && compare === null
+    const size = clamp(cam.dist * 0.8, 24, 88)
+    sun.target.position.copy(T)
+    sun.position.copy(T).addScaledVector(sunDir, 150)
+    const sc = sun.shadow.camera
+    if (Math.abs(sc.right - size) > 0.5) { sc.left = sc.bottom = -size; sc.right = sc.top = size; sc.near = 20; sc.far = 300; sc.updateProjectionMatrix() }
+    renderer.shadowMap.needsUpdate = film || frames % (mode === 'focus' || mode === 'idle' ? 3 : 2) === 0
+    if (compare === null) { paint(clear, reached, space); renderer.render(scene, camera); return }
+    // two halves of the same view: how it was, and how it is
+    const w = canvas.clientWidth, h = canvas.clientHeight, x = Math.round(w * compare), none = [0, 0, 0, 0, 0, 0]
+    const before = (yes: boolean) => {
+      uniforms.uHeal.value = yes ? untouched : healed
+      junk.all.visible = yes; junk.group.visible = !yes
+      life.flocks.forEach((f) => { f.mesh.visible = !yes })
+      paint(yes ? 0 : clear, yes ? none : reached, space)
+    }
+    renderer.setScissorTest(true)
+    renderer.shadowMap.autoUpdate = true
+    if (x > 0) { before(true); renderer.setScissor(0, 0, x, h); renderer.render(scene, camera) }
+    before(false)
+    if (x < w) { renderer.setScissor(x, 0, w - x, h); renderer.render(scene, camera) }
+    renderer.setScissorTest(false)
+    renderer.shadowMap.autoUpdate = false
+  }
+
+  // when the Mac is busy the picture softens a little instead of stuttering, and sharpens again later
+  let sharp = 1.6, slowness = 0, judged = 0
+  function judge(gap: number, wanted: number) {
+    slowness += (clamp(gap / wanted, 0, 4) - slowness) * 0.05
+    if (clock - judged < 2.5) return
+    if (slowness > 1.35 && sharp > 1) { sharp = Math.max(1, sharp - 0.2); judged = clock; resize() }
+    else if (slowness < 1.08 && sharp < 1.6 && clock - judged > 30) { sharp = Math.min(1.6, sharp + 0.2); judged = clock; resize() }
+  }
+  function resize() {
+    const w = canvas.clientWidth, h = canvas.clientHeight
+    if (!w || !h) return
+    renderer.setPixelRatio(Math.min(devicePixelRatio, sharp))
+    renderer.setSize(w, h, false)
+    camera.aspect = w / h
+    camera.fov = w < h ? 52 : 36
+  }
+  new ResizeObserver(() => { resize(); if (!document.hidden) render() }).observe(canvas)
+  resize()
+
+  let last = 0, due = 0
+  function loop(t: number) {
+    requestAnimationFrame(loop) // the browser stops calling this while the window is hidden
+    // full speed only while something is being played with; a steady, cool pace the rest of the time
+    const lively = film || clock - lastTouch < 4 || fx.busy || Math.abs(goal.dist - cam.dist) > 2 || Math.hypot(goal.x - cam.x, goal.z - cam.z) > 1
+    if (!lively && t < due) return
+    due = t + 1000 / 30 - 6
+    const dt = Math.min(0.06, (t - last) / 1000 || 0.016)
+    if (last && t - last < 400) judge(t - last, lively ? 17 : 34)
+    last = t
+    step(dt); render(); frames++
+  }
+  requestAnimationFrame(loop)
+
+  // ---- Playing with it ----
+  const ray = new Raycaster(), mouse = new Vector2(), hit = new Vector3()
+  function ground(cx: number, cy: number): { x: number; z: number } | null {
+    const b = canvas.getBoundingClientRect()
+    mouse.set(((cx - b.left) / b.width) * 2 - 1, 1 - ((cy - b.top) / b.height) * 2)
+    ray.setFromCamera(mouse, camera)
+    const o = ray.ray.origin, d = ray.ray.direction
+    let at = 0
+    for (let i = 0; i < 90; i++) { // walk along the ray until it dips below the land
+      hit.copy(o).addScaledVector(d, at)
+      const [x, z] = fromWorld(hit), gap = off.copy(hit).sub(centre).length() - R - Math.max(0, height(x, z))
+      if (gap < 0.12) return { x, z }
+      at += Math.max(0.08, gap * 0.62)
+      if (at > 2300) return null
+    }
+    return null
+  }
+  const screen = new Vector3()
+  const away = (cx: number, cy: number) => (p: Vector3) => {
+    screen.copy(p).project(camera)
+    return screen.z > 1 ? 999 : Math.hypot(((screen.x + 1) / 2) * canvas.clientWidth - cx, ((1 - screen.y) / 2) * canvas.clientHeight - cy)
+  }
+  let dragging = false, moved = 0
+  const fingers = new Map<number, { x: number; y: number }>()
+  const touch = () => { lastTouch = clock }
+  const zoom = (f: number) => { touch(); pace = 7; goal.dist = clamp(goal.dist * f, 13, 1450); if (goal.dist > 420) { goal.x *= 0.8; goal.z *= 0.8 } }
+  const pan = (dx: number, dy: number) => {
+    const k = cam.dist * 0.0013, s = Math.sin(goal.yaw), c = Math.cos(goal.yaw)
+    goal.x -= (dx * c + dy * s) * k; goal.z -= (-dx * s + dy * c) * k
+    const r = Math.hypot(goal.x, goal.z)
+    if (r > 92) { goal.x *= 92 / r; goal.z *= 92 / r }
+    pace = 9; touch()
+  }
+  canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); dragging = true; if (fingers.size === 1) moved = 0; spin.yaw = spin.pitch = 0; touch() })
+  canvas.addEventListener('pointermove', (e) => {
+    const was = fingers.get(e.pointerId)
+    if (!was) {
+      const g = cam.dist < 200 ? ground(e.clientX, e.clientY) : null
+      if (g) uniforms.uPointer.value.set(g.x, 0, g.z); else uniforms.uPointer.value.y = -999
+      return
+    }
+    const dx = e.clientX - was.x, dy = e.clientY - was.y
+    if (fingers.size === 2) {
+      const other = [...fingers].find(([id]) => id !== e.pointerId)![1], a = Math.hypot(was.x - other.x, was.y - other.y), b = Math.hypot(e.clientX - other.x, e.clientY - other.y)
+      if (b > 5) zoom(a / b)
+      pan(dx / 2, dy / 2); moved += 9
+    } else if (e.shiftKey || e.buttons === 2) { pan(dx, dy); moved += Math.abs(dx) + Math.abs(dy) }
+    else {
+      moved += Math.abs(dx) + Math.abs(dy)
+      if (moved > 4) { pace = 14; spin.yaw = -dx * 0.0032; spin.pitch = dy * 0.0026; goal.yaw += -dx * 0.0052; goal.pitch = clamp(goal.pitch + dy * 0.004, 0.07, 1.5); touch() }
+    }
+    was.x = e.clientX; was.y = e.clientY
+  })
+  const lifted = (e: PointerEvent) => {
+    if (!fingers.delete(e.pointerId)) return
+    dragging = fingers.size > 0
+    if (still()) spin.yaw = spin.pitch = 0
+    if (e.type === 'pointerup' && moved < 5 && !dragging) tap(e.clientX, e.clientY)
+  }
+  canvas.addEventListener('pointerup', lifted); canvas.addEventListener('pointercancel', lifted)
+  canvas.addEventListener('pointerleave', () => { uniforms.uPointer.value.y = -999 })
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault())
+  if (!page) canvas.addEventListener('wheel', (e) => { e.preventDefault(); zoom(Math.exp(clamp(e.deltaY, -60, 60) * (e.ctrlKey ? 0.012 : 0.0032))) }, { passive: false })
+
+  function tap(cx: number, cy: number) {
+    if (cam.dist > 380 && page) return
+    if (cam.dist > 380) { go({ ...HOME, yaw: goal.yaw }, 1.5); return }
+    const b = canvas.getBoundingClientRect(), far = away(cx - b.left, cy - b.top), friend = life.pick(far), g = ground(cx, cy)
+    if (friend) {
+      friend.being.hop = 1
+      on.touched(friend.kind)
+      if (!still()) fx.burst(toWorld(friend.being.x, friend.being.z, Math.max(0, height(friend.being.x, friend.being.z)) + 2.4, at), 9, 3.4, [PARTY[1], PARTY[0]], 0.3)
+      return
+    }
+    if (!g) return
+    if (mode === 'break' && !still()) { fx.throwBall(camera.position.clone().addScaledVector(ray.ray.direction, 6), toWorld(g.x, g.z, Math.max(0, height(g.x, g.z)), new Vector3())); return }
+    const near = JUNK.filter((j) => !cleared.has(j.id)).map((j) => ({ j, d: Math.min(far(toWorld(j.x, j.z, j.h + 0.7, at)) / 12, Math.hypot(j.x - g.x, j.z - g.z)) })).sort((a, c) => a.d - c.d)[0]
+    if (near && near.d < 12) {
+      choose(near.j)
+      on.placed(work)
+      on.touched('junk')
+    } else on.touched('ground')
+    if (!still()) { uniforms.uPulse.value.set(g.x, g.z, 0); uniforms.uPulseSize.value = 0.5; fx.ring(g.x, g.z, 5, 0.8) }
+    if (!page) go({ x: clamp(g.x, -84, 84), z: clamp(g.z, -84, 48), dist: Math.min(goal.dist, 78) }, 2.4)
+  }
+  function choose(j: Junk) {
+    if (current && current !== j) junk.pose(current.id)
+    work = { x: j.x, z: j.z }
+    current = j
+  }
+  /** Finds a spot down among the trees with a clear view of a piece of junk. */
+  function viewOf(j: { x: number; z: number }) {
+    let best = { yaw: 0.35, dist: 34, pitch: 0.34 }, least = Infinity
+    const base = Math.max(0, height(j.x, j.z)) + 1.6, close = <T extends { x: number; z: number }>(l: T[]) => l.filter((o) => Math.hypot(o.x - j.x, o.z - j.z) < 46), homes = close(HOUSES), towers = close([...TOWERS, { ...FACTORY, r: 9, floors: 6 }, { x: FACTORY.x, z: FACTORY.z - 6, r: 7, floors: 6 }, { ...CHURCH, r: 5, floors: 4 }, { ...RUIN, r: 6, floors: 4 }, { ...LIGHTHOUSE, r: 2, floors: 5 }]), trees = close(TREES).filter((o) => healAt(o.x, o.z) > 0.2)
+    for (const dist of [24, 30, 38]) for (const pitch of [0.2, 0.3, 0.44]) for (let yaw = -2.8; yaw < 3.4; yaw += 0.22) {
+      let bad = Math.abs(yaw - 0.35) * 0.22 + (coast(j.x + Math.sin(yaw) * dist) - j.z - Math.cos(yaw) * dist < 2 ? 1.6 : 0) + pitch * 2.2 + Math.abs(dist - 28) * 0.02
+      for (let t = 0.12; t <= 1; t += 0.08) {
+        const f = t * dist * Math.cos(pitch), x = j.x + Math.sin(yaw) * f, z = j.z + Math.cos(yaw) * f, y = base + t * dist * Math.sin(pitch), h = Math.max(0, height(x, z)), up = y - h
+        if (up < 1.2) bad += 3
+        for (const o of homes) if (Math.hypot(o.x - x, o.z - z) < 3.6 && up < o.floors * 2.35 + 2.6) bad += 3
+        for (const o of towers) if (Math.hypot(o.x - x, o.z - z) < o.r + 1 && up < o.floors * 2.5 + 4) bad += 3
+        for (const o of trees) if (up > 1.8 && up < 7.4 && Math.abs(o.x - x) < 2.8 && Math.abs(o.z - z) < 2.8) bad += t > 0.8 ? 2 : 1
+      }
+      if (bad < least) { least = bad; best = { yaw, dist, pitch } }
+    }
+    return { x: j.x * 0.98, z: j.z * 0.98, ...best }
+  }
+  const follow = () => { if (current && mode === 'focus' && clock - lastTouch > 10 && cam.dist < 200) go(viewOf(current), 0.55) }
+
+  return {
+    /** Hands the camera to the opening film, one frame at a time; null hands it back. */
+    film(k: Partial<typeof HOME> | null) {
+      film = !!k
+      if (!k) return
+      Object.assign(goal, k); Object.assign(cam, goal)
+      lift = liftGoal = 0; spin.yaw = spin.pitch = roam = 0
+    },
+    /** The film's piece of junk: put it in place, or let it go. */
+    gift(what: 'place' | 'clear' | 'keep' | 'none') {
+      if (what === 'clear') { giftTime = 0; return }
+      giftTime = -1
+      giftPiece.visible = what === 'place'
+      setGift(what === 'keep')
+      if (what === 'place') stand(GIFT.x, GIFT.z, height(GIFT.x, GIFT.z)).decompose(giftPiece.position, giftPiece.quaternion, giftPiece.scale)
+    },
+    /** Shows a saved bay straight away. */
+    load(ids: number[], from?: { x: number; z: number }) {
+      for (const j of JUNK) junk.pose(j.id, 0, 0, ids.includes(j.id) ? 0 : 1)
+      cleared = new Set(ids)
+      popping.length = 0
+      if (from) work = from
+      setHealed(cleared, true)
+      clear = clearness(count() / PIECES)
+      for (let i = 0; i < 6; i++) reached[i] = count() >= (i + 1) * STEP ? 1 : 0
+      life.flocks.forEach((f) => f.list.forEach((b) => { b.shown = count() >= f.at ? 1 : 0 }))
+      current = nextPiece(cleared, work)
+    },
+    fly: go,
+    /** Sets how much of the bay is healed, working outwards from the middle of the beach. Pieces in `kept` stay cleared. */
+    grow(n: number, kept: ReadonlySet<number>) {
+      let changed = false
+      outward.forEach((j, i) => {
+        const want = i < n || kept.has(j.id)
+        if (cleared.has(j.id) === want) return
+        changed = true
+        if (want) cleared.add(j.id); else cleared.delete(j.id)
+        if (!popping.some((p) => p.j === j)) junk.pose(j.id, 0, 0, want ? 0 : 1)
+      })
+      if (!changed) return
+      setHealed(cleared)
+      if (!current || cleared.has(current.id)) current = nextPiece(cleared, work)
+    },
+    /** Clears the piece being worked on and moves to the next. */
+    clearOne(): number | null {
+      if (!current) return null
+      const j = current
+      cleared.add(j.id)
+      pop(j)
+      const back = RETURNS.find((r) => r.at === count())
+      if (back) on.returned(back.name)
+      work = { x: j.x, z: j.z }
+      current = nextPiece(cleared, work)
+      if (count() % 25 === 0 && !still()) { fx.ring(j.x, j.z, 40, 2.6); uniforms.uPulse.value.set(j.x, j.z, 0); uniforms.uPulseSize.value = 0.45 }
+      setTimeout(follow, 1600)
+      return j.id
+    },
+    set minute(v: number) { minute = v },
+    setMode(m: Mode) { mode = m; if (m !== 'break') fx.clearBalls() },
+    set lift(v: number) { liftGoal = v },
+    /** Moves the view sideways, as a share of the width, to make room for something beside it. */
+    set aside(v: number) { asideGoal = v },
+    /** How many other cities on the planet have already healed. */
+    set healedCities(n: number) { cities.heal(n) },
+    set compare(v: number | null) {
+      if ((v === null) !== (compare === null)) showEverything(v !== null)
+      compare = v
+      if (v === null) { uniforms.uHeal.value = healed; junk.all.visible = false; junk.group.visible = true; life.flocks.forEach((f) => { f.mesh.visible = true }) }
+    },
+    enter(fromSpace = true) { if (fromSpace) Object.assign(cam, SPACE); go(HOME, 1.25) },
+    begin() {
+      const c = current ?? work
+      go(viewOf(c), 1.9)
+      lastTouch = clock - 9
+      if (!still()) { uniforms.uPulse.value.set(c.x, c.z, 0); uniforms.uPulseSize.value = 1; fx.ring(c.x, c.z, 60, 1.8) }
+    },
+    home() { go(HOME, 1.8) },
+    space() { go({ ...SPACE, yaw: goal.yaw }, 1.5) },
+    celebrate(big: boolean) {
+      go({ x: work.x * 0.5, z: clamp(work.z * 0.4, -20, 8), dist: 84, pitch: 0.34, yaw: HOME.yaw + (cam.yaw > HOME.yaw ? -0.35 : 0.45) }, 1.4)
+      if (still()) return
+      life.startle()
+      const c = { x: work.x, z: work.z }
+      const n = big ? 9 : 5
+      for (let i = 0; i < n; i++) setTimeout(() => {
+        const a = i * 2.4, r = i ? 9 + i * 3 : 0, x = clamp(c.x + Math.cos(a) * r, -50, 50), z = clamp(c.z + Math.sin(a) * r, -45, 26)
+        fx.burst(toWorld(x, z, Math.max(0, height(x, z)) + 3, new Vector3()), 70, 19, PARTY, 0.75)
+        fx.ring(x, z, 26, 1.7)
+        uniforms.uPulse.value.set(x, z, 0); uniforms.uPulseSize.value = 1
+      }, i * 420)
+    },
+    key(k: string) {
+      if (k === 'ArrowLeft') goal.yaw -= 0.22; else if (k === 'ArrowRight') goal.yaw += 0.22
+      else if (k === 'ArrowUp') goal.pitch += 0.1; else if (k === 'ArrowDown') goal.pitch -= 0.1
+      else if (k === '+' || k === '=') { zoom(0.82); return true } else if (k === '-') { zoom(1.22); return true } else return false
+      pace = 6; touch()
+      return true
+    },
+    get count() { return count() },
+    cities: cities.count,
+    get place() { return work },
+    debug: { people: life.people.everyone, draw: () => { frames++; render() }, cam, goal, go, renderer, get frames() { return frames } },
+  }
+}
+export type World = ReturnType<typeof createWorld>

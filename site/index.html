@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#b0906e" />
+    <title>Wildback: a focus timer that brings a planet back to life</title>
+    <meta name="description" content="A focus timer for Mac. Every minute you focus clears one piece of junk from a 3D planet, and the wild comes back." />
+    <meta property="og:title" content="Wildback" />
+    <meta property="og:description" content="Every minute you focus clears one piece of junk from a 3D planet, and the wild comes back." />
+    <meta property="og:image" content="./bay.jpg" />
+    <link rel="stylesheet" href="./site.css" />
+    <link rel="icon" type="image/png" href="./icon.png" />
+  </head>
+  <body>
+    <canvas id="world" role="img" aria-label="Marisol Bay, a 3D beach town. It starts buried in junk and heals as you scroll."></canvas>
+    <header>
+      <a class="name" href="#start"><img src="./icon.png" alt="" width="40" height="40" />Wildback</a>
+      <button id="music" class="plain" aria-pressed="false">Play the music</button>
+      <a class="get small" href="./Wildback.dmg" download>Download</a>
+    </header>
+    <main>
+      <section id="start" class="hero" data-heal="0">
+        <h1>Focus, and the wild comes back</h1>
+        <p class="lead">Wildback is a focus timer for your Mac. Every minute you spend on your work clears one piece of junk from a ruined planet.</p>
+        <a class="get" href="./Wildback.dmg" download>Download for Mac</a>
+      </section>
+
+      <section class="left" data-heal="6">
+        <div class="card">
+          <h2>One minute, one piece</h2>
+          <p>Set a session, say what you’re working on and press Start. Each minute, something is hauled away while you watch: a tire, a fridge, a whole car.</p>
+          <p><b>Go on, try it.</b> Tap any junk in the bay, or use the button.</p>
+          <button id="clear" class="get teal">Clear a piece</button>
+          <p id="tally" role="status"></p>
+        </div>
+      </section>
+
+      <section class="right" data-heal="70">
+        <div class="card">
+          <h2>Your work floats over the bay</h2>
+          <p>Make a launch pad for school, editing or anything else. When you start, its websites open as windows inside Wildback, and your Mac apps open beside it.</p>
+          <p class="fine">Drag the little window around.</p>
+        </div>
+        <div id="float" role="img" aria-label="An example of a floating essay window over the bay">
+          <div class="bar"><i></i><i></i><i></i><span>History essay</span></div>
+          <div class="paper"><b>The Silk Road</b><u></u><u></u><u></u><u class="half"></u></div>
+        </div>
+      </section>
+
+      <section class="left" data-heal="135">
+        <div class="card">
+          <h2>Then the animals come home</h2>
+          <p>Gulls first, then rabbits, foxes and deer. Ducks take back the shallows. When the last piece goes, a whale turns up in the bay.</p>
+          <ul id="animals"></ul>
+        </div>
+      </section>
+
+      <section class="right" data-heal="200">
+        <div class="card">
+          <h2>The town stays, and nature moves in</h2>
+          <p>People stop to talk under the pines. Gardens climb the towers. Tap anyone, or any animal, to say hello.</p>
+        </div>
+      </section>
+
+      <section class="left space" data-heal="200">
+        <div class="card">
+          <h2>A whole planet to heal</h2>
+          <p>There are <b id="cities"></b> cities buried under <b id="pieces"></b> pieces of junk. That’s about <b id="hours"></b> hours of focus.</p>
+          <p>Marisol Bay is the first. Once it’s healed, stay as long as you like, then pick when to fly on to the next one.</p>
+        </div>
+      </section>
+
+      <section class="end" data-heal="200">
+        <h2>Your first piece is one minute away</h2>
+        <a class="get" href="./Wildback.dmg" download>Download for Mac</a>
+        <p class="lead">For Macs with Apple silicon. Your history stays on your Mac.</p>
+        <details class="card">
+          <summary>How to open it the first time</summary>
+          <p>Drag Wildback into Applications and open it. Your Mac will say it can’t check the app, because it isn’t registered with Apple. Go to System Settings, then Privacy &amp; Security, and choose Open Anyway.</p>
+        </details>
+      </section>
+    </main>
+    <footer>Made by Obliviex</footer>
+    <script type="module" src="./site.ts"></script>
+  </body>
+</html>

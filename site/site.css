@@ -1,0 +1,58 @@
+:root { --ink: #26354f; --soft: #56647a; --sun: #ffc93c; --sun-deep: #e29d10; --teal: #17807c; --teal-deep: #0d5a58; --tab: #3f7699; --round: 'Fredoka Variable', ui-rounded, system-ui, sans-serif; --pop: cubic-bezier(.25, 1.6, .45, 1); --bubble: 34px 28px 36px 30px / 30px 36px 28px 34px }
+* { box-sizing: border-box }
+html { background: #b0906e; scroll-behavior: smooth }
+body { margin: 0; color: var(--ink); font: 600 19px/1.5 'Nunito Variable', ui-rounded, system-ui, sans-serif; overflow-x: hidden }
+#world { position: fixed; inset: 0; width: 100%; height: 100%; height: 100lvh; touch-action: pan-y; cursor: grab }
+#world:active { cursor: grabbing }
+.flat #world { display: none } .flat { background: url(/bay.jpg) center / cover fixed }
+:focus-visible { outline: 3px solid #1565c0; outline-offset: 3px; border-radius: 12px }
+h1, h2 { font-family: var(--round); font-weight: 600; line-height: 1.06; margin: 0; text-wrap: balance }
+p { margin: 0; text-wrap: pretty }
+
+header { position: fixed; z-index: 5; inset: 0 0 auto; display: flex; align-items: center; gap: 12px; padding: 16px clamp(16px, 3vw, 36px); pointer-events: none }
+header > * { pointer-events: auto }
+.name { display: flex; align-items: center; gap: 9px; margin-right: auto; background: #fff; border-radius: 22px 18px 23px 19px; padding: 5px 18px 5px 7px; font: 600 23px/1 var(--round); color: inherit; text-decoration: none; box-shadow: inset 0 -4px 0 #e3edf4, 0 8px 20px #16283a33 }
+.plain { border: 0; cursor: pointer; background: #fff; color: inherit; font: 500 17px/1 var(--round); padding: 15px 18px; border-radius: 18px 15px 19px 16px; box-shadow: inset 0 -4px 0 #e3edf4, 0 8px 20px #16283a33 }
+.plain[aria-pressed=true] { background: var(--ink); color: #fff; box-shadow: 0 8px 20px #16283a33 }
+
+.get { display: inline-block; border: 0; cursor: pointer; text-decoration: none; color: var(--ink); background: var(--sun); font: 600 24px/1 var(--round); padding: 23px 34px 24px; border-radius: 26px 22px 27px 23px; box-shadow: 0 6px 0 var(--sun-deep), 0 18px 34px #16283a40; transition: transform .25s var(--pop), box-shadow .12s; white-space: nowrap }
+.get:hover { transform: translateY(-3px) scale(1.03) } .get:active { transform: translateY(5px); box-shadow: 0 1px 0 var(--sun-deep) }
+.get.small { font-size: 18px; padding: 14px 19px 15px; border-radius: 18px 15px 19px 16px; box-shadow: 0 4px 0 var(--sun-deep), 0 8px 20px #16283a33 }
+.get.teal { background: var(--teal); color: #fff; font-size: 20px; padding: 17px 25px 18px; box-shadow: 0 5px 0 var(--teal-deep); justify-self: start; border-radius: 20px 17px 21px 18px }
+
+main { position: relative; pointer-events: none }
+main a, main button, .card, #float { pointer-events: auto }
+section { min-height: 150vh; min-height: 150svh; display: grid; align-content: center; justify-items: center; padding: 100px clamp(18px, 7vw, 120px); position: relative }
+.hero { min-height: 100vh; min-height: 100svh; align-content: start; padding-top: clamp(110px, 17vh, 190px); text-align: center; gap: 22px }
+.hero h1, .end h2 { color: #fff; font-size: clamp(46px, 8.2vw, 116px); max-width: 11ch; letter-spacing: -.015em; text-shadow: 0 3px 0 #5b402a59, 0 6px 40px #3a261673 }
+.lead { color: #fff; font-size: clamp(19px, 1.9vw, 25px); max-width: 34em; text-shadow: 0 1px 2px #2d1d10b3, 0 0 22px #2d1d10b3 }
+.left { justify-items: start } .right { justify-items: end }
+.card { background: #fff; border-radius: var(--bubble); padding: 34px 36px 38px; width: min(470px, 100%); display: grid; gap: 15px; box-shadow: inset 0 -8px 0 #e3edf4, 0 24px 60px #16283a4d }
+.card h2 { font-size: clamp(31px, 3.4vw, 44px) }
+.fine, #tally { color: var(--soft); font-size: 17px } #tally:empty { display: none }
+#animals { list-style: none; display: flex; flex-wrap: wrap; gap: 7px; margin: 2px 0 0; padding: 0 }
+#animals li { font: 500 16px/1 var(--round); padding: 9px 13px; border-radius: 13px 11px 14px 10px; background: #eef3f5; color: #5f6d7a; transition: transform .45s var(--pop), background .3s, color .3s }
+#animals .here { background: #d9efbe; color: #2c4d16; transform: rotate(-1.5deg) scale(1.03) } #animals .here:nth-child(even) { transform: rotate(1.5deg) scale(1.03) }
+
+#float { position: absolute; left: clamp(18px, 10vw, 170px); top: 50%; margin-top: -130px; width: min(370px, 72vw); background: #fff; border-radius: 18px; box-shadow: 0 30px 70px #16283a66; overflow: hidden; cursor: grab; touch-action: none; rotate: -2.5deg; transition: rotate .3s var(--pop), scale .3s var(--pop); user-select: none; -webkit-user-select: none }
+#float.held { cursor: grabbing; rotate: 0deg; scale: 1.04 }
+.bar { display: flex; align-items: center; gap: 7px; background: var(--ink); color: #fff; padding: 11px 14px; font: 500 15px/1 var(--round) }
+.bar i { width: 11px; height: 11px; border-radius: 50%; background: #ff7e67 } .bar i + i { background: var(--sun) } .bar i + i + i { background: #7cc04b } .bar span { margin-left: 7px }
+.paper { padding: 24px 26px 32px; display: grid; gap: 12px } .paper b { font: 600 25px/1 var(--round) } .paper u { height: 10px; border-radius: 6px; background: #dbe4ea } .paper .half { width: 55% }
+
+.end { min-height: 110vh; min-height: 110svh; gap: 26px; text-align: center; align-content: start; padding-top: 16vh } .end h2 { font-size: clamp(40px, 6.4vw, 88px); max-width: 13ch; text-shadow: 0 3px 0 #1c465c73, 0 6px 40px #123a5080 }
+.end .lead { text-shadow: 0 1px 3px #0d2c3ed9, 0 0 24px #0d2c3ed9 }
+.end .card { text-align: left; padding: 20px 26px 26px; margin-top: 8vh } summary { cursor: pointer; font: 600 20px/1.3 var(--round) }
+footer { position: relative; text-align: center; padding: 20px; color: #fff; background: var(--ink) }
+
+@media (max-width: 720px) {
+  body { font-size: 18px } #music { display: none }
+  section { min-height: 160svh; align-content: end; padding: 80px 14px 24svh } .hero, .end { min-height: 100svh; align-content: start; padding-top: 118px }
+  .card { padding: 26px 24px 32px; gap: 12px }
+  #float { top: 38%; left: 50%; margin-left: -36vw }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto } *, ::before, ::after { transition: none !important } }
+
+.end .lead { background: var(--ink); text-shadow: none; padding: 12px 24px 13px; border-radius: 20px 17px 21px 18px; font-size: 19px }
+
+@media (min-width: 721px) and (max-width: 1100px) { #float { top: 19%; left: 7vw; margin-top: 0; width: 300px } }

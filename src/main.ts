@@ -1,0 +1,352 @@
+import '@fontsource-variable/fredoka'
+import '@fontsource-variable/nunito'
+import './style.css'
+import { BookOpen, Check, ChevronsLeftRight, Globe, Layers, Minus, Music, Pause, Play, Plus, Settings, Square, Trash2, X } from 'lucide'
+import { $, duration, h, plural, svg } from './dom.ts'
+import { playFilm, SHOTS } from './film.ts'
+import { makeSound } from './music.ts'
+import { dayKey, lastWeek, load, save, streak, travel, type Pad } from './store.ts'
+import { clock, finished, idle, MINUTE, pause, remaining, resume, settle, start } from './timer.ts'
+import { launch, startWindows, toUrl, tuckAll } from './windows.ts'
+import { CITIES, PIECES, WORLD, cityName } from './world/layout.ts'
+import { RETURNS } from './world/creatures.ts'
+import { createWorld, type Mode } from './world/world.ts'
+
+const query = new URLSearchParams(import.meta.env.DEV ? location.search : '')
+const speed = Number(query.get('speed') ?? 1), born = Date.now()
+const now = () => (speed === 1 ? Date.now() : born + (Date.now() - born) * speed)
+
+const data = load()
+if (query.has('minutes')) { data.bay = { ms: Number(query.get('minutes')) * MINUTE, cleared: [] }; data.seen = true }
+const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+const still = () => data.calm ?? reduced.matches
+const applyCalm = () => document.documentElement.classList.toggle('calm', still())
+applyCalm()
+document.documentElement.classList.toggle('desktop', !!window.desktop)
+reduced.addEventListener('change', applyCalm)
+
+const sound = makeSound()
+const here = () => cityName(data.planet.healed), whole = () => data.bay.cleared.length >= PIECES, more = () => whole() && data.planet.healed < CITIES - 1
+const heal = () => data.bay.cleared.length / PIECES
+const world = createWorld($<HTMLCanvasElement>('#world'), {
+  popped(_piece, count) {
+    sound.pop(count)
+    refreshTop()
+    if (count % 25 === 0) sound.grow()
+  },
+  returned(name) { sound.home(); toast(`${name} ${name.startsWith('A ') ? 'has' : 'have'} come home`, 'home') },
+  touched(what, hard) {
+    if (what === 'ball') sound.bounce(hard ?? 0.5)
+    else if (what === 'junk') sound.clank()
+    else if (what === 'ground') sound.click()
+    else sound.hello(what === 'person' || what === 'deer' || what === 'whale')
+  },
+  placed(place) { data.bay.at = place; save(data); if (data.timer.phase !== 'break') toast('Cleaning here next', 'spot') },
+}, still)
+
+// ---- Small messages ----
+function toast(text: string, kind: 'home' | 'spot' | 'note' = 'note') {
+  const t = h('div', { class: `toast ${kind}` }, kind === 'home' ? h('i', {}, 'New') : null, text)
+  $('#toasts').replaceChildren(t)
+  setTimeout(() => { t.classList.add('gone'); setTimeout(() => t.remove(), 400) }, kind === 'spot' ? 1700 : 4200)
+}
+
+// ---- The top of the screen ----
+const fill = h('i'), counted = h('span', { class: 'counted' })
+const sign = h('div', { class: 'sign' }, h('b', {}, here()), h('div', { class: 'meter', role: 'progressbar', 'aria-label': 'Bay healed', 'aria-valuemin': 0, 'aria-valuemax': PIECES }, fill), counted)
+const round = (label: string, icon: typeof X, go: () => void, id?: string) => h('button', { class: 'round', id, 'aria-label': label, 'data-tip': label, onclick: () => { sound.click(); go() } }, svg(icon))
+let inSpace = false
+const planet = round('See the planet', Globe, () => { inSpace = !inSpace; if (inSpace) world.space(); else world.home() })
+$('#top').append(sign, h('div', { class: 'tools' }, planet, round('Before and after', ChevronsLeftRight, compare), round('Launch pads', Layers, openPads), round('Journal', BookOpen, openJournal), round('Music and sound', Music, openSound), round('Settings', Settings, openSettings)))
+function refreshTop() {
+  const n = data.bay.cleared.length
+  fill.style.width = `${(n / PIECES) * 100}%`
+  sign.querySelector('b')!.textContent = here()
+  counted.textContent = n >= PIECES ? 'Fully healed' : `${n} of ${PIECES} cleared`
+  sign.querySelector('.meter')!.setAttribute('aria-valuenow', String(n))
+  sound.set({ heal: heal() })
+}
+
+// ---- The panel at the bottom ----
+let summary: { pieces: number; ms: number; done: boolean; home: string[] } | null = null
+let piecesAtStart = data.bay.cleared.length, shown = '', face: HTMLElement | null = null, ringEl: SVGCircleElement | null = null
+const RING = 2 * Math.PI * 19
+
+function stepper(label: string, value: number, low: number, high: number, set: (v: number) => void) {
+  const box = h('input', { type: 'number', min: low, max: high, value, inputmode: 'numeric', 'aria-label': `${label}, in minutes` })
+  const put = (v: number) => { const n = Math.min(high, Math.max(low, Math.round(v) || low)); box.value = String(n); set(n) }
+  const by = (d: number) => { const v = Number(box.value) || low, s = d > 0 ? (v < 5 ? 1 : 5) : v <= 5 ? 1 : 5; put(v % s ? (d > 0 ? Math.ceil(v / s) : Math.floor(v / s)) * s : v + d * s); sound.click() }
+  box.addEventListener('change', () => put(Number(box.value)))
+  return h('div', { class: 'stepper' }, h('span', {}, label), h('div', {}, h('button', { type: 'button', 'aria-label': `Shorter ${label.toLowerCase()}`, onclick: () => by(-1) }, svg(Minus)), box, h('button', { type: 'button', 'aria-label': `Longer ${label.toLowerCase()}`, onclick: () => by(1) }, svg(Plus))), h('small', {}, 'min'))
+}
+function setup() {
+  const task = h('input', { class: 'task', type: 'text', maxlength: 80, placeholder: 'What are you working on?', 'aria-label': 'What are you working on?', value: data.task, autocomplete: 'off' })
+  task.addEventListener('input', () => { data.task = task.value; save(data) })
+  const pads = h('div', { class: 'pads', role: 'group', 'aria-label': 'Launch pad to open when you start' })
+  if (window.desktop) pads.append(...data.pads.map((p) => h('button', { type: 'button', class: 'pad', style: `--c:${p.color}`, 'aria-pressed': String(data.pad === p.id), onclick: (e: Event) => {
+    data.pad = data.pad === p.id ? '' : p.id; save(data); sound.click()
+    pads.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === e.currentTarget && data.pad === p.id)))
+  } }, h('i'), p.name)))
+  return h('form', { class: 'card setup', 'data-tab': whole() ? `${here()} thanks you` : `${here()} needs you`, onsubmit: (e: Event) => { e.preventDefault(); (document.activeElement as HTMLElement)?.blur(); begin() } },
+    task,
+    h('div', { class: 'times' }, stepper('Focus', data.focus, 1, 180, (v) => { data.focus = v; save(data) }), stepper('Break', data.rest, 1, 60, (v) => { data.rest = v; save(data) }), h('button', { class: 'big', type: 'submit' }, svg(Play), 'Start')),
+    pads.childElementCount ? pads : null,
+    more() ? h('button', { type: 'button', class: 'plain onward', onclick: onward }, `Go to ${cityName(data.planet.healed + 1)}`) : null)
+}
+function running() {
+  const t = data.timer, rest = t.phase === 'break'
+  const ns = 'http://www.w3.org/2000/svg', s = document.createElementNS(ns, 'svg'), back = document.createElementNS(ns, 'circle')
+  ringEl = document.createElementNS(ns, 'circle')
+  s.setAttribute('viewBox', '0 0 44 44'); s.setAttribute('aria-hidden', 'true')
+  for (const c of [back, ringEl]) { c.setAttribute('cx', '22'); c.setAttribute('cy', '22'); c.setAttribute('r', '19'); s.append(c) }
+  ringEl.setAttribute('stroke-dasharray', String(RING))
+  face = h('strong', { class: 'clock', role: 'timer', 'aria-label': 'Time left' })
+  const button = h('button', { class: 'round solid', 'aria-label': t.running ? 'Pause' : 'Resume', onclick: toggle }, svg(t.running ? Pause : Play))
+  return h('div', { 'data-tab': !t.running ? 'Paused' : rest ? 'Break' : 'Focus', class: `card pill ${rest ? 'rest' : ''} ${t.running ? '' : 'held'}` }, s, h('div', { class: 'what' }, face, h('span', {}, rest ? 'Tap the beach to throw a ball' : t.task || 'Cleaning up the bay')), button,
+    h('button', { class: 'round', 'aria-label': rest ? 'End break' : 'End session', 'data-tip': rest ? 'End break' : 'End and keep your progress', onclick: () => stop() }, svg(rest ? X : Square)))
+}
+function report() {
+  const s = summary!
+  const title = whole() && s.pieces ? `You healed ${here()}!` : s.done ? 'Look what you did!' : 'Every bit counts.'
+  return h('div', { class: 'card report', 'data-tab': s.done ? 'All done' : 'Session ended' }, h('h2', { tabindex: -1 }, title),
+    h('p', {}, h('b', {}, duration(s.ms)), ' of focus', s.pieces ? ', and ' : '.', s.pieces ? h('b', {}, `${plural(s.pieces, 'piece')} of junk`) : null, s.pieces ? ' gone for good.' : null),
+    s.home.length ? h('p', { class: 'came' }, `Came home: ${s.home.join(', ')}`) : null,
+    more() ? h('p', {}, `Stay as long as you like. ${cityName(data.planet.healed + 1)} is waiting when you’re ready.`) : null,
+    h('div', { class: 'choices' }, more() ? h('button', { class: 'big', onclick: onward }, `Go to ${cityName(data.planet.healed + 1)}`) : null, h('button', { class: 'big teal', onclick: rest }, `Take a ${data.rest} min break`), h('button', { class: 'plain', onclick: () => { summary = null; draw() } }, 'Done')))
+}
+/** Flies up, crosses the planet and comes down over the next city. */
+let flying = false
+async function onward() {
+  if (flying || data.timer.phase !== 'idle' || !travel(data)) return
+  flying = true; summary = null; save(data)
+  sound.start()
+  const veil = h('div', { class: 'veil', role: 'status' }, h('b', {}, here())), wait = (ms: number) => new Promise((f) => setTimeout(f, still() ? 0 : ms))
+  world.space()
+  await wait(1500)
+  document.body.append(veil)
+  await wait(900)
+  world.healedCities = data.planet.healed
+  settleIn(true)
+  await wait(900)
+  veil.classList.add('gone')
+  setTimeout(() => veil.remove(), still() ? 0 : 900)
+  flying = false
+}
+function draw() {
+  const t = data.timer, key = summary ? 'report' : t.phase === 'idle' ? 'setup' : `${t.phase}${t.running}`
+  if (key === shown) return
+  const refocus = $('#dock').contains(document.activeElement)
+  shown = key; face = ringEl = null
+  const el = summary ? report() : t.phase === 'idle' ? setup() : running()
+  $('#dock').replaceChildren(el)
+  document.body.dataset.phase = summary ? 'report' : t.phase === 'idle' ? 'idle' : t.running ? t.phase : 'paused'
+  if (summary) el.querySelector<HTMLElement>('h2')!.focus({ preventScroll: true })
+  else if (refocus && t.phase !== 'idle') el.querySelector<HTMLElement>('button')?.focus({ preventScroll: true })
+  world.lift = summary ? 0.12 : t.phase === 'idle' ? (innerWidth < 640 ? 0.13 : 0.09) : 0.03
+  const mode: Mode = t.phase === 'idle' ? 'idle' : t.running ? t.phase : 'paused'
+  world.setMode(mode)
+  sound.set({ mood: mode })
+  window.desktop?.running(t.running)
+  paintClock()
+}
+function paintClock() {
+  const t = data.timer
+  if (t.phase === 'idle') { document.title = 'Wildback'; return }
+  const left = remaining(t, now()), text = clock(left)
+  if (face && face.textContent !== text) face.textContent = text
+  ringEl?.setAttribute('stroke-dashoffset', String(-RING * (1 - left / t.total)))
+  document.title = `${text} ${t.phase === 'break' ? 'Break' : t.task || 'Focus'}`
+}
+
+// ---- The session itself ----
+let cameHome: string[] = []
+function begin() {
+  sound.wake()
+  piecesAtStart = data.bay.cleared.length; cameHome = []; summary = null; inSpace = false
+  data.timer = start('focus', data.focus, now(), data.task.trim())
+  save(data); draw(); world.begin(); sound.start()
+  const pad = data.pads.find((p) => p.id === data.pad)
+  if (pad && window.desktop) setTimeout(() => void launch(pad).then((bad) => { if (bad.length) toast(`Could not open ${bad.join(', ')}`) }), still() ? 0 : 900)
+}
+function toggle() {
+  const t = data.timer
+  if (t.phase === 'idle') return
+  count()
+  data.timer = data.timer.running ? pause(data.timer, now()) : resume(data.timer, now())
+  if (data.timer.running) sound.resume(); else sound.pause()
+  save(data); draw()
+}
+/** Turns the time that has passed since the last look into cleared junk and history. */
+function count() {
+  const { timer, earned } = settle(data.timer, now())
+  data.timer = timer
+  if (!earned) return
+  data.bay.ms += earned
+  const day = dayKey(Date.now())
+  data.days[day] = (data.days[day] ?? 0) + earned
+  while (data.bay.cleared.length < Math.min(PIECES, Math.floor(data.bay.ms / MINUTE))) {
+    const id = world.clearOne()
+    if (id === null) break
+    data.bay.cleared.push(id)
+    data.bay.at = world.place
+    const back = RETURNS.find((r) => r.at === data.bay.cleared.length)
+    if (back) cameHome.push(back.name)
+  }
+  world.minute = (data.bay.ms % MINUTE) / MINUTE
+}
+function stop(done = false) {
+  count()
+  const t = data.timer
+  if (t.phase === 'break') {
+    data.timer = idle(); summary = null
+    sound.grow(); world.home()
+    if (done) notify('Break’s over', 'The bay is ready when you are.')
+  } else {
+    const ms = t.credited, pieces = data.bay.cleared.length - piecesAtStart
+    data.timer = idle()
+    if (ms >= 1000) { data.sessions.unshift({ at: Date.now(), task: t.task, ms, done, pieces }); data.sessions.length = Math.min(data.sessions.length, 500) }
+    summary = ms >= MINUTE ? { ms, pieces, done, home: cameHome } : null
+    if (done) { sound.finish(); world.celebrate(data.bay.cleared.length >= PIECES && pieces > 0); tuckAll(true); notify('Focus finished', `${duration(ms)} done. Come and see the bay.`) } else { sound.pause(); world.home() }
+  }
+  save(data); draw()
+}
+function rest() {
+  summary = null
+  data.timer = start('break', data.rest, now())
+  save(data); draw(); sound.rest(); tuckAll(true)
+  world.home()
+}
+function notify(title: string, body: string) {
+  if (window.desktop && (document.hidden || !document.hasFocus())) { const n = new Notification(title, { body, silent: true }); n.onclick = () => window.focus() }
+}
+let saved = 0
+function tick() {
+  if (data.timer.phase === 'idle' || filming) return
+  count()
+  if (finished(data.timer, now())) stop(true)
+  else { paintClock(); if (Date.now() - saved > 5000) { saved = Date.now(); save(data) } }
+}
+setInterval(tick, 200)
+window.desktop?.onTick(tick) // the Mac app keeps this coming even while the window is hidden
+addEventListener('pagehide', () => { count(); data.timer = pause(data.timer, now()); save(data) })
+document.addEventListener('visibilitychange', () => { sound.set({ away: document.hidden }); tick() })
+
+// ---- Panels ----
+function panel(title: string, ...body: (Node | null)[]) {
+  const d = h('dialog', { class: 'panel', 'aria-label': title }, h('header', {}, h('h2', {}, title), h('button', { class: 'round', 'aria-label': 'Close', onclick: () => shut() }, svg(X))), h('div', { class: 'body' }, ...body.filter((b) => !!b) as Node[]))
+  const shut = () => { d.classList.add('leaving'); setTimeout(() => { d.close(); d.remove() }, still() ? 0 : 170) }
+  d.addEventListener('cancel', (e) => { e.preventDefault(); shut() })
+  d.addEventListener('click', (e) => { if (e.target === d) shut() })
+  document.body.append(d)
+  d.showModal()
+  return { d, shut }
+}
+function toggleRow(label: string, note: string, on: boolean, set: (v: boolean) => void) {
+  const box = h('input', { type: 'checkbox', role: 'switch', checked: on })
+  box.addEventListener('change', () => { set(box.checked); save(data); sound.click() })
+  return h('label', { class: 'row' }, h('span', {}, label, h('small', {}, note)), box)
+}
+function openSound() {
+  sound.wake()
+  const range = h('input', { type: 'range', min: 0, max: 100, value: Math.round(data.music * 100), 'aria-label': 'Music volume' })
+  range.addEventListener('input', () => { data.music = Number(range.value) / 100; sound.set({ volume: data.music }); save(data) })
+  panel('Music and sound', h('label', { class: 'row' }, h('span', {}, 'Music', h('small', {}, 'It grows fuller as the bay heals')), range),
+    toggleRow('Sounds', 'Waves, birds, pops and the finish', data.sounds, (v) => { data.sounds = v; sound.set({ sounds: v }) }))
+}
+function openSettings() {
+  const { shut } = panel('Settings',
+    toggleRow('Less motion', 'Swaps the big swoops and bursts for gentle changes', still(), (v) => { data.calm = v; applyCalm() }),
+    h('div', { class: 'row' }, h('span', {}, 'Opening film', h('small', {}, data.timer.phase === 'idle' ? 'See how it all began' : 'You can watch it when your session ends')), h('button', { class: 'plain', disabled: data.timer.phase !== 'idle', onclick: () => { shut(); setTimeout(() => void film(), 200) } }, 'Watch again')),
+    h('div', { class: 'keys' }, h('h3', {}, 'Keys'), ...[['Space', 'Start or pause'], ['Arrows', 'Look around'], ['+  −', 'Zoom'], ['G', 'See the planet'], ['M', 'Music on or off'], ['Shift + drag', 'Move across the bay']].map(([k, v]) => h('p', {}, h('kbd', {}, k), v))))
+}
+function openJournal() {
+  const week = lastWeek(data.days, Date.now()), most = Math.max(MINUTE * 30, ...week.map((d) => d.ms)), total = Object.values(data.days).reduce((a, b) => a + b, 0), run = streak(data.days, Date.now()), n = data.bay.cleared.length, all = data.planet.healed * PIECES + n
+  const stat = (v: string, l: string, c: string) => h('div', { class: 'stat', style: `--c:${c}` }, h('b', {}, v), l)
+  panel('Journal',
+    h('div', { class: 'stats' }, stat(String(run), run === 1 ? 'day in a row' : 'days in a row', '#ff8f6b'), stat(duration(total), 'focused in all', '#ffc93c'), stat(String(n), 'junk cleared', '#8fce4e')),
+    h('div', { class: 'week', role: 'img', 'aria-label': `Last 7 days: ${week.map((d) => `${new Date(d.t).toLocaleDateString('en', { weekday: 'long' })} ${duration(d.ms)}`).join(', ')}` }, ...week.map((d, i) => h('div', { class: i === 6 ? 'today' : '' }, h('span', {}, d.ms >= MINUTE ? duration(d.ms) : ''), h('i', { style: `height:${d.ms ? Math.max(5, (d.ms / most) * 84) : 3}px` }), new Date(d.t).toLocaleDateString('en', { weekday: 'short' })))),
+    h('h3', {}, 'The whole planet'),
+    h('div', { class: 'meter', role: 'img', 'aria-label': `${all} of ${WORLD} pieces cleared` }, h('i', { style: `width:${Math.max(all ? 1.5 : 0, (all / WORLD) * 100)}%` })),
+    h('p', { class: 'whole' }, `${data.planet.healed + (whole() ? 1 : 0)} of ${CITIES} cities healed. ${all.toLocaleString('en')} of ${WORLD.toLocaleString('en')} pieces, one a minute, so about ${Math.ceil((WORLD - all) / 60)} hours to go.`),
+    h('h3', {}, 'Who has come home'),
+    h('div', { class: 'animals' }, ...RETURNS.map((r) => h('span', { class: n >= r.at ? 'here' : '' }, n >= r.at ? svg(Check) : null, n >= r.at ? r.name : `At ${r.at} pieces`))),
+    h('h3', {}, 'Sessions'),
+    data.sessions.length ? h('ul', { class: 'sessions' }, ...data.sessions.slice(0, 40).map((s) => h('li', {}, h('span', {}, s.task || 'Focus', h('small', {}, new Date(s.at).toLocaleString('en', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))), h('b', {}, s.ms < MINUTE ? 'Under 1m' : duration(s.ms))))) : h('p', { class: 'none' }, 'Your first session will show up here.'))
+}
+function openPads() {
+  const list = h('div', { class: 'padlist' }), colors = ['#ffc93c', '#ff7e67', '#8fce4e', '#3fb8c4', '#a78be0', '#ff9fb5']
+  const fresh = () => { save(data); if (data.timer.phase === 'idle' && !summary) { shown = ''; draw() } show() }
+  const one = (p: Pad) => {
+    const site = h('input', { type: 'text', placeholder: 'Add a website, like notion.so', 'aria-label': `Add a website to ${p.name}`, spellcheck: 'false' }), oops = h('small', { class: 'oops', role: 'alert' })
+    const name = h('input', { class: 'padname', value: p.name, maxlength: 24, 'aria-label': 'Launch pad name' })
+    name.addEventListener('change', () => { p.name = name.value.trim() || 'Untitled'; fresh() })
+    const chip = (label: string, drop: () => void) => h('span', { class: 'chip' }, label, h('button', { 'aria-label': `Remove ${label}`, onclick: () => { drop(); fresh() } }, svg(X)))
+    return h('section', { class: 'padcard', style: `--c:${p.color}` },
+      h('div', { class: 'padhead' }, name, window.desktop ? h('button', { class: 'plain', onclick: () => { shut(); void launch(p).then((bad) => { if (bad.length) toast(`Could not open ${bad.join(', ')}`) }) } }, 'Open now') : null, h('button', { class: 'round small', 'aria-label': `Delete ${p.name}`, onclick: () => { data.pads = data.pads.filter((o) => o !== p); if (data.pad === p.id) data.pad = ''; fresh() } }, svg(Trash2))),
+      h('div', { class: 'chips' }, ...p.sites.map((s) => chip(s.name, () => { p.sites = p.sites.filter((o) => o !== s) })), ...p.apps.map((a) => chip(`${a.name} (Mac app)`, () => { p.apps = p.apps.filter((o) => o !== a) }))),
+      h('form', { onsubmit: (e: Event) => { e.preventDefault(); const url = toUrl(site.value); if (!url) { oops.textContent = 'That doesn’t look like a website address.'; return } p.sites.push({ name: new URL(url).hostname.replace(/^www\./, ''), url }); fresh() } }, site, h('button', { class: 'plain' }, 'Add'),
+        window.desktop ? h('button', { class: 'plain', type: 'button', onclick: async () => { const a = await window.desktop!.chooseApp(); if (a && !p.apps.some((o) => o.path === a.path)) { p.apps.push(a); fresh() } } }, 'Add a Mac app') : null), oops)
+  }
+  const show = () => list.replaceChildren(...data.pads.map(one), h('button', { class: 'plain wide', onclick: () => { data.pads.push({ id: crypto.randomUUID(), name: 'New pad', color: colors[data.pads.length % 6], sites: [], apps: [] }); fresh(); const all = list.querySelectorAll<HTMLInputElement>('.padname'); all[all.length - 1].select() } }, svg(Plus), 'New launch pad'))
+  const { shut } = panel('Launch pads', h('p', { class: 'lead' }, 'Pick a pad before you start and everything in it opens for you. Websites float over the bay. Mac apps open on their own.'), window.desktop ? null : h('p', { class: 'lead' }, 'Floating windows only work in the Mac app.'), list)
+  show()
+}
+function compare() {
+  const box = $('#compare')
+  if (!box.hidden) return
+  world.home(); inSpace = false
+  const line = h('div', { class: 'split' }), range = h('input', { type: 'range', min: 0, max: 100, value: 50, 'aria-label': 'Slide between day one and now' })
+  const move = () => { const v = Number(range.value) / 100; world.compare = v; line.style.left = `${v * 100}%` }
+  const end = () => { box.hidden = true; box.replaceChildren(); world.compare = null; document.body.classList.remove('comparing'); removeEventListener('keydown', esc) }
+  const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') end() }
+  range.addEventListener('input', move); addEventListener('keydown', esc)
+  box.replaceChildren(line, h('b', { class: 'then' }, 'Day one'), h('b', { class: 'today' }, 'Now'), range, h('button', { class: 'big', onclick: end }, 'Done'))
+  box.hidden = false
+  document.body.classList.add('comparing')
+  move(); range.focus()
+}
+
+// ---- Keys ----
+addEventListener('keydown', (e) => {
+  const at = e.target as HTMLElement
+  if (filming || e.metaKey || e.ctrlKey || e.altKey || at.closest?.('input, dialog, webview') || !$('#compare').hidden) return
+  if (e.key === ' ' && !at.closest?.('button')) { e.preventDefault(); if (e.repeat) return; if (data.timer.phase === 'idle') begin(); else toggle() }
+  else if (e.key === 'g') planet.click()
+  else if (e.key === 'm') { data.music = data.music ? 0 : 0.6; sound.wake(); sound.set({ volume: data.music }); save(data); toast(data.music ? 'Music on' : 'Music off') }
+  else if (world.key(e.key)) e.preventDefault()
+})
+// the menus fade back while you work, and return when you reach for them
+let quiet = 0
+const stir = () => { document.body.classList.remove('settled'); clearTimeout(quiet); quiet = window.setTimeout(() => { if (data.timer.phase === 'focus' && data.timer.running) document.body.classList.add('settled') }, 5000) }
+for (const e of ['pointermove', 'pointerdown', 'keydown'] as const) addEventListener(e, stir)
+for (const e of ['pointerdown', 'keydown'] as const) addEventListener(e, () => sound.wake(), { once: true })
+
+// ---- Opening ----
+let filming = false
+async function film() {
+  filming = true
+  sound.wake()
+  await playFilm(world, sound, still)
+  filming = false
+  data.seen = true
+  save(data)
+  settleIn(false)
+}
+function settleIn(fromSpace: boolean) {
+  world.gift('keep')
+  world.load(data.bay.cleared, data.bay.at)
+  world.minute = (data.bay.ms % MINUTE) / MINUTE
+  shown = ''
+  sound.set({ volume: data.music, sounds: data.sounds, heal: heal(), mood: 'idle' })
+  world.enter(fromSpace)
+  refreshTop(); draw()
+}
+if (query.has('minutes')) { world.load([]); while (data.bay.cleared.length < Math.min(PIECES, Number(query.get('minutes')))) data.bay.cleared.push(world.clearOne()!) }
+startWindows()
+if (query.has('healed')) data.planet.healed = Number(query.get('healed'))
+if (data.planet.healed) world.healedCities = data.planet.healed
+sound.set({ volume: data.music, sounds: data.sounds, heal: heal() })
+if (window.desktop) sound.wake()
+if (data.seen) settleIn(true)
+else { refreshTop(); void film() }
+if (import.meta.env.DEV) Object.assign(window, { world, data, sound, SHOTS })
