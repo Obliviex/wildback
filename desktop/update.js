@@ -75,6 +75,8 @@ function bundle() {
   return !own.endsWith('.app') || own.includes('/AppTranslocation/') || own.startsWith('/Volumes/') ? null : own
 }
 const canReplace = async () => { const own = bundle(); return !!own && disk.access(path.dirname(own), fs.constants.W_OK).then(() => true, () => false) }
+/** Electron's own file functions stumble over the packed files inside an app, so the system does this. */
+const clear = (at) => sh('/bin/rm', ['-rf', at])
 const plist = async (at, key) => (await sh('/usr/bin/plutil', ['-extract', key, 'raw', path.join(at, 'Contents/Info.plist')])).stdout.trim()
 
 /** Swaps in the new app. If anything goes wrong the current one stays as it was. */
@@ -94,7 +96,7 @@ async function swap({ version, file }) {
     await disk.rename(own, old)
     try { await disk.rename(fresh, own) } catch (e) { await disk.rename(old, own); throw e }
   } catch (e) {
-    if (fs.existsSync(own)) await disk.rm(stage, { recursive: true, force: true }).catch(() => {}) // never while it holds the only copy
+    if (fs.existsSync(own)) await clear(stage).catch(() => {}) // never while it holds the only copy
     throw e
   } finally {
     if (mounted) await sh('/usr/bin/hdiutil', ['detach', '-force', mount]).catch(() => {})
@@ -118,7 +120,7 @@ async function tidy() {
   const own = bundle()
   if (!own) return
   const dir = path.dirname(own)
-  for (const f of await disk.readdir(dir)) if (f.startsWith(STAGE) && fs.existsSync(path.join(dir, f, 'old.app'))) await disk.rm(path.join(dir, f), { recursive: true, force: true })
+  for (const f of await disk.readdir(dir)) if (f.startsWith(STAGE) && fs.existsSync(path.join(dir, f, 'old.app'))) await clear(path.join(dir, f))
 }
 
 /** Before the window opens: puts in a version that was fetched last time. True means the app is on its way out to reopen. */
