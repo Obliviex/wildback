@@ -70,7 +70,7 @@ vec3 foot(float turns){
 /** Which part a point belongs to: x is the part, y the side of the body. */
 export const TORSO = 0, LEG = 1, SKIRT = 2, ARM = 3, HEAD = 5, MOUTH = 6, EYE = 7
 export const REACH = 0.33
-const PERSON = /* glsl */ `attribute vec4 aLimb, aStep; attribute vec2 aMood;
+const PERSON = /* glsl */ `attribute vec4 aLimb, aStep; attribute vec4 aMood;
 ${COMMON}
 const float HIP = .9, KNEE = .49, ANKLE = .085;
 vec3 leg(vec3 p, float side, float turns, float walk, float sit, float drop, float idle){
@@ -116,6 +116,7 @@ vec3 pose(vec3 p){
       if (part == ${MOUTH}.) p.y = 1.5285 + (p.y - 1.5285) * (.3 + talk * (.4 + abs(sin(t * 8.3 + seed) * sin(t * 5.1 + seed * 3.)) * 1.9));
       if (part == ${EYE}.) p.y = 1.6095 + (p.y - 1.6095) * mix(1., .12, step(.965, fract(t * .27 + seed)));
       float look = sin(t * .43 + seed) * sin(t * .19 + seed * 2.) * .7 * still * (1. - talk * .75) * (1. - wave);
+      look = mix(look, aMood.z + sin(t * .7 + seed) * .05, aMood.w); // eyes on whoever they are talking to
       p = swing(p, 1.44, 0., -.02 * walk + sin(t * 2.7 + seed) * sin(t * 1.1 + seed) * .09 * talk + (.12 * sin(t * .31 + seed * 3.)) * still * (1. - talk));
       p.x += (p.y - 1.44) * sin(t * .9 + seed) * .07 * (talk + still * .4);
       p = spin(p, 0., look + hips * .3);
