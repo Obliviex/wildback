@@ -48,13 +48,13 @@ document.addEventListener('visibilitychange', () => { if (playing) sound.set({ v
 // ---- Scrolling flies the camera from stop to stop ----
 type View = { x: number; z: number; yaw: number; pitch: number; dist: number }
 const STOPS: View[] = [
-  { x: 2, z: 0, yaw: 0.32, pitch: 0.2, dist: 92 },
-  { x: 4, z: 3, yaw: 0.5, pitch: 0.24, dist: 40 },
-  { x: -8, z: 0, yaw: 0.1, pitch: 0.22, dist: 58 },
-  { x: -17, z: 9, yaw: 0.45, pitch: 0.14, dist: 26 },
-  { x: 26, z: 4, yaw: -0.35, pitch: 0.17, dist: 30 },
-  { x: 0, z: 0, yaw: 0.6, pitch: 0.75, dist: 1250 },
-  { x: 2, z: 0, yaw: 0.25, pitch: 0.2, dist: 100 },
+  { x: 2, z: 0, yaw: 0.32, pitch: 0.15, dist: 56 },
+  { x: 4, z: 3, yaw: 0.5, pitch: 0.18, dist: 27 },
+  { x: -8, z: 0, yaw: 0.1, pitch: 0.17, dist: 40 },
+  { x: -17, z: 9, yaw: 0.45, pitch: 0.12, dist: 17 },
+  { x: 26, z: 4, yaw: -0.35, pitch: 0.14, dist: 20 },
+  { x: 0, z: 0, yaw: 0.6, pitch: 0.75, dist: 2250 },
+  { x: 2, z: 0, yaw: 0.25, pitch: 0.15, dist: 62 },
 ]
 const parts = [...document.querySelectorAll<HTMLElement>('main > section')]
 let queued = false, last = -1
