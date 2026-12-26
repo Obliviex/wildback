@@ -59,8 +59,8 @@ function fallen() {
 }
 /** Pale weathered stones with flat faces. */
 function stone(seed: number) {
-  const g = new IcosahedronGeometry(1, 1), p = g.attributes.position, v = new Vector3(), a = new Color(seed % 2 ? '#c6b7a2' : '#aea2a0'), c = new Color(), col = new Float32Array(p.count * 3)
-  for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const k = 0.74 + noise(v.x * 1.5 + seed * 7, v.y * 1.5, v.z * 1.5 + seed) * 0.52; v.multiplyScalar(k); v.y = Math.max(-0.25, v.y * 0.62); p.setXYZ(i, v.x * 1.15, v.y, v.z * 0.9); c.copy(a).multiplyScalar(0.84 + Math.max(0, v.y) * 0.35).toArray(col, i * 3) }
+  const g = new IcosahedronGeometry(1, 2), p = g.attributes.position, v = new Vector3(), a = new Color(seed % 2 ? '#c6b7a2' : '#aea2a0'), c = new Color(), col = new Float32Array(p.count * 3)
+  for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const k = 0.70 + noise(v.x * 1.5 + seed * 7, v.y * 1.5, v.z * 1.5 + seed) * 0.52 + noise(v.x * 4 + seed, v.y * 4, v.z * 4) * 0.13; v.multiplyScalar(k); v.y = Math.max(-0.25, v.y * 0.62); p.setXYZ(i, v.x * 1.15, v.y, v.z * 0.9); c.copy(a).multiplyScalar(0.84 + Math.max(0, v.y) * 0.35).toArray(col, i * 3) }
   g.setAttribute('color', new BufferAttribute(col, 3)); g.deleteAttribute('uv'); g.computeVertexNormals()
   return g
 }
@@ -84,7 +84,7 @@ export function makePlants() {
   const leafyShadow = shadowMaterial({ grows: 'plant', sway: 0.012, leaves: true })
   const barky = material({ grows: 'plant', sway: 0.012, bark: true }), barkyShadow = shadowMaterial({ grows: 'plant', sway: 0.012 })
   const grassy = material({ grows: 'plant', sway: 0.16 }, { side: DoubleSide }), fronds = material({ grows: 'plant', sway: 0.012 }, { side: DoubleSide }), frondShadow = shadowMaterial({ grows: 'plant', sway: 0.012 })
-  const LEAFY = 62, loose = material({ grows: 'plant', sway: 0.012, leaves: true, fine: LEAFY }, { side: DoubleSide }), stiff = material({ grows: 'plant', sway: 0.03 }, { side: DoubleSide })
+  const CLOSE = 24, dainty = material({ grows: 'plant', sway: 0.012, leaves: true, fine: CLOSE }, { side: DoubleSide }), LEAFY = 62, loose = material({ grows: 'plant', sway: 0.012, leaves: true, fine: LEAFY }, { side: DoubleSide }), stiff = material({ grows: 'plant', sway: 0.03 }, { side: DoubleSide })
   const spawn = (g: BufferGeometry, mat: typeof leafy, list: Put[], shadow?: ReturnType<typeof shadowMaterial>, reach?: number, from = 0, sharp = from > 0) => {
     if (!list.length) return
     const mesh = new InstancedMesh(g.clone(), mat, list.length), start = new Float32Array(list.length)
@@ -101,8 +101,8 @@ export function makePlants() {
   const bloom = plan.grove.bloom.map((c) => '#' + new Color(c).lerp(new Color('#b9a892'), 0.16).getHexString())
   const PINE = ['#36493a', '#6d7a45'], OAK = ['#3e4f38', '#7f8a48'], CYPRESS = ['#2f4438', '#566b41'], BARK = '#a3979a'
   // two or three different trees of every kind
-  type Model = { middle: BufferGeometry; leaf?: BufferGeometry; wood: BufferGeometry; /** A plainer copy for when it is far off. */ far?: { middle: BufferGeometry; wood: BufferGeometry } }
-  const grown = (g: Grown, n: number, leaf: Parameters<typeof leaves>[2], [low, high]: string[], bark: string, seed: number): Model => ({ middle: core(g.clumps, low, high, seed), leaf: leaves(g.clumps, n, leaf, low, high, seed), wood: wood(g.limbs, bark, seed), far: { middle: core(g.clumps, low, high, seed, 1.02, 1), wood: wood(g.limbs, bark, seed, 0, true) } })
+  type Model = { middle: BufferGeometry; leaf?: BufferGeometry; /** Smaller leaves that fill the gaps when you stand close. */ sprigs?: BufferGeometry; wood: BufferGeometry; /** A plainer copy for when it is far off. */ far?: { middle: BufferGeometry; wood: BufferGeometry } }
+  const grown = (g: Grown, n: number, leaf: Parameters<typeof leaves>[2], [low, high]: string[], bark: string, seed: number): Model => ({ middle: core(g.clumps, low, high, seed), leaf: leaves(g.clumps, n, leaf, low, high, seed), sprigs: leaves(g.clumps, Math.round(n * 1.5), { ...leaf, long: leaf.long * 0.62, wide: leaf.wide * 0.7, out: Math.min(1, leaf.out + 0.18) }, low, high, seed + 50), wood: wood(g.limbs, bark, seed), far: { middle: core(g.clumps, low, high, seed, 1.02, 1), wood: wood(g.limbs, bark, seed, 0, true) } })
   const palms = [1, 2].map(palm)
   const kinds = {
     oak: [1, 2, 3].map((n) => grown(oak(n), 1150, { long: 0.3, wide: 0.085, out: 0.32, droop: 0.1 }, OAK, BARK, n)),
@@ -156,6 +156,7 @@ export function makePlants() {
     const near = g.far ? LEAFY : undefined
     spawn(g.middle, k === 'palm' ? fronds : leafy, list, k === 'palm' ? frondShadow : leafyShadow, near, 0, !!g.far)
     if (g.leaf) spawn(g.leaf, loose, list, undefined, LEAFY, 0, true)
+    if (g.sprigs) spawn(g.sprigs, dainty, list, undefined, CLOSE, 0, true)
     spawn(g.wood, barky, bare, barkyShadow, near, 0, !!g.far)
     if (g.far) { spawn(g.far.middle, leafy, list, leafyShadow, undefined, LEAFY); spawn(g.far.wood, barky, bare, undefined, 130, LEAFY) }
     if (k === 'palm') spawn(palms[n].fruit, leafy, bare, undefined, 80)
@@ -177,7 +178,7 @@ export function makePlants() {
     if (d < 5 || Math.hypot(x, z) > 118 || roadDistance(x, z) < 1.7 + size || blocked(x, z, size) || Math.abs(x - streamX(z)) < 2 || Math.hypot(x - PLAZA.x, z - PLAZA.z) < 7.5 || noise(x * 0.09 + 60, 3, z * 0.09) < 0.45) continue
     rocks[i % 3].push(stand(x, z, height(x, z), rand() * 6.3, size)); if (size > 0.3) OBSTACLES.push({ x, z, r: size })
   }
-  const rocky = material()
+  const rocky = material({ rock: true })
   rocks.forEach((list, n) => { const mesh = new InstancedMesh(stone(n + 1), rocky, list.length); list.forEach((m, i) => mesh.setMatrixAt(i, m)); mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; group.add(mesh); thin(mesh, list, () => true, 90) })
   // reeds crowd the stream, and gather in loose stands behind the beach
   const tall: Put[] = [], rust: Put[] = [], agave: Put[] = [], pears: Put[] = []

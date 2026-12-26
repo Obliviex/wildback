@@ -129,7 +129,7 @@ export function makeTown() {
     for (let i = 0; i < 14; i++) BEDS.push({ x: RUIN.x + (r() - 0.5) * 9, z: RUIN.z + (r() - 0.5) * 9, h: height(RUIN.x, RUIN.z), size: 0.7 + r() * 0.4, kind: 'flowers', start: 0.3 + r() * 0.4 })
   }
 
-  s.as('plain')
+  s.as('rock')
 
   // rocks: pale stones in the grass, darker ledges at the waterline
   for (let i = 0, n = 0; i < 5000 && n < 230; i++) {

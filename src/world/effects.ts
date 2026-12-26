@@ -188,17 +188,24 @@ export function makeEffects() {
 }
 
 export function makeClouds() {
-  const r = rng(31), puffy = (seed: number, c: string) => { const s = new Shape(), k = rng(seed); for (let i = 0; i < 8; i++) s.ball(c, [(i - 3.5) * 1.5, k() * 1.2 + Math.sin((i / 7) * 3.14) * 1.4, (k() - 0.5) * 2.6], [1.7 + k() * 1.1, 1.2 + k() * 0.8, 1.5 + k() * 0.9]); return s.build() }
-  const group = new Group(), mk = (g: ReturnType<typeof puffy>, n: number, glow = '#000') => { const m = new InstancedMesh(g, material({ clean: true }, { emissive: glow }), n); m.frustumCulled = false; group.add(m); return m }
+  const r = rng(31), puffy = (seed: number, c: string) => { const s = new Shape(), k = rng(seed); const heaps: [number, number, number, number][] = []
+    // a level row at the bottom, and a heap on its middle
+    const lay = (x: number, y: number, z: number, w: number) => { heaps.push([x, y, z, w]); s.ball(c, [x, y, z], [w, w * 0.72, w * 0.85]) }
+    for (let i = 0; i < 7; i++) lay((i - 3) * 1.75 + (k() - 0.5) * 0.6, k() * 0.3, (k() - 0.5) * 2.2, 1.5 + k() * 0.5 + 0.7 * Math.sin((i / 6) * 3.14))
+    for (let i = 0; i < 4; i++) lay((i - 1.5) * 1.5 + (k() - 0.3) * 1.2, 1.5 + Math.sin((i / 3) * 3.14) * 1.5 + k() * 0.4, (k() - 0.5) * 1.4, 1.5 + k() * 0.6)
+    // knobs crowd over the top and spill out at the ends
+    for (let i = 0; i < 30; i++) { const o = heaps[i % 11], a = k() * 6.283, e = 0.15 + k() * 1.1, q = 0.5 + k() * 0.6; s.knob(c, [o[0] + Math.cos(a) * Math.cos(e) * o[3] * 0.9, o[1] + Math.sin(e) * 1.45, o[2] + Math.sin(a) * Math.cos(e) * 1.6], [q * 1.15, q * 0.9, q]) }
+    return s.build() }
+  const group = new Group(), mk = (g: ReturnType<typeof puffy>, n: number, glow = '#000') => { const m = new InstancedMesh(g, material({ clean: true, cloud: true }, { emissive: glow }), n); m.frustumCulled = false; group.add(m); return m }
   const white = mk(puffy(1, '#ffffff'), 46, '#c2d6de'), smog = mk(puffy(2, '#a08a72'), 130), smoke = mk(new Shape().ball('#6b6057', [0, 0, 0], [1, 1, 1]).build(), 48)
   const spots = Array.from({ length: 130 }, (_, i) => ({ a: r() * 6.283, r: i < 46 ? 25 + r() * 145 : Math.acos(r() * 2 - 1) * R, h: r(), s: 0.7 + r() * 0.9, v: 0.4 + r() * 0.6 }))
   const m = new Matrix4(), near = new Vector3()
   return {
     group,
     step(time: number, clear: number, chimneys: { x: number; z: number; h: number }[], working: number, eye: Vector3) {
-      const at = (i: number, h: number, size: number) => { const o = spots[i], a = o.a + (time * 0.55 * o.v) / Math.max(30, o.r), x = Math.cos(a) * o.r, z = Math.sin(a) * o.r; toWorld(x, z, h, near); size *= smooth(70, 135, near.distanceTo(eye)); return stand(x, z, h, a, size, size * 0.62, size, m) }
+      const at = (i: number, h: number, size: number) => { const o = spots[i], a = o.a + (time * 0.55 * o.v) / Math.max(30, o.r), x = Math.cos(a) * o.r, z = Math.sin(a) * o.r; toWorld(x, z, h, near); size *= smooth(70, 135, near.distanceTo(eye)); return stand(x, z, h, a, size, size * 0.74, size, m) }
       let n = 0, k = 0
-      for (let i = 0; i < 46; i++) { const s = spots[i].s * clear * (spots[i].r > 32 ? 1.1 : 0); if (s) { at(i, 34 + spots[i].h * 12, s); if (inView(near, 14)) white.setMatrixAt(n++, m) } }
+      for (let i = 0; i < 46; i++) { const s = spots[i].s * clear * (spots[i].r > 32 ? 1.75 : 0); if (s) { at(i, 40 + spots[i].h * 16, s); if (inView(near, 22)) white.setMatrixAt(n++, m) } }
       // smog over the bay thins away; the rest of the world keeps its own
       for (let i = 0; i < 130; i++) { const s = spots[i].s * (spots[i].r < 340 ? Math.max(0, 1 - clear * 1.25) * (i % 2 && spots[i].r > 42 ? 1.15 : 0) : 3.4); if (s) { at(i, 23 + spots[i].h * 9, s); if (inView(near, 40)) smog.setMatrixAt(k++, m) } }
       white.count = n; smog.count = k

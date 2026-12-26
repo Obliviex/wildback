@@ -332,7 +332,7 @@ const DRIFTS: Drift[] = [
 ]
 
 export function makeJunk() {
-  const group = new Group(), all = new Group(), litter = new Group(), mat = material({ clean: true, skin: true })
+  const group = new Group(), all = new Group(), litter = new Group(), mat = material({ clean: true, skin: true, worn: true })
   const slot: number[] = [], count = models.map(() => 0)
   for (const j of JUNK) slot[j.id] = count[version(j)]++
   const make = (into: Group) => models.map((s, k) => {
@@ -431,7 +431,7 @@ export function makeJunk() {
   for (let i = 0; i < 5; i++) oil.add(ragged(i), '#37322e', [Math.cos(i * 1.4) * 1.15, 0.002, Math.sin(i * 1.4) * 1.1], [0.1 + (i % 3) * 0.06, 1, 0.1 + (i % 3) * 0.06])
   // scum: a broken trail of froth and flecks that has caught on whatever floats there
   for (let i = 0; i < 26; i++) { const a = fr() * 6.283, q = 0.75 + fr() * fr() * 1.1, w = 0.03 + fr() * fr() * 0.17; foam.add(ragged(i), pick(fr, ['#77766a', '#85836f', '#6a6a60', '#8f8c7c']), [Math.cos(a) * q, 0, Math.sin(a) * q * 0.75], [w * 1.7, 1, w], [0, fr() * 3, 0]) }
-  const lm = material({ grows: 'litter', clean: true, skin: true }), ls = shadowMaterial({ grows: 'litter' })
+  const lm = material({ grows: 'litter', clean: true, skin: true, worn: true }), ls = shadowMaterial({ grows: 'litter' })
   const put = (g: BufferGeometry, list: Matrix4[], shadow: boolean, reach?: number) => {
     if (!list.length) return
     const m = new InstancedMesh(g, lm, list.length), tone = new Color()
@@ -463,7 +463,7 @@ export function makeJunk() {
   }
   const CELL = 2, squares = new Map<number, Loose[]>(), square = (u: number, v: number) => (u + 500) * 1000 + v + 500
   for (const b of bits) { const k = square(Math.floor(b.x / CELL), Math.floor(b.z / CELL)), l = squares.get(k); if (l) l.push(b); else squares.set(k, [b]) }
-  const bare = material({ clean: true, skin: true })
+  const bare = material({ clean: true, skin: true, worn: true })
   const loose = {
     total: bits.length,
     /** What lies within `reach` and can still be picked up, nearest first. */

@@ -74,6 +74,7 @@ export function makeWater(town: Object3D[], skip: Object3D) {
         vec3 up = ${UP}, v = normalize(vView);
         float w = soft(q * vec2(.32, .6) + vec2(t * .2, t * .12)) * .6 + soft(q * vec2(.9, 1.7) - vec2(t * .16, -t * .24)) * .4;
         float dep = max(vDepth, 0.), out_ = dep / .24, wob = dep + (w - .5) * .4;
+        float by = smoothstep(46., 14., vFar), rip = 0.; if (by > 0.) { vec2 rq = q + (vec2(soft(q * 1.1 + t * .1), soft(q * 1.1 - t * .12 + 8.)) - .5) * 1.4; rip = (abs(soft(rq * vec2(2.2, 5.6) + vec2(t * .5, t * .9)) - .5) + abs(soft(rq * vec2(5.3, 11.) - vec2(t * .7, -t * 1.1)) - .5) * .6) * by; } // the small quick ripples you only see up close
         // you see the sand through the first steps of it, then green, teal and a deep clear blue
         vec3 sand = home > .5 ? texture2D(uPaint, q / ${SIDE} + .5).rgb : vec3(.62,.5,.32);
         vec3 clean = mix(sand * vec3(.62,.86,.76), vec3(.235,.50,.46), smoothstep(.0, 1.1, wob));
@@ -82,7 +83,7 @@ export function makeWater(town: Object3D[], skip: Object3D) {
         // broad flat patches of lighter and darker water
         clean *= 1. + (smoothstep(.56, .6, w) * .06 - smoothstep(.42, .38, w) * .07) * near;
         // the town is mirrored in it, wobbling with the ripples
-        vec3 n = normalize(up + vec3(soft(q * vec2(.8, 2.2) + t * .3) - .5, 0., soft(q * vec2(.7, 2.6) - t * .25 + 9.) - .5) * .13);
+        vec3 n = normalize(up + vec3(soft(q * vec2(.8, 2.2) + t * .3) - .5, 0., soft(q * vec2(.7, 2.6) - t * .25 + 9.) - .5) * .13 + vec3(rip - .3 * by, 0., soft(q * vec2(3.1, 9.) + t * .8) * by - .5 * by) * .10);
         vec3 rd = reflect(-v, n); float rise = max(dot(rd, up), .04); vec2 rh = normalize((rd - up * dot(rd, up)).xz + 1e-5) * sqrt(max(0., 1. - rise * rise));
         float fres = pow(1. - clamp(dot(v, up), 0., 1.), 3.);
         vec3 mirror = mix(uHaze, vec3(.30,.62,.80), smoothstep(.05, .5, rise));
@@ -107,6 +108,10 @@ export function makeWater(town: Object3D[], skip: Object3D) {
         // filthy water carries less foam, and that lies in torn brown scraps
         thick *= mix(.42 + .5 * smoothstep(.35, .7, soft(q * .9 + t * .04)), 1., hl);
         thick = max(thick, smoothstep(.76, .84, soft(q * vec2(.12, .34) + vec2(t * .03, 0.))) * smoothstep(.55, .8, soft(q * vec2(.6, 1.3) - t * .05)) * .36 * home);
+        c *= 1. + (smoothstep(.10, .02, rip / max(by, .01)) * .22 - smoothstep(.36, .6, rip / max(by, .01)) * .13) * by * mix(.6, 1., hl);
+        if (by > 0. && dep < 2.2 && hl > 0.) { // pebbles and waving weed on the bottom
+          float seen = by * hl * smoothstep(2.2, .5, dep) * smoothstep(.0, .12, dep); vec2 bq = q + (rip - .3) * .12, bc = floor(bq * 4.2), bf = fract(bq * 4.2) - .5; float bk = speck(bc + 5.), bd = length((bf - (vec2(speck(bc), speck(bc + 9.)) - .5) * .4) * vec2(1., 1.3)); c = mix(c, c * mix(.62, 1.3, speck(bc + 3.)), step(.68, bk) * smoothstep(.12 + bk * .16, .06 + bk * .16, bd) * seen * .8);
+          float grass = smoothstep(.58, .66, soft(bq * .55 + 13.)) * smoothstep(.42, .6, soft(vec2(bq.x * 9. + sin(t * .9 + bq.y * 1.7) * .9, bq.y * 2.1))); c = mix(c, vec3(.055, .15, .085), grass * seen * .6); }
         // sunlight wavers over the shallow sand
         if (near > 0. && dep < 1.7 && hl > 0.) { vec2 g = cells(q * .85 + w * .7 + 40.); c += vec3(.038,.042,.028) * smoothstep(.2, .02, g.y) * smoothstep(1.7, .5, dep) * near * hl; }
         if (thick > .16) {
@@ -118,6 +123,11 @@ export function makeWater(town: Object3D[], skip: Object3D) {
           // from far off the holes blur into an even white
           lace = mix(smoothstep(.16, 1., thick) * .8, lace, near);
           vec3 white = mix(mix(vec3(.20,.17,.10), vec3(.33,.30,.205), soft(q * 6.)), vec3(.92,.95,.95) - smoothstep(.55, .3, w) * .05, hl);
+          if (by > 0.) { // the froth itself: bubbles of every size, thin spots where the water shows, and a shaded edge
+            vec2 fq = q + (vec2(soft(q * 1.9 + t * .06), soft(q * 1.9 + 15.)) - .5) * .9; float froth = soft(fq * vec2(1.7, 3.1) + vec2(t * .08, -t * .06)) * .5 + soft(fq * vec2(5.1, 7.7) - t * .05) * .3 + soft(fq * 19.) * .2, b1 = cells(fq * 5.2).x, b2 = cells(fq * 13. + 9.).x;
+            white *= 1. - by * (.24 * smoothstep(.56, .34, froth) + .10 * (soft(q * 37.) - .5)); white = mix(white, vec3(.95, .98, .98) * mix(.45, 1., hl), by * .5 * smoothstep(.60, .70, froth));
+            // round windows of water open where it is thin, large ones and small ones
+            float thin_ = smoothstep(.60, .40, froth) * smoothstep(-.03, .05, dep); lace *= 1. - by * .78 * max(smoothstep(.30, .22, b1) * smoothstep(.2, .7, thin_), smoothstep(.34, .22, b2) * smoothstep(.45, 1., thin_) * .8); }
           c = mix(c, white, lace * mix(.35 + .5 * smoothstep(.3, .5, soft(q * 4. + 3.)), 1., hl));
         }
         // the water stands a little darker just ahead of each wave

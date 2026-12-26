@@ -4,7 +4,7 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 
 export type V3 = [number, number, number]
 /** The painted surfaces that heal.ts knows how to draw. */
-const SKINS = { plain: 0, tile: 1, plaster: 2, stone: 3, wood: 4, glass: 5, louvre: 6, brick: 7 }
+const SKINS = { plain: 0, tile: 1, plaster: 2, stone: 3, wood: 4, glass: 5, louvre: 6, brick: 7, rock: 8 }
 const c = new Color(), FADE = new Color(0.72, 0.66, 0.72)
 export class Shape {
   parts: BufferGeometry[] = []
@@ -51,6 +51,8 @@ export class Shape {
   box(color: string | number, at: V3, size: V3, turn?: V3) { return this.add(BOX, color, at, size, turn) }
   /** Small balls get far fewer triangles; nobody can tell. */
   ball(color: string | number, at: V3, size: V3, turn?: V3) { return this.add(Math.max(...size) < 0.13 ? TINY : Math.max(...size) < 0.45 ? SMALL : BALL, color, at, size, turn) }
+  /** A round lump of any size with few triangles, for crowds of them. */
+  knob(color: string | number, at: V3, size: V3) { return this.add(SMALL, color, at, size) }
   /** Always smooth, for faces and hats. */
   orb(color: string | number, at: V3, size: V3, turn?: V3) { return this.add(BALL, color, at, size, turn) }
   tube(color: string | number, at: V3, r: number, h: number, top = r, sides = 10, turn?: V3) { return this.add(new CylinderGeometry(top, r, h, sides), color, at, [1, 1, 1], turn) }
