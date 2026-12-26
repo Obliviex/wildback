@@ -17,6 +17,9 @@ export function makeSight(parts: Object3D[]) {
     if (h > top[k]) top[k] = h
     if (h < low[k]) low[k] = h
   }
+  /** The land under each square, looked up once: working it out for every scrap of wall made opening the app slow. */
+  const land = new Float32Array(N * N).fill(-1)
+  const landAt = (x: number, z: number) => { const i = at(x), j = at(z), k = j * N + i; return i < 0 || j < 0 || i >= N || j >= N ? 0 : land[k] >= 0 ? land[k] : (land[k] = Math.max(0, height((i + 0.5) * CELL - PATCH, (j + 0.5) * CELL - PATCH))) }
   const v = new Vector3(), P = [[0, 0, 0], [0, 0, 0], [0, 0, 0]]
   for (const part of parts) {
     part.updateMatrixWorld(true)
@@ -34,7 +37,7 @@ export function makeSight(parts: Object3D[]) {
         if (Math.max(Math.abs(a[0]), Math.abs(a[2])) > PATCH - 2) continue
         const steps = Math.min(80, Math.ceil(wide / (CELL * 0.8)))
         for (let s = 0; s <= steps; s++) for (let t = 0; t <= steps - s; t++) {
-          const e = steps ? s / steps : 0, f = steps ? t / steps : 0, g = 1 - e - f, x = a[0] * g + b[0] * e + c[0] * f, z = a[2] * g + b[2] * e + c[2] * f, h = a[1] * g + b[1] * e + c[1] * f - Math.max(0, height(x, z))
+          const e = steps ? s / steps : 0, f = steps ? t / steps : 0, g = 1 - e - f, x = a[0] * g + b[0] * e + c[0] * f, z = a[2] * g + b[2] * e + c[2] * f, h = a[1] * g + b[1] * e + c[1] * f - landAt(x, z)
           if (h > 1.3) mark(x, z, h)
         }
       }

@@ -23,10 +23,10 @@ const hash = (x: number, y: number, z: number) => {
 }
 export function noise(x: number, y: number, z: number) {
   const X = Math.floor(x), Y = Math.floor(y), Z = Math.floor(z)
-  const f = (v: number) => v * v * (3 - 2 * v)
-  const u = f(x - X), v = f(y - Y), w = f(z - Z)
-  const row = (b: number, c: number) => mix(hash(X, Y + b, Z + c), hash(X + 1, Y + b, Z + c), u)
-  return mix(mix(row(0, 0), row(1, 0), v), mix(row(0, 1), row(1, 1), v), w)
+  const a = x - X, b = y - Y, c = z - Z, u = a * a * (3 - 2 * a), v = b * b * (3 - 2 * b), w = c * c * (3 - 2 * c)
+  // written out, since this runs millions of times while the world is built
+  const low = mix(mix(hash(X, Y, Z), hash(X + 1, Y, Z), u), mix(hash(X, Y + 1, Z), hash(X + 1, Y + 1, Z), u), v)
+  return mix(low, mix(mix(hash(X, Y, Z + 1), hash(X + 1, Y, Z + 1), u), mix(hash(X, Y + 1, Z + 1), hash(X + 1, Y + 1, Z + 1), u), v), w)
 }
 
 const UP = new Vector3(0, 1, 0)
