@@ -33,7 +33,7 @@ type Events = {
   met?(w: Someone): void
   /** On foot: you picked up a bit of litter, and it landed in the sack. */
   picked?(id: number, name: string): void
-  stepped?(): void
+  stepped?(): void; jumped?(): void
 }
 
 /** `page` is for the website: the world sits behind a scrolling page, so it leaves scrolling and zooming alone. */
@@ -364,7 +364,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   hand.group.traverse((o) => { if (!(o instanceof Mesh)) return; o.onBeforeRender = () => renderer.getContext().depthRange(0, 0.05); o.onAfterRender = () => renderer.getContext().depthRange(0, 1) })
   scene.add(camera); camera.add(hand.group); hand.group.visible = false
   const visit = makeVisitor(canvas, {
-    still, ground, others: life.people.everyone, stepped: () => on.stepped?.(),
+    still, ground, others: life.people.everyone, stepped: () => on.stepped?.(), jumped: () => on.jumped?.(),
     aim(t, x, y) { reachable = t; on.aim?.(t, x, y) },
     seek(eye, dir) {
       let best: Target | null = null, least = 1
@@ -495,6 +495,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
       get on() { return visit.on },
       enter() {
         if (visit.on || film) return
+        canvas.focus({ preventScroll: true }) // so that Space jumps instead of pressing the last button
         const far = cam.dist > 300, at = far ? { x: HOME.x, z: HOME.z } : { x: clamp(goal.x, -84, 84), z: clamp(goal.z, -84, 48) }
         // start on the nearest street, facing the closest thing to clean, or down the street
         let best = Infinity, start = at, to: { x: number; z: number } | null = null

@@ -24,7 +24,7 @@ export function makeStroll(o: Needs) {
   }
   function hints() {
     const idle = o.data.timer.phase === 'idle'
-    hint.replaceChildren(...(touch.matches ? ['Tap where you want to go. Drag to look around.'] : [h('kbd', {}, 'W A S D'), ' walk ', h('kbd', {}, 'Click'), ' pick up or talk ', ...(idle ? [h('kbd', {}, 'Space'), ' focus '] : []), h('kbd', {}, 'Esc'), ' stop']))
+    hint.replaceChildren(...(touch.matches ? ['Tap where you want to go. Drag to look around.'] : [h('kbd', {}, 'W A S D'), ' walk ', h('kbd', {}, 'Space'), ' jump ', h('kbd', {}, 'Shift'), ' sneak ', h('kbd', {}, 'Click'), ' pick up or talk ', ...(idle ? [h('kbd', {}, 'T'), ' focus '] : []), h('kbd', {}, 'Esc'), ' stop']))
   }
   function enter() {
     const w = o.world()

@@ -293,6 +293,7 @@ export function makeSound() {
       for (let i = 0; i < 9; i++) marimba(sfx, t + 1.3 + i * 0.08, SCALE[Math.min(10, 2 + i)] + 12, 0.045, i / 5 - 0.8)
     }),
     rest: () => play((t) => [81, 78, 74, 69].forEach((n, i) => marimba(sfx, t + i * 0.16, n, 0.13))),
+    jump: () => play((t) => { tone(sfx, t, 170, 'sine', 0.06, 0.006, 0, 0.13, 0.05, 0, 1.9) }),
     step: () => play((t) => { tone(sfx, t, 88 + Math.random() * 26, 'sine', 0.032, 0.003, 0, 0.07, 0.02, 0, 0.7) }),
     pick: () => play((t) => { for (let i = 0; i < 5; i++) tone(sfx, t + i * 0.022, 900 + Math.random() * 1700, 'square', 0.006, 0.001, 0, 0.03, 0.05); marimba(sfx, t + 0.42, SCALE[3 + Math.floor(Math.random() * 5)] + 12, 0.09) }),
     /** Somebody's voice, without words: `seed` sets how high it is. */

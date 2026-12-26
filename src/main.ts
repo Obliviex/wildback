@@ -51,7 +51,7 @@ const makeWorld = () => createWorld($<HTMLCanvasElement>('#world'), {
   aim: (t, x, y) => stroll.aim(t, x, y),
   met: (w) => stroll.talk(w),
   picked: (id, name) => stroll.picked(id, name),
-  stepped: () => sound.step(),
+  stepped: () => sound.step(), jumped: () => sound.jump(),
   placed(place) { data.bay.at = place; save(data); if (data.timer.phase !== 'break') toast('Cleaning here next', 'spot') },
 }, still)
 let world = makeWorld()
@@ -316,7 +316,7 @@ function openSettings() {
     speedRow(),
     updates.row(),
     h('div', { class: 'row' }, h('span', {}, 'Opening film', h('small', {}, data.timer.phase === 'idle' ? 'See how it all began' : 'You can watch it when your session ends')), h('button', { class: 'plain', disabled: data.timer.phase !== 'idle', onclick: () => { shut(); setTimeout(() => void film(), 200) } }, 'Watch again')),
-    h('div', { class: 'keys' }, h('h3', {}, 'Keys'), ...[['Space', 'Start or pause'], ['F', 'Walk around'], ['W A S D', 'Walk, once you are down there'], ['Arrows', 'Look around'], ['+  −', 'Zoom'], ['G', 'See the planet'], ['M', 'Music on or off'], ['Shift + drag', 'Move across the bay']].map(([k, v]) => h('p', {}, h('kbd', {}, k), v))))
+    h('div', { class: 'keys' }, h('h3', {}, 'Keys'), ...[['Space', 'Start or pause'], ['F', 'Walk around'], ['W A S D', 'Walk, once you are down there. Tap W twice to run'], ['Space', 'Jump, on foot'], ['Shift', 'Sneak, on foot'], ['T', 'Start or pause, on foot'], ['Arrows', 'Look around'], ['+  −', 'Zoom'], ['G', 'See the planet'], ['M', 'Music on or off'], ['Shift + drag', 'Move across the bay']].map(([k, v]) => h('p', {}, h('kbd', {}, k), v))))
 }
 function openJournal() {
   const week = lastWeek(data.days, Date.now()), most = Math.max(MINUTE * 30, ...week.map((d) => d.ms)), total = Object.values(data.days).reduce((a, b) => a + b, 0), run = streak(data.days, Date.now()), n = data.bay.cleared.length, all = data.planet.healed * PIECES + n
@@ -369,7 +369,7 @@ function compare() {
 addEventListener('keydown', (e) => {
   const at = e.target as HTMLElement
   if (filming || e.metaKey || e.ctrlKey || e.altKey || at.closest?.('input, dialog, webview') || !$('#compare').hidden) return
-  if (e.key === ' ' && !at.closest?.('button')) { e.preventDefault(); if (e.repeat) return; if (data.timer.phase === 'idle') begin(); else toggle() }
+  if (stroll.on ? e.key.toLowerCase() === 't' : e.key === ' ' && !at.closest?.('button')) { e.preventDefault(); if (e.repeat) return; if (data.timer.phase === 'idle') begin(); else toggle() }
   else if (e.key === 'g') planet.click()
   else if (e.key === 'f' && !e.repeat) { sound.click(); inSpace = false; stroll.toggle() }
   else if (e.key === 'm') { data.music = data.music ? 0 : 0.6; sound.wake(); sound.set({ volume: data.music }); save(data); toast(data.music ? 'Music on' : 'Music off') }
