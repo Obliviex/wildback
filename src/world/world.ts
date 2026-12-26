@@ -6,10 +6,11 @@ import { LEAF, makeClouds, makeEffects, PARTY } from './effects.ts'
 import { R, clamp, coast, dirAt, fromWorld, height, mix, smooth, stand, toWorld } from './globe.ts'
 import { clearness, makeFarCities, makeGround, mixPaints, makeSky } from './ground.ts'
 import { clearLand, healAt, healed, lookFrom, material, setGift, setHealed, showEverything, stepHeal, uniforms, untouched } from './heal.ts'
-import { CHURCH, FACTORY, LIGHTHOUSE, OBSTACLES, RUIN, GIFT, HOUSES, JUNK, TOWERS, nextPiece, PIECES, type Junk } from './layout.ts'
+import { FACTORY, OBSTACLES, GIFT, JUNK, nextPiece, PIECES, type Junk } from './layout.ts'
 import { makeJunk, models } from './junk.ts'
 import { makeLawn, paintGround, paintTall } from './lawn.ts'
 import { plan } from './plan.ts'
+import { makeSight } from './sight.ts'
 import { makeStreets } from './street.ts'
 import { makePlants, TREES } from './plants.ts'
 import { makeWater } from './water.ts'
@@ -46,6 +47,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   paintGround(); took('paint')
   const junk = makeJunk(), water = makeWater([town.group, streets.group], town.derrick), air = makeSky(), life = makeCreatures(), fx = makeEffects(), clouds = makeClouds(), cities = makeFarCities()
   took('rest'); paintTall(); took('tall')
+  const sight = makeSight([town.group]); took('sight')
   water.sun.copy(sunDir); air.u.uSun.value.copy(sunDir)
   scene.add(air.sky, makeGround(), water.group, cities.group, town.group, streets.group, plants, lawn, junk.group, junk.all, junk.litter, life.group, clouds.group, fx.group, air.air)
 
@@ -68,6 +70,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   const HOME = { x: 2, z: plan.city ? coast(2) - 17.3 : 0, yaw: 0.32 * plan.side, pitch: 0.125, dist: 47 }
   const SPACE = { x: 0, z: 0, yaw: 0.7, pitch: 1.12, dist: 2150 }
   const cam = { ...SPACE }, goal = { ...SPACE }, spin = { yaw: 0, pitch: 0 }
+  const ease = { rise: 0, reach: 1 } // how far the camera has moved aside to see past the buildings
   let pace = 1.6, roam = 0
   const T = new Vector3(), N = new Vector3(), E = new Vector3(), S = new Vector3(), off = new Vector3(), look = new Vector3(), centre = new Vector3(0, -R, 0), q = new Quaternion()
   const go = (to: Partial<typeof HOME>, speed = 1.6) => {
@@ -82,9 +85,17 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     toWorld(cam.x, cam.z, Math.max(0, height(cam.x, cam.z)) + 1.1, T)
     q.setFromUnitVectors(look.set(0, 1, 0), N)
     E.set(1, 0, 0).applyQuaternion(q); S.set(0, 0, 1).applyQuaternion(q)
-    const c = Math.cos(cam.pitch)
-    off.copy(E).multiplyScalar(Math.sin(cam.yaw) * c).addScaledVector(S, Math.cos(cam.yaw) * c).addScaledVector(N, Math.sin(cam.pitch))
-    camera.position.copy(T).addScaledVector(off, cam.dist)
+    const pitch = Math.min(1.5, cam.pitch + ease.rise), c = Math.cos(pitch)
+    let dist = cam.dist * ease.reach
+    off.copy(E).multiplyScalar(Math.sin(cam.yaw) * c).addScaledVector(S, Math.cos(cam.yaw) * c).addScaledVector(N, Math.sin(pitch))
+    camera.position.copy(T).addScaledVector(off, dist)
+    // whatever happens, never inside a wall: come closer until there is air around the camera
+    if (dist < 160 && !film) for (let i = 0; i < 40; i++) {
+      const [x, z] = fromWorld(camera.position), up = look.copy(camera.position).sub(centre).length() - R - Math.max(0, height(x, z))
+      if (!sight.solid(x, z, up, 0.45)) break
+      if (dist < 3) { camera.position.addScaledVector(N, 0.7); continue }
+      dist *= 0.93; camera.position.copy(T).addScaledVector(off, dist)
+    }
     const [cx, cz] = fromWorld(camera.position), low = Math.max(0, height(cx, cz)) + 1.5, alt = look.copy(camera.position).sub(centre).length() - R
     if (alt < low) camera.position.addScaledVector(look.normalize(), low - alt)
     const far = smooth(190, 1240, cam.dist)
@@ -189,6 +200,11 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     const k = 1 - Math.exp(-dt * pace)
     for (const key of ['x', 'z', 'yaw', 'pitch'] as const) cam[key] += (goal[key] - cam[key]) * k
     cam.dist *= (goal.dist / cam.dist) ** k
+    // rise over a roof, or step in front of it, when a building comes between; settle back gently afterwards
+    const way = film || cam.dist > 160 ? { rise: 0, reach: 1 } : sight.open(cam.x, cam.z, cam.yaw, cam.pitch, cam.dist)
+    ease.rise += (way.rise - ease.rise) * (1 - Math.exp(-dt * (way.rise > ease.rise ? 7 : 1.6)))
+    ease.reach += (way.reach - ease.reach) * (1 - Math.exp(-dt * (way.reach < ease.reach ? 7 : 1.6)))
+    if (still()) Object.assign(ease, way)
     lift += (liftGoal - lift) * Math.min(1, dt * 2.5); aside += (asideGoal - aside) * Math.min(1, dt * 2.5)
   }
 
@@ -349,15 +365,16 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   /** Finds a spot down among the trees with a clear view of a piece of junk. */
   function viewOf(j: { x: number; z: number }) {
     let best = { yaw: 0.35, dist: 18, pitch: 0.24 }, least = Infinity
-    const base = Math.max(0, height(j.x, j.z)) + 1.1, close = <T extends { x: number; z: number }>(l: T[]) => l.filter((o) => Math.hypot(o.x - j.x, o.z - j.z) < 46), homes = close(HOUSES), towers = close([...TOWERS, { ...FACTORY, r: 9, floors: 6 }, { x: FACTORY.x, z: FACTORY.z - 6, r: 7, floors: 6 }, { ...CHURCH, r: 5, floors: 4 }, { ...RUIN, r: 6, floors: 4 }, { ...LIGHTHOUSE, r: 2, floors: 5 }]), posts = close(OBSTACLES), trees = close(TREES).filter((o) => healAt(o.x, o.z) > 0.2)
-    for (const dist of [13, 17, 22]) for (const pitch of [0.13, 0.22, 0.34]) for (let yaw = -2.8; yaw < 3.4; yaw += 0.22) {
-      let bad = Math.abs(yaw - 0.35) * 0.22 + (coast(j.x + Math.sin(yaw) * dist) - j.z - Math.cos(yaw) * dist < 2 ? 1.6 : 0) + pitch * 2.2 + Math.abs(dist - 16) * 0.03
+    const base = Math.max(0, height(j.x, j.z)) + 1.1, close = <T extends { x: number; z: number }>(l: T[]) => l.filter((o) => Math.hypot(o.x - j.x, o.z - j.z) < 46), posts = close(OBSTACLES), trees = close(TREES).filter((o) => healAt(o.x, o.z) > 0.2)
+    for (const dist of [13, 17, 22, 9]) for (const pitch of [0.13, 0.22, 0.34, 0.5, 0.75, 1.05]) for (let yaw = -2.8; yaw < 3.4; yaw += 0.22) {
+      let bad = Math.abs(yaw - 0.35) * 0.22 + (coast(j.x + Math.sin(yaw) * dist) - j.z - Math.cos(yaw) * dist < 2 ? 1.6 : 0) + pitch * 2.2 + Math.abs(dist - 16) * 0.03 + sight.blocked(j.x, j.z, yaw, pitch, dist, true) * 4
+      if (bad >= least) continue
+      for (const side of [-0.17, 0.17, -0.32, 0.32]) bad += Math.min(6, sight.blocked(j.x, j.z, yaw + side, pitch, dist, true)) * 0.35 // nor a wall filling half the picture
+      if (bad >= least) continue
       for (let t = 0.12; t <= 1; t += 0.08) {
         const f = t * dist * Math.cos(pitch), x = j.x + Math.sin(yaw) * f, z = j.z + Math.cos(yaw) * f, y = base + t * dist * Math.sin(pitch), h = Math.max(0, height(x, z)), up = y - h
         if (up < 1.2) bad += 3
-        for (const o of homes) if (Math.hypot(o.x - x, o.z - z) < 3.6 && up < o.floors * 2.35 + 2.6) bad += 3
-        for (const o of towers) if (Math.hypot(o.x - x, o.z - z) < o.r + 1 && up < o.floors * 2.5 + 4) bad += 3
-        for (const o of posts) if (up < 4.8 && Math.abs(o.x - x) < 0.8 && Math.abs(o.z - z) < 0.8) bad += t > 0.55 ? 1.5 : 0.4
+        for (const o of posts) if (up < 4.8 && Math.abs(o.x - x) < 1.1 && Math.abs(o.z - z) < 1.1) bad += t > 0.55 ? 3 : 0.4
         for (const o of trees) { const far = Math.max(Math.abs(o.x - x), Math.abs(o.z - z)); if (up > 2.6 && up < 8.6 ? far < 3 : up < 2.7 && far < 0.8) bad += t > 0.8 ? 2 : 1 }
       }
       if (bad < least) { least = bad; best = { yaw, dist, pitch } }
