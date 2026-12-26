@@ -1,5 +1,5 @@
 // The Mac app: a window around the bay, plus what a web page can't do by itself — floating websites and opening Mac apps.
-import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, session, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, Menu, net, protocol, session, shell } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -82,11 +82,6 @@ function createWindow() {
 
 const ours = (e) => e.senderFrame?.url.startsWith(`${ORIGIN}/`)
 function registerApps() {
-  ipcMain.handle('apps:choose', async (e) => {
-    if (!ours(e)) return null
-    const { filePaths: [file] } = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { title: 'Choose a Mac app', defaultPath: '/Applications', buttonLabel: 'Add', filters: [{ name: 'Apps', extensions: ['app'] }], properties: ['openFile'] })
-    return file?.endsWith('.app') ? { name: path.basename(file, '.app'), path: file } : null
-  })
   ipcMain.handle('apps:open', async (e, paths) => {
     if (!ours(e) || !Array.isArray(paths)) return []
     const failed = []

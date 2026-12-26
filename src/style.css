@@ -227,3 +227,8 @@ kbd { font: 600 14px/1 var(--round); background: #eef3f5; border-radius: 8px; pa
 .picks button { min-height: 44px; border: 0; border-radius: 14px; background: none; color: var(--ink); font: 600 16px/1 var(--round); cursor: pointer }
 .picks button:hover { background: #ffffff90 }
 .picks button[aria-checked='true'] { background: #fff; box-shadow: 0 3px 0 #cfdbe2 }
+
+/* why a site won't let you sign in inside a floating window */
+.notice { display: flex; align-items: center; gap: 12px; margin: 0 6px 8px; padding: 10px 10px 10px 14px; border-radius: 14px; background: #fff0c9; font: 600 15px/1.35 var(--text) }
+.notice[hidden] { display: none }
+.notice span { flex: 1 } .notice .plain { background: #fff }

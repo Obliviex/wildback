@@ -333,11 +333,10 @@ function openPads() {
     return h('section', { class: 'padcard', style: `--c:${p.color}` },
       h('div', { class: 'padhead' }, name, window.desktop ? h('button', { class: 'plain', onclick: () => { shut(); void launch(p).then((bad) => { if (bad.length) toast(`Could not open ${bad.join(', ')}`) }) } }, 'Open now') : null, h('button', { class: 'round small', 'aria-label': `Delete ${p.name}`, onclick: () => { data.pads = data.pads.filter((o) => o !== p); if (data.pad === p.id) data.pad = ''; fresh() } }, svg(Trash2))),
       h('div', { class: 'chips' }, ...p.sites.map((s) => chip(s.name, () => { p.sites = p.sites.filter((o) => o !== s) })), ...p.apps.map((a) => chip(`${a.name} (Mac app)`, () => { p.apps = p.apps.filter((o) => o !== a) }))),
-      h('form', { onsubmit: (e: Event) => { e.preventDefault(); const url = toUrl(site.value); if (!url) { oops.textContent = 'That doesn’t look like a website address.'; return } p.sites.push({ name: new URL(url).hostname.replace(/^www\./, ''), url }); fresh() } }, site, h('button', { class: 'plain' }, 'Add'),
-        window.desktop ? h('button', { class: 'plain', type: 'button', onclick: async () => { const a = await window.desktop!.chooseApp(); if (a && !p.apps.some((o) => o.path === a.path)) { p.apps.push(a); fresh() } } }, 'Add a Mac app') : null), oops)
+      h('form', { onsubmit: (e: Event) => { e.preventDefault(); const url = toUrl(site.value); if (!url) { oops.textContent = 'That doesn’t look like a website address.'; return } p.sites.push({ name: new URL(url).hostname.replace(/^www\./, ''), url }); fresh() } }, site, h('button', { class: 'plain' }, 'Add')), oops)
   }
   const show = () => list.replaceChildren(...data.pads.map(one), h('button', { class: 'plain wide', onclick: () => { data.pads.push({ id: crypto.randomUUID(), name: 'New pad', color: colors[data.pads.length % 6], sites: [], apps: [] }); fresh(); const all = list.querySelectorAll<HTMLInputElement>('.padname'); all[all.length - 1].select() } }, svg(Plus), 'New launch pad'))
-  const { shut } = panel('Launch pads', h('p', { class: 'lead' }, 'Pick a pad before you start and everything in it opens for you. Websites float over the bay. Mac apps open on their own.'), window.desktop ? null : h('p', { class: 'lead' }, 'Floating windows only work in the Mac app.'), list)
+  const { shut } = panel('Launch pads', h('p', { class: 'lead' }, 'Pick a pad before you start and everything in it opens for you. Websites float over the bay.'), window.desktop ? null : h('p', { class: 'lead' }, 'Floating windows only work in the Mac app.'), list)
   show()
 }
 function compare() {

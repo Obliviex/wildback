@@ -5,7 +5,6 @@ import { $, h, svg } from './dom.ts'
 import type { Pad } from './store.ts'
 
 export type Desktop = {
-  chooseApp(): Promise<{ name: string; path: string } | null>
   openApps(paths: string[]): Promise<string[]>
   openOutside(url: string): void
   running(on: boolean): void
@@ -33,7 +32,7 @@ export function toUrl(text: string) {
 }
 export function openSite(name: string, url: string, delay = 0) {
   const n = open.length, w = Math.min(760, innerWidth * 0.56), hh = Math.min(560, innerHeight * 0.66)
-  const f: Float = { el: h('section', { class: 'float', 'aria-label': name }), name, tucked: false, w, h: hh, x: Math.max(16, innerWidth * 0.06 + ((n * 150) % Math.max(1, innerWidth - w - 60))), y: 74 + ((n * 44) % Math.max(1, innerHeight - hh - 150)) }
+  const f: Float = { el: h('section', { class: 'float', 'aria-label': name }), name, tucked: false, w, h: hh, x: Math.max(16, innerWidth * 0.06 + ((n * 150) % Math.max(1, innerWidth - w - 60))), y: 132 + ((n * 44) % Math.max(1, innerHeight - hh - 208)) }
   const title = h('span', { class: 'float-title' }, name)
   const view = document.createElement('webview') as WebView
   view.setAttribute('src', url); view.setAttribute('partition', 'persist:windows'); view.setAttribute('allowpopups', '')
@@ -57,7 +56,14 @@ export function openSite(name: string, url: string, delay = 0) {
   view.addEventListener('did-start-loading', () => { trouble.hidden = true })
   view.addEventListener('did-fail-load', (e) => { const x = e as Event & { errorCode: number; isMainFrame: boolean }; if (x.isMainFrame && x.errorCode !== -3) trouble.hidden = false })
   view.addEventListener('focus', raise)
-  f.el.append(bar, view, trouble, grip)
+  // Google refuses sign-ins from windows inside other apps, so say so before anyone types a password
+  const google = (u: string) => { try { return new URL(u).hostname === 'accounts.google.com' } catch { return false } }
+  const notice = h('div', { class: 'notice', role: 'status', hidden: true }, ...(google(url)
+    ? ['Google doesn’t allow signing in here. Close this window and sign in another way, like with your email.']
+    : [h('span', {}, 'Google doesn’t allow signing in here. You can use this site in your own browser instead.'), h('button', { class: 'plain', onclick: () => window.desktop?.openOutside(url) }, 'Open in browser')]))
+  const look = (e: Event) => { const x = e as Event & { url: string; isMainFrame?: boolean }; if (x.isMainFrame !== false) notice.hidden = !google(x.url) }
+  view.addEventListener('did-navigate', look); view.addEventListener('did-navigate-in-page', look)
+  f.el.append(bar, notice, view, trouble, grip)
   place(); raise(); layer().append(f.el); open.push(f); changed()
   fly(f, true).effect!.updateTiming({ delay })
 }
