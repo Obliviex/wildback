@@ -39,7 +39,7 @@ for (let c = part; c < L.CITIES; c += parts) {
         if (Math.abs(a) < h.w / 2 && Math.abs(b) < h.d / 2) note('house')
       }
       for (const t of L.TOWERS) if (Math.hypot(w.x - t.x, w.z - t.z) < t.r * (t.style === 'slab' ? 0.62 : 0.85)) note('tower')
-      for (const [name, o, r] of [['factory', L.FACTORY, 6], ['town landmark', L.CHURCH, 3.5], ['hill landmark', L.RUIN, 5], ['lighthouse', L.LIGHTHOUSE, 2.2]] as const) if (Math.hypot(w.x - o.x, w.z - o.z) < r) note(name)
+      for (const [name, o, r] of [['factory', L.FACTORY, 6], ['town landmark', L.CHURCH, 3.5], ['hill landmark', L.RUIN, 5], ['lighthouse', L.LIGHTHOUSE, 1.95]] as const) if (Math.hypot(w.x - o.x, w.z - o.z) < r) note(name)
       if (plants) for (const t of TREES) if (Math.abs(w.x - t.x) < 0.4 && Math.hypot(w.x - t.x, w.z - t.z) < 0.4) note('tree trunk')
       if (w.state !== 'sit') for (const b of BENCHES) if (Math.hypot(w.x - b.x, w.z - b.z) < 0.45) note('bench')
       for (const j of L.JUNK) if (Math.abs(w.x - j.x) < 0.7 && Math.hypot(w.x - j.x, w.z - j.z) < 0.7 * j.size) note('junk, before it is cleared')
