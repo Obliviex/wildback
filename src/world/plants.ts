@@ -1,37 +1,14 @@
-// Trees with real branching trunks and hundreds of leaves, plus bushes, flowers and long grass.
-import { BufferAttribute, BufferGeometry, Color, CylinderGeometry, DoubleSide, Group, IcosahedronGeometry, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, Quaternion, Vector3 } from 'three'
-import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
+// Everything that grows: where the trees, bushes, reeds, flowers and long grass stand. trees.ts holds how trees are shaped.
+import { BufferAttribute, BufferGeometry, Color, DoubleSide, Group, IcosahedronGeometry, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, Vector3 } from 'three'
 import { coast, height, noise, rng, stand, streamX } from './globe.ts'
 import { groundColor } from './ground.ts'
 import { material, shadowMaterial, thin } from './heal.ts'
-import { blocked, FACTORY, GIFT, PLAZA, roadDistance } from './layout.ts'
+import { blocked, FACTORY, GIFT, OBSTACLES, PLAZA, roadDistance } from './layout.ts'
 import { plan } from './plan.ts'
 import { BEDS } from './buildings.ts'
 import { Shape } from './shape.ts'
+import { almond, core, cypress, leaves, oak, palm, pine, wood, type Clump, type Grown } from './trees.ts'
 
-type Blob = [x: number, y: number, z: number, rx: number, ry?: number]
-/** Solid, chunky clumps with flattened undersides: pale olive where the sun lands, cool slate green beneath. */
-function canopy(blobs: Blob[], low: string, high: string, seed: number) {
-  const r = rng(seed), a = new Color(low), b = new Color(high), c = new Color(), v = new Vector3()
-  const top = Math.max(...blobs.map((o) => o[1] + (o[4] ?? o[3]))), bottom = Math.min(...blobs.map((o) => o[1] - (o[4] ?? o[3]) * 0.6))
-  return mergeGeometries(blobs.map(([bx, by, bz, rx, ry = rx], n) => {
-    const raw = new IcosahedronGeometry(1, rx > 1.6 ? 2 : 1)
-    raw.deleteAttribute('uv'); raw.deleteAttribute('normal')
-    const g = mergeVertices(raw), p = g.attributes.position, turn = r() * 6.283, col = new Float32Array(p.count * 3)
-    for (let i = 0; i < p.count; i++) {
-      v.fromBufferAttribute(p, i)
-      const bump = 0.86 + noise(v.x * 1.7 + seed * 9 + n * 3, v.y * 1.7 + 5, v.z * 1.7 + n) * 0.32
-      if (v.y < 0) v.y *= 0.52
-      v.multiplyScalar(bump).applyAxisAngle(UP, turn)
-      p.setXYZ(i, bx + v.x * rx, by + v.y * ry, bz + v.z * rx)
-      c.copy(a).lerp(b, Math.min(1, Math.max(0, ((by + v.y * ry - bottom) / (top - bottom)) * 1.1 - 0.05))).toArray(col, i * 3)
-    }
-    g.setAttribute('color', new BufferAttribute(col, 3))
-    g.computeVertexNormals()
-    return g.toNonIndexed()
-  }))
-}
-const UP = new Vector3(0, 1, 0)
 /** Broad flat blades in a clump; tall ones carry a loose diamond of seed. */
 function reeds(n: number, h: number, w: number, spread: number, low: string, high: string, seed: number, heads?: string) {
   const r = rng(seed), pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], a = new Color(low), b = new Color(high), s = new Color(heads ?? '#fff')
@@ -42,7 +19,7 @@ function reeds(n: number, h: number, w: number, spread: number, low: string, hig
     put([l, k, k2, l, k2, l2, l2, k2, tip], [a, a, m, a, m, m, m, m, b])
     if (heads && i % 3 === 0) { const g = f + 1.4, u = Math.cos(g), o = Math.sin(g), y = H * (0.3 + r() * 0.3), px = x + dx * 0.3, pz = z + dz * 0.3; put([[px, y, pz], [px + u * 0.36 - o * 0.09, y + 0.34, pz + o * 0.36 + u * 0.09], [px + u * 0.36 + o * 0.09, y + 0.3, pz + o * 0.36 - u * 0.09], [px + u * 0.36 - o * 0.09, y + 0.34, pz + o * 0.36 + u * 0.09], [px + u * 0.95, y + 0.36, pz + o * 0.95], [px + u * 0.36 + o * 0.09, y + 0.3, pz + o * 0.36 - u * 0.09]], [m, m, m, m, b, m]) }
     if (heads && i % 2 === 0) for (let j = 0; j < 5; j++) {
-      const y = H * (0.9 + j * 0.055), q = 0.15 - j * 0.014, g = f + j * 2.4, ox = x + dx * (0.95 + j * 0.06), oz = z + dz * (0.95 + j * 0.06), ux = Math.cos(g), uz = Math.sin(g), w2 = q * 0.3
+      const y = H * (0.9 + j * 0.034), q = 0.092 - j * 0.009, g = f + j * 2.4, ox = x + dx * (0.95 + j * 0.06), oz = z + dz * (0.95 + j * 0.06), ux = Math.cos(g), uz = Math.sin(g), w2 = q * 0.3
       put([[ox, y - q * 0.5, oz], [ox + ux * q * 0.9 - uz * w2, y + q * 0.6, oz + uz * q * 0.9 + ux * w2], [ox + ux * q * 1.1, y + q * 2, oz + uz * q * 1.1], [ox, y - q * 0.5, oz], [ox + ux * q * 1.1, y + q * 2, oz + uz * q * 1.1], [ox + ux * q * 0.7 + uz * w2, y + q * 0.8, oz + uz * q * 0.7 - ux * w2]], [s, s, s, s, s, s])
     }
   }
@@ -53,58 +30,38 @@ function geo(pos: number[], nor: number[], uv: number[], col: number[]) {
     .setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2)).setAttribute('color', new BufferAttribute(new Float32Array(col), 3))
 }
 
-/** Tapered limbs from point to point; each one is [from, to, radius at start, radius at end]. */
-function wood(limbs: [number[], number[], number, number][], color: string) {
-  const up = new Vector3(0, 1, 0), c = new Color(color)
-  return mergeGeometries(limbs.map(([f, t, r0, r1], i) => {
-    const a = new Vector3(...f), d = new Vector3(...t).sub(a), len = d.length(), g = new CylinderGeometry(r1 * 1.45, r0 * (i ? 1.4 : 2.1), len, 9, 1, true).translate(0, len / 2, 0)
-    g.applyMatrix4(new Matrix4().compose(a, new Quaternion().setFromUnitVectors(up, d.normalize()), new Vector3(1, 1, 1)))
-    const col = new Float32Array(g.attributes.position.count * 3)
-    for (let k = 0; k < col.length; k += 3) c.clone().multiplyScalar(0.92 + (i % 3) * 0.06).toArray(col, k)
-    return g.setAttribute('color', new BufferAttribute(col, 3))
-  }))
-}
-
-function palm() {
-  const pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], a = new Color('#4c7355'), b = new Color('#a9b45c'), c = new Color(), r = rng(8)
-  for (let i = 0; i < 15; i++) {
-    const t = (i / 15) * 6.283 * 2.02 + r() * 0.2, rise = i < 7 ? 1.5 : 0.55, len = 2.9 + r() * 0.5, cs = Math.cos(t), sn = Math.sin(t)
-    const at = (s: number, side: number, drop: number) => { const q = s * len; return [cs * q - sn * side, 5.9 + rise * s * 1.3 - 2.7 * s * s - drop, sn * q + cs * side] }
-    // each frond is a spine with separate leaflets on both sides
-    for (let k = 1; k < 15; k++) for (const side of [-1, 1]) {
-      const s = k / 15, w = Math.sin(Math.min(1, s * 1.15 + 0.12) * Math.PI) * 0.82 + 0.1
-      const p0 = at(s - 0.035, 0, 0), p1 = at(s + 0.035, 0, 0), p2 = at(s + 0.1, side * w, w * 0.42)
-      pos.push(...p0, ...p1, ...p2)
-      c.copy(a).lerp(b, s * 0.7 + (i < 7 ? 0.3 : 0)).toArray(col, col.length); c.toArray(col, col.length); c.lerp(b, 0.4).toArray(col, col.length)
-      for (let m = 0; m < 3; m++) { nor.push(cs * s * 0.6, 0.85, sn * s * 0.6); uv.push(0.02, 0.98) }
-    }
-  }
-  return geo(pos, nor, uv, col)
-}
-
-function blades(n: number, h: number, w: number, seed: number) {
-  const r = rng(seed), pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = []
-  for (let i = 0; i < n; i++) {
-    const a = r() * 6.283, x = (r() - 0.5) * 0.5, z = (r() - 0.5) * 0.5, H = h * (0.6 + r() * 0.6), lx = Math.cos(a), lz = Math.sin(a), b = (r() - 0.5) * 0.5
-    pos.push(x - lx * w, 0, z - lz * w, x + lx * w, 0, z + lz * w, x + lz * b, H, z - lx * b)
-    for (let k = 0; k < 3; k++) { nor.push(0, 1, 0); uv.push(0.02, 0.98); const v = k === 2 ? 1.22 : 0.93; col.push(v, v, v * 0.9) }
-  }
-  return geo(pos, nor, uv, col)
-}
+/** A loose handful of small flowers on thin stems. */
 function flower() {
-  const g = blades(3, 0.42, 0.03, 4), pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = []
-  const r = rng(11), green = new Color('#5fa844')
-  const c = g.attributes.color as BufferAttribute
-  for (let i = 0; i < c.count; i++) green.toArray(c.array, i * 3)
-  for (let i = 0; i < 4; i++) {
-    const x = (r() - 0.5) * 0.6, z = (r() - 0.5) * 0.6, y = 0.34 + r() * 0.2
-    for (let k = 0; k < 5; k++) {
-      const a = (k / 5) * 6.283, b = a + 1.15, q = 0.17
-      pos.push(x, y, z, x + Math.cos(a) * q, y + 0.09, z + Math.sin(a) * q, x + Math.cos(b) * q, y + 0.09, z + Math.sin(b) * q)
-      for (let m = 0; m < 3; m++) { nor.push(0, 1, 0); uv.push(0.02, 0.98); const v = m ? 1 : 0.8; col.push(v, v, v) }
+  const pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], r = rng(11), stem = { pos: [] as number[], nor: [] as number[], uv: [] as number[], col: [] as number[] }, green = new Color('#7c8f4c')
+  for (let i = 0; i < 9; i++) {
+    const a = i * 2.4, out = 0.09 + 0.1 * Math.sqrt(i) * (0.7 + r() * 0.6), x = Math.cos(a) * out, z = Math.sin(a) * out, y = 0.2 + r() * 0.17, lean = r() * 6.283, q = 0.048 + r() * 0.022
+    for (let k = 0; k < 6; k++) { // cupped petals, darker at the heart
+      const b = lean + (k / 6) * 6.283, w = 0.4, tx = Math.cos(b), tz = Math.sin(b), l = [x + Math.cos(b - w) * q * 0.72, y + 0.022, z + Math.sin(b - w) * q * 0.72], m = [x + Math.cos(b + w) * q * 0.72, y + 0.022, z + Math.sin(b + w) * q * 0.72], tip = [x + tx * q * 1.25, y + 0.012, z + tz * q * 1.25]
+      pos.push(x, y, z, ...m, ...l, ...l, ...m, ...tip)
+      for (let n = 0; n < 6; n++) { nor.push(tx * 0.3, 0.9, tz * 0.3); uv.push(0, 0); const v = n ? 0.9 + (k % 2) * 0.14 : 0.5; col.push(v, v, v) }
     }
+    const bx = x * 0.45, bz = z * 0.45, s = 0.007
+    stem.pos.push(bx - s, 0, bz, bx + s, 0, bz, x, y, z, bx, 0, bz - s, bx, 0, bz + s, x, y, z, bx, 0, bz, bx + 0.02, 0, bz + 0.02, bx + Math.cos(lean) * 0.12, 0.13, bz + Math.sin(lean) * 0.12)
+    for (let n = 0; n < 9; n++) { stem.nor.push(0, 1, 0); stem.uv.push(0, 0); const v = n % 3 === 2 ? 1.15 : 0.8; stem.col.push(green.r * v, green.g * v, green.b * v) }
   }
-  return { petals: geo(pos, nor, uv, col), stems: g }
+  return { petals: geo(pos, nor, uv, col), stems: geo(stem.pos, stem.nor, stem.uv, stem.col) }
+}
+/** Dry leaves and needles lying about under a tree. */
+function fallen() {
+  const r = rng(61), pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], shades = ['#a9793f', '#8d6a3d', '#b99550', '#75673c'].map((c) => new Color(c))
+  for (let i = 0; i < 70; i++) {
+    const a = r() * 6.283, q = 2.3 * Math.sqrt(r()), x = Math.cos(a) * q, z = Math.sin(a) * q, f = r() * 6.283, l = 0.05 + r() * 0.05, w = 0.022, cs = Math.cos(f), sn = Math.sin(f), y = 0.03, c = shades[i % 4]
+    pos.push(x - cs * l, y, z - sn * l, x + sn * w, y + 0.02, z - cs * w, x + cs * l, y + 0.015, z + sn * l, x - cs * l, y, z - sn * l, x + cs * l, y + 0.015, z + sn * l, x - sn * w, y + 0.008, z + cs * w)
+    for (let n = 0; n < 6; n++) { nor.push(0, 1, 0); uv.push(0, 0); const v = n < 3 ? 1.1 : 0.85; col.push(c.r * v, c.g * v, c.b * v) }
+  }
+  return geo(pos, nor, uv, col)
+}
+/** Pale weathered stones with flat faces. */
+function stone(seed: number) {
+  const g = new IcosahedronGeometry(1, 1), p = g.attributes.position, v = new Vector3(), a = new Color(seed % 2 ? '#c6b7a2' : '#aea2a0'), c = new Color(), col = new Float32Array(p.count * 3)
+  for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const k = 0.74 + noise(v.x * 1.5 + seed * 7, v.y * 1.5, v.z * 1.5 + seed) * 0.52; v.multiplyScalar(k); v.y = Math.max(-0.25, v.y * 0.62); p.setXYZ(i, v.x * 1.15, v.y, v.z * 0.9); c.copy(a).multiplyScalar(0.84 + Math.max(0, v.y) * 0.35).toArray(col, i * 3) }
+  g.setAttribute('color', new BufferAttribute(col, 3)); g.deleteAttribute('uv'); g.computeVertexNormals()
+  return g
 }
 
 /** Prickly pear: flat pads stacked at angles, with a few red fruits. */
@@ -125,7 +82,7 @@ export function makePlants() {
   const leafy = material({ grows: 'plant', sway: 0.012, leaves: true })
   const leafyShadow = shadowMaterial({ grows: 'plant', sway: 0.012, leaves: true })
   const barky = material({ grows: 'plant', sway: 0.012, bark: true }), barkyShadow = shadowMaterial({ grows: 'plant', sway: 0.012 })
-  const grassy = material({ grows: 'plant', sway: 0.16 }, { side: DoubleSide }), fronds = material({ grows: 'plant', sway: 0.012 }, { side: DoubleSide })
+  const grassy = material({ grows: 'plant', sway: 0.16 }, { side: DoubleSide }), fronds = material({ grows: 'plant', sway: 0.012 }, { side: DoubleSide }), frondShadow = shadowMaterial({ grows: 'plant', sway: 0.012 })
   const spawn = (g: BufferGeometry, mat: typeof leafy, list: Put[], shadow?: ReturnType<typeof shadowMaterial>, reach?: number) => {
     if (!list.length) return
     const mesh = new InstancedMesh(g.clone(), mat, list.length), start = new Float32Array(list.length)
@@ -137,50 +94,51 @@ export function makePlants() {
     group.add(mesh)
     thin(mesh, list.map((p) => p.m), (h, i) => h > list[i].start, reach)
   }
-  const bloom = plan.grove.bloom
+  const LEAFY = 62, loose = material({ grows: 'plant', sway: 0.012, leaves: true, fine: LEAFY }, { side: DoubleSide })
+  const bloom = plan.grove.bloom.map((c) => '#' + new Color(c).lerp(new Color('#b9a892'), 0.16).getHexString())
+  const PINE = ['#36493a', '#6d7a45'], OAK = ['#3e4f38', '#7f8a48'], CYPRESS = ['#2f4438', '#566b41'], BARK = '#a3979a'
+  // two or three different trees of every kind
+  type Model = { middle: BufferGeometry; leaf?: BufferGeometry; wood: BufferGeometry }
+  const grown = (g: Grown, n: number, leaf: Parameters<typeof leaves>[2], [low, high]: string[], bark: string, seed: number): Model => ({ middle: core(g.clumps, low, high, seed), leaf: leaves(g.clumps, n, leaf, low, high, seed), wood: wood(g.limbs, bark, seed) })
+  const palms = [1, 2].map(palm)
   const kinds = {
-    oak: [canopy([[0, 4.1, 0, 1.75, 1.45], [1.35, 3.5, 0.5, 1.2, 1], [-1.25, 3.6, 0.6, 1.25, 1.05], [0.1, 3.4, -1.3, 1.2, 1], [0.4, 5, -0.2, 1.1, 0.95]], '#5b6b46', '#84904f', 1),
-      wood([[[0, -0.3, 0], [0.1, 1.5, 0.05], 0.36, 0.24], [[0.1, 1.5, 0.05], [0, 4, 0], 0.22, 0.1], [[0.1, 1.4, 0.05], [1.3, 3.2, 0.5], 0.17, 0.07], [[0.1, 1.6, 0], [-1.2, 3.3, 0.6], 0.17, 0.07], [[0.05, 1.9, 0], [0.1, 3.2, -1.2], 0.14, 0.06]], '#b3a298')],
-    pine: [canopy([[0, 5.9, 0, 2, 0.8], [1.5, 5.5, 0.4, 1.35, 0.62], [-1.4, 5.55, -0.5, 1.45, 0.65], [0.2, 5.5, 1.5, 1.25, 0.6], [-0.1, 5.5, -1.5, 1.3, 0.6]], '#4a5e47', '#71804c', 2),
-      wood([[[0, -0.3, 0], [0.35, 2.6, 0.1], 0.32, 0.22], [[0.35, 2.6, 0.1], [0, 5.4, 0], 0.22, 0.12], [[0.25, 3.6, 0.1], [1.5, 5.2, 0.4], 0.12, 0.06], [[0.3, 3.3, 0], [-1.3, 5.2, -0.5], 0.13, 0.06], [[0.2, 3.9, 0], [0.2, 5.2, 1.4], 0.1, 0.05]], '#b5a296')],
-    cypress: [canopy([[0, 1.5, 0, 0.72, 1.2], [0, 3, 0, 0.68, 1.3], [0, 4.6, 0, 0.5, 1.25], [0, 5.9, 0, 0.26, 0.8]], '#42594a', '#66794b', 3), wood([[[0, -0.3, 0], [0, 1.6, 0], 0.2, 0.14]], '#a08e8a')],
-    blossom: [canopy([[0, 3.5, 0, 1.4, 1.1], [1.15, 3, 0.4, 1.05, 0.85], [-1.1, 3.1, -0.3, 1.1, 0.9], [0, 2.9, -1.1, 0.95, 0.8]], bloom[0], bloom[1], 4),
-      wood([[[0, -0.3, 0], [-0.1, 1.2, 0.05], 0.26, 0.18], [[-0.1, 1.2, 0.05], [0.1, 3.3, 0], 0.17, 0.08], [[-0.1, 1.1, 0], [1.1, 2.8, 0.4], 0.13, 0.05], [[-0.1, 1.3, 0], [-1, 2.9, -0.3], 0.13, 0.05]], '#957f80')],
-    palm: [palm(), wood([[[0, -0.3, 0], [0.16, 1.4, 0], 0.27, 0.2], [[0.16, 1.4, 0], [0.22, 3, 0], 0.2, 0.17], [[0.22, 3, 0], [0.13, 4.6, 0], 0.17, 0.15], [[0.13, 4.6, 0], [0, 6, 0], 0.15, 0.17]], '#b39a86')],
-  } as const
-  const mini = {
-    oak: canopy([[0, 3.9, 0, 1.85, 1.6], [1, 3.4, 0.6, 1.2, 1]], '#5b6b46', '#8b9552', 21), cypress: canopy([[0, 2, 0, 0.75, 1.9], [0, 4.4, 0, 0.55, 1.9]], '#42594a', '#66794b', 22), blossom: canopy([[0, 3.3, 0, 1.6, 1.3], [-0.9, 3, -0.3, 1.1, 0.9]], bloom[0], bloom[1], 23),
+    oak: [1, 2, 3].map((n) => grown(oak(n), 1150, { long: 0.3, wide: 0.085, out: 0.32, droop: 0.1 }, OAK, BARK, n)),
+    pine: [4, 5, 6].map((n) => grown(pine(n), 1350, { long: 0.36, wide: 0.055, out: 0.42, lift: 0.3 }, PINE, '#ab9b98', n)),
+    cypress: [7, 8].map((n) => grown(cypress(n), 1100, { long: 0.42, wide: 0.05, out: 0.22, lift: 1.3 }, CYPRESS, '#93857f', n)),
+    blossom: [9, 10].map((n) => grown(almond(n), 1000, { long: 0.2, wide: 0.075, out: 0.4, bloom: [9, '#8f9a56'] }, bloom, '#87767c', n)),
+    palm: palms.map((p): Model => ({ middle: p.fronds, wood: p.trunk })),
   }
   type Kind = keyof typeof kinds
-  const puts: Record<Kind, Put[]> = { oak: [], pine: [], cypress: [], blossom: [], palm: [] }, small: Record<keyof typeof mini, Put[]> = { oak: [], cypress: [], blossom: [] }, bushes: Put[] = [], ivy: Put[] = [], petals: Put[] = [], grass: Put[] = []
-  const g = plan.grove, rand = rng(23), petal = ['#4f60d6', '#5f74ea', '#fbf3df', '#4f60d6', '#6a62dc', '#f6dd7a'].map((c) => new Color(c)), green = () => new Color().setHSL(0.17 + rand() * 0.12, 0.3, 0.84 + rand() * 0.12)
+  const puts: Record<Kind, Put[]> = { oak: [], pine: [], cypress: [], blossom: [], palm: [] }, bushes: Put[] = [], litter: Put[] = [], ivy: Put[] = [], petals: Put[] = [], grass: Put[] = []
+  const g = plan.grove, rand = rng(23), petal = ['#5666c4', '#6a7bd0', '#f3ead6', '#5666c4', '#7a70c4', '#ead183'].map((c) => new Color(c)), green = () => new Color().setHSL(0.17 + rand() * 0.12, 0.3, 0.84 + rand() * 0.12)
 
   for (const p of [[-46, 5], [-36, 3], [-28, 5], [-10, 5.5], [14, 6], [22, 7], [30, 9], [38, 12], [-40, 8], [2, 8], [-54, 9], [-64, 14], [-73, 20], [46, 12], [54, 13], [62, 17], [68, 20]]) {
     const z = plan.city ? coast(p[0]) - 7 - (p[1] % 3) * 0.8 : Math.min(p[1], coast(p[0]) - 7)
     if (plan.city && (Math.abs(p[0] - GIFT.x) < 4 || Math.abs(p[0] - streamX(z)) < 5 || blocked(p[0], z, 1) || roadDistance(p[0], z) < 2.2 || Math.hypot(p[0], z) > 104)) continue
-    puts.palm.push({ m: stand(p[0], z, height(p[0], z), rand() * 6, 0.9 + rand() * 0.35), start: 0.25 + rand() * 0.3 }); TREES.push({ x: p[0], z, r: 1.4 })
+    puts.palm.push({ m: stand(p[0], z, height(p[0], z), rand() * 6, 0.85 + rand() * 0.4), start: 0.25 + rand() * 0.3 }); TREES.push({ x: p[0], z, r: 1.4 })
   }
   puts.blossom.push({ m: stand(GIFT.x, GIFT.z, height(GIFT.x, GIFT.z), 1, 1.05), start: 0.6 }); TREES.push({ ...GIFT, r: 1.6 })
-  for (let i = 0; i < 60000 && TREES.length < 820; i++) {
+  for (let i = 0; i < 60000 && TREES.length < 640; i++) {
     const q = 124 * Math.sqrt(rand()), a = rand() * 6.283, x = q * Math.cos(a), z = q * Math.sin(a), d = coast(x) - z, h = height(x, z)
-    if (d < 11 || h < 0.8 || roadDistance(x, z) < 2.9 || blocked(x, z, 0.9) || Math.abs(x - streamX(z)) < 3.4 || Math.hypot(x - PLAZA.x, z - PLAZA.z) < 8.5) continue
-    const wild = d > plan.hillFrom + 8, gap = wild ? 2.5 : 3.6
+    if (d < 11 || h < 0.8 || roadDistance(x, z) < 2.9 || blocked(x, z, 1.35) || Math.abs(x - streamX(z)) < 3.4 || Math.hypot(x - PLAZA.x, z - PLAZA.z) < 8.5) continue
+    const wild = d > plan.hillFrom + 8, gap = wild ? 3.3 : 4.2
     if (!wild && noise(x * 0.1 + plan.shift, 9, z * 0.1) < 0.36) continue
-    if (TREES.some((t) => Math.hypot(t.x - x, t.z - z) < gap) || Math.hypot(x - FACTORY.x, z - FACTORY.z) < 11) continue
+    if (OBSTACLES.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + 0.7) || TREES.some((t) => Math.hypot(t.x - x, t.z - z) < gap) || Math.hypot(x - FACTORY.x, z - FACTORY.z) < 11) continue
     const v = rand(), kind: Kind = wild ? (v < 0.42 + (0.34 - g.oak) * 0.47 ? 'pine' : v < 0.85 + (0.2 - g.cypress) * 0.6 ? 'oak' : 'cypress') : v < g.oak ? 'oak' : v < g.oak + g.blossom ? 'blossom' : v < g.oak + g.blossom + g.cypress ? 'cypress' : 'pine'
-    puts[kind].push({ m: stand(x, z, h, rand() * 6.3, (wild ? 0.95 : 0.8) + rand() * 0.45), start: 0.22 + rand() * 0.5, tint: kind === 'blossom' ? undefined : green() })
+    puts[kind].push({ m: stand(x, z, h, rand() * 6.3, (wild ? 0.9 : 0.74) + rand() * 0.42), start: 0.22 + rand() * 0.5, tint: kind === 'blossom' ? undefined : green() })
+    litter.push({ m: stand(x, z, h, rand() * 6.3, 0.9 + rand() * 0.3), start: 0.3 + rand() * 0.4 })
     TREES.push({ x, z, r: 1.6 })
   }
   for (const b of BEDS) {
     const m = stand(b.x, b.z, b.h, rand() * 6.3, b.size)
-    if (b.kind === 'tree') small[rand() < 0.35 ? 'blossom' : rand() < 0.5 ? 'cypress' : 'oak'].push({ m: stand(b.x, b.z, b.h, rand() * 6.3, b.size * 0.62), start: b.start })
-    else if (b.kind === 'flowers') for (let i = 0; i < 2; i++) petals.push({ m: stand(b.x + (rand() - 0.5) * 0.5, b.z + (rand() - 0.5) * 0.3, b.h, rand() * 6, b.size * 1.25), start: b.start, tint: petal[Math.floor(rand() * 6)] })
+    if (b.kind === 'tree') puts[rand() < 0.35 ? 'blossom' : rand() < 0.5 ? 'cypress' : 'oak'].push({ m: stand(b.x, b.z, b.h, rand() * 6.3, b.size * 0.5), start: b.start })
+    else if (b.kind === 'flowers') for (let i = 0; i < 2; i++) petals.push({ m: stand(b.x + (rand() - 0.5) * 0.4, b.z + (rand() - 0.5) * 0.25, b.h, rand() * 6, Math.max(0.75, b.size * 1.3)), start: b.start, tint: petal[Math.floor(rand() * 6)] })
     else (b.kind === 'ivy' ? ivy : bushes).push({ m, start: b.start, tint: green() })
   }
-  for (let i = 0, n = 0; i < 16000 && n < 560; i++) {
+  for (let i = 0, n = 0; i < 16000 && n < 760; i++) {
     const x = (rand() - 0.5) * 190, z = (rand() - 0.5) * 190, d = coast(x) - z
     if (d < 9 || Math.hypot(x, z) > 106 || roadDistance(x, z) < 2.4 || blocked(x, z, 0.1) || Math.abs(x - streamX(z)) < 2.7 || Math.hypot(x - PLAZA.x, z - PLAZA.z) < 7.4) continue
-    bushes.push({ m: stand(x, z, height(x, z), rand() * 6, 0.55 + rand() * 0.6), start: 0.15 + rand() * 0.5, tint: green() }); n++
+    bushes.push({ m: stand(x, z, height(x, z), rand() * 6, 0.6 + rand() * 0.7), start: 0.15 + rand() * 0.5, tint: green() }); n++
   }
   const c = new Color()
   for (let i = 0; i < 90000 && grass.length < 9500; i++) {
@@ -188,16 +146,34 @@ export function makePlants() {
     if (d < 10.8 || roadDistance(x, z) < 1.7 || blocked(x, z, -0.6) || Math.abs(x - streamX(z)) < 2.5 || Math.hypot(x - PLAZA.x, z - PLAZA.z) < 7) continue
     const h = height(x, z), meadow = noise(x * 0.13 + 5 + plan.shift, 4, z * 0.13)
     grass.push({ m: stand(x, z, h - 0.03, rand() * 6, 0.8 + rand() * 0.5 + 0.2, 0.6 + meadow * 1.1), start: 0.05 + rand() * 0.45, tint: groundColor(x, z, h, c).clone() })
-    if (meadow > 0.52 && rand() < 0.42) petals.push({ m: stand(x + 0.4, z, h, rand() * 6, 1.1 + rand() * 0.6), start: 0.3 + rand() * 0.4, tint: petal[Math.floor(noise(x * 0.09, 6, z * 0.09) * 11.9) % 6] })
+    if (meadow > 0.5 && rand() < 0.75) for (let k = 0; k < 2; k++) petals.push({ m: stand(x + (rand() - 0.5) * 1.3, z + (rand() - 0.5) * 1.3, h, rand() * 6, 0.9 + rand() * 0.6), start: 0.3 + rand() * 0.4, tint: petal[Math.floor(noise(x * 0.09, 6, z * 0.09) * 11.9) % 6] })
   }
-  for (const k of Object.keys(kinds) as Kind[]) {
-    spawn(kinds[k][0], k === 'palm' ? fronds : leafy, puts[k], leafyShadow)
-    spawn(kinds[k][1], barky, puts[k].map(({ m, start }) => ({ m, start })), barkyShadow)
+  for (const k of Object.keys(kinds) as Kind[]) kinds[k].forEach((g: Model, n) => {
+    const list = puts[k].filter((_, i) => i % kinds[k].length === n), bare = list.map(({ m, start }) => ({ m, start }))
+    spawn(g.middle, k === 'palm' ? fronds : leafy, list, k === 'palm' ? frondShadow : leafyShadow)
+    if (g.leaf) spawn(g.leaf, loose, list, undefined, LEAFY)
+    spawn(g.wood, barky, bare, barkyShadow)
+    if (k === 'palm') spawn(palms[n].fruit, leafy, bare, undefined, 80)
+  })
+  // bushes: broad and glossy, stiff and grey-green with blue flowers, or yellow broom
+  const mound = (seed: number, many: number): Clump[] => { const r = rng(seed); return Array.from({ length: many }, (_, i) => { const a = i * 2.4, q = i ? 0.3 + r() * 0.22 : 0; return [Math.cos(a) * q, 0.22 + r() * 0.16, Math.sin(a) * q, 0.34 + r() * 0.16, 0.3 + r() * 0.2] as Clump }) }
+  const shrubs = [
+    { on: mound(21, 5), low: '#3f5038', high: '#86914c', leaf: { long: 0.17, wide: 0.05, out: 0.45, lift: 0.2 } }, { on: mound(22, 6), low: '#4a5a3e', high: '#959c55', leaf: { long: 0.14, wide: 0.05, out: 0.5 } },
+    { on: mound(23, 4), low: '#4c6152', high: '#8c9f80', leaf: { long: 0.32, wide: 0.02, out: 0.8, lift: 0.7, bloom: [7, '#7f88cf'] as [number, string] } }, { on: mound(24, 5), low: '#55693f', high: '#9aa24f', leaf: { long: 0.36, wide: 0.018, out: 0.7, lift: 0.9, bloom: [4, '#e2bf4a'] as [number, string] } },
+  ]
+  shrubs.forEach((o, n) => { const list = bushes.filter((_, i) => i % 4 === n); spawn(core(o.on, o.low, o.high, 40 + n, 0.86), leafy, list, leafyShadow); spawn(leaves(o.on, n < 2 ? 430 : 520, o.leaf, o.low, o.high, 40 + n), loose, list, undefined, LEAFY) })
+  const vine: Clump[] = [[0, 0.3, 0, 0.46, 0.5], [0.12, -0.12, 0.05, 0.3, 0.42]]
+  spawn(core(vine, '#3f5038', '#6f7f45', 60, 0.62), leafy, ivy); spawn(leaves(vine, 210, { long: 0.17, wide: 0.075, out: 0.3, droop: 0.35 }, '#44573a', '#8a9650', 60), loose, ivy, undefined, LEAFY)
+  spawn(fallen(), grassy, litter, undefined, 45)
+  // stones lie about on the slopes and along the paths
+  const rocks: Matrix4[][] = [[], [], []]
+  for (let i = 0; i < 9000 && rocks[2].length < 110; i++) {
+    const x = (rand() - 0.5) * 210, z = (rand() - 0.5) * 210, d = coast(x) - z, size = 0.09 + rand() ** 3 * 0.55
+    if (d < 5 || Math.hypot(x, z) > 118 || roadDistance(x, z) < 1.7 + size || blocked(x, z, size) || Math.abs(x - streamX(z)) < 2 || Math.hypot(x - PLAZA.x, z - PLAZA.z) < 7.5 || noise(x * 0.09 + 60, 3, z * 0.09) < 0.45) continue
+    rocks[i % 3].push(stand(x, z, height(x, z), rand() * 6.3, size)); if (size > 0.3) OBSTACLES.push({ x, z, r: size })
   }
-  const bush = canopy([[0, 0.42, 0, 0.8, 0.7], [0.55, 0.3, 0.2, 0.55, 0.48], [-0.45, 0.32, -0.2, 0.62, 0.5]], '#66744a', '#9a9f58', 6)
-  spawn(bush, leafy, bushes, leafyShadow)
-  spawn(canopy([[0, 0.5, 0, 0.7, 0.8]], '#5a6d48', '#87924f', 7), leafy, ivy)
-  for (const k of ['oak', 'cypress', 'blossom'] as const) { spawn(mini[k], leafy, small[k], leafyShadow); spawn(kinds[k][1], barky, small[k].map(({ m, start }) => ({ m, start }))) }
+  const rocky = material()
+  rocks.forEach((list, n) => { const mesh = new InstancedMesh(stone(n + 1), rocky, list.length); list.forEach((m, i) => mesh.setMatrixAt(i, m)); mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; group.add(mesh); thin(mesh, list, () => true, 90) })
   // reeds crowd the stream, and gather in loose stands behind the beach
   const tall: Put[] = [], rust: Put[] = [], agave: Put[] = [], pears: Put[] = []
   for (let i = 0; i < 16000 && tall.length < 600; i++) {
@@ -210,16 +186,16 @@ export function makePlants() {
     const x = (rand() - 0.5) * 190, z = (rand() - 0.5) * 190, d = coast(x) - z
     if (d < 10 || Math.hypot(x, z) > 106 || roadDistance(x, z) < 2.6 || blocked(x, z, 0.8) || Math.abs(x - streamX(z)) < 4 || Math.hypot(x - GIFT.x, z - GIFT.z) < 5) continue
     if (agave.length % 3 === 2) { pears.push({ m: stand(x + 1.2, z, height(x + 1.2, z), rand() * 6.3, 0.8 + rand() * 0.5), start: 0.25 + rand() * 0.4 }) }
-    agave.push({ m: stand(x, z, height(x, z), rand() * 6.3, 0.7 + rand() * 0.6), start: 0.2 + rand() * 0.4 })
+    agave.push({ m: stand(x, z, height(x, z), rand() * 6.3, 0.75 + rand() * 0.6), start: 0.2 + rand() * 0.4 })
   }
   const stiff = material({ grows: 'plant', sway: 0.03 }, { side: DoubleSide }), stiffShadow = shadowMaterial({ grows: 'plant', sway: 0.03 })
-  spawn(reeds(15, 2.7, 0.125, 0.75, '#4e6650', '#a7a763', 14, '#dfb878'), stiff, tall, stiffShadow)
-  spawn(reeds(10, 1, 0.07, 0.45, '#7b3f3a', '#b0604a', 15), stiff, rust)
-  spawn(reeds(26, 1.15, 0.085, 0.95, '#4f7a68', '#9db98a', 16), stiff, agave, stiffShadow)
+  spawn(reeds(24, 3, 0.085, 0.8, '#46604a', '#a3a45e', 14, '#d8b47c'), stiff, tall, stiffShadow)
+  spawn(reeds(18, 1, 0.04, 0.45, '#7b3f3a', '#b0604a', 15), stiff, rust)
+  spawn(reeds(34, 0.85, 0.055, 0.7, '#4f7a68', '#9db98a', 16), stiff, agave, stiffShadow)
   spawn(pear(), leafy, pears, leafyShadow)
   const f = flower()
-  spawn(f.petals, grassy, petals, undefined, 95)
-  spawn(f.stems, grassy, petals.map(({ m, start }) => ({ m, start })), undefined, 60)
+  spawn(f.petals, grassy, petals, undefined, 70)
+  spawn(f.stems, grassy, petals.map(({ m, start }) => ({ m, start })), undefined, 38)
   spawn(reeds(4, 0.52, 0.085, 0.4, '#ececec', '#ffffff', 9), grassy, grass, undefined, 90)
   return group
 }
