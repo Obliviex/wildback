@@ -135,7 +135,7 @@ export function makeVisitor(canvas: HTMLCanvasElement, hooks: Hooks) {
     },
     /** Stands still and faces someone; null lets you go again. */
     face(at: typeof busy) { busy = at; goal = null; held.clear(); if (at) free() },
-    down(e: PointerEvent) { canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); moved = 0 },
+    down(e: PointerEvent) { if (!locked()) canvas.setPointerCapture(e.pointerId); /* a held mouse refuses this, and the click would be lost */ fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); moved = 0 },
     over(e: PointerEvent) {
       const b = canvas.getBoundingClientRect(), was = fingers.get(e.pointerId)
       if (locked()) { if (since > 0.25) look(-clamp(e.movementX, -120, 120) * 0.0021, -clamp(e.movementY, -120, 120) * 0.0021); return }
