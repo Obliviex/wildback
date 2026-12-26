@@ -198,8 +198,9 @@ export function makeCreatures() {
   }
   const clear = (list: readonly Spot[], x: number, z: number, r: number) => { for (const o of list) if (Math.abs(o.x - x) < r && Math.abs(o.z - z) < r && Math.hypot(o.x - x, o.z - z) < r) return false; return true }
   const ok = (x: number, z: number, room = 0.4) => Math.hypot(x - PLAZA.x, z - PLAZA.z) > 3 && !blocked(x, z, room) && Math.abs(x - streamX(z)) > 2.8 && clear(TREES, x, z, 0.8) && clear(BENCHES, x, z, 0.9) && !OBSTACLES.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + 0.35) && !JUNK.some((j) => Math.hypot(j.x - x, j.z - z) < 1.3 && healAt(j.x, j.z) < 0.6)
+  const taken: Spot[] = [] // everyone starts with some room of their own, less where the shore is crowded
   const find = (test: (x: number, z: number, d: number) => boolean): Spot => {
-    for (let i = 0; i < 4000; i++) { const x = (rand() - 0.5) * 150, z = (rand() - 0.5) * 150; if (Math.hypot(x, z) < 86 && test(x, z, coast(x) - z) && ok(x, z, 0.8)) return { x, z } }
+    for (let i = 0; i < 16000; i++) { const x = (rand() - 0.5) * 150, z = (rand() - 0.5) * 150; if (Math.hypot(x, z) < 86 && test(x, z, coast(x) - z) && ok(x, z, 0.8) && clear(taken, x, z, Math.max(0.6, 1.6 - i / 4000))) { const at = { x, z }; taken.push(at); return at } }
     return { x: 0, z: 0 }
   }
   const wants: Partial<Record<Species, (x: number, z: number, d: number) => boolean>> = {
@@ -276,7 +277,8 @@ export function makeCreatures() {
             want = facing > 0 ? Math.max(0.3, facing) * clamp(d * 1.6 + 0.25, 0, 1) : 0.28 // small steps on the spot while it turns
             const go = life.speed * b.moving * facing
             const x = b.x + Math.sin(b.turn) * go * dt, z = b.z + Math.cos(b.turn) * go * dt
-            if (f.list.some((o) => o !== b && o.shown > 0 && Math.hypot(o.x - x, o.z - z) < life.long * 0.8 && Math.hypot(o.x - x, o.z - z) < Math.hypot(o.x - b.x, o.z - b.z))) { b.wait = 0.4 + Math.random(); b.tx = b.x; b.tz = b.z } // never through each other
+            const into = (o: Spot, r: number) => { const near = Math.hypot(o.x - x, o.z - z); return near < r && near < Math.hypot(o.x - b.x, o.z - b.z) }
+            if (f.list.some((o) => o !== b && o.shown > 0 && into(o, life.long * 1.1 + 0.15)) || people.everyone.some((o) => into(o, life.long * 0.5 + 0.6))) { b.wait = 0.4 + Math.random(); b.tx = b.x; b.tz = b.z } // never through each other, or anybody
             else { b.x = x; b.z = z }
             b.step += (Math.max(go, b.moving * life.speed * 0.3) * dt) / (life.stride * size)
           }

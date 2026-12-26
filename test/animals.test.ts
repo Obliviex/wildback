@@ -40,6 +40,7 @@ test('animals never walk through anything, slide sideways or leave their own gro
           gone[f.kind] = (gone[f.kind] ?? 0) + d
           if (!Number.isFinite(b.x + b.z + height(b.x, b.z))) bad('is nowhere')
           if (d > 1e-4 && (dx * Math.sin(b.turn) + dz * Math.cos(b.turn)) / d < 0.999) bad('slides')
+          if (d > 1e-4 && life.people.everyone.some((p) => { const near = Math.hypot(p.x - b.x, p.z - b.z); return near < 0.6 && near < Math.hypot(p.x - was[k][n][0], p.z - was[k][n][1]) - 1e-9 })) bad('walks into somebody')
           if (i % 8) return // where they are only needs a look a few times a second
           if (L.blocked(b.x, b.z)) bad('is inside a building')
           if (TREES.some((t) => Math.hypot(t.x - b.x, t.z - b.z) < 0.4)) bad('is inside a tree')
