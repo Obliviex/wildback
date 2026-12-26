@@ -1,5 +1,5 @@
 // Short-lived things: petals and sparkles, shockwaves, chimney smoke, clouds and beach balls.
-import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Quaternion, RingGeometry, Vector3 } from 'three'
+import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, DoubleSide, Group, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Quaternion, RingGeometry, Shape as Outline, ShapeGeometry, Vector3 } from 'three'
 import { R, fromWorld, height, rng, smooth, stand, toWorld } from './globe.ts'
 import { inView, material } from './heal.ts'
 import { Shape } from './shape.ts'
@@ -18,6 +18,22 @@ function leaf() {
   return g
 }
 
+/** One round ball of a cloud: nearly all white, with a soft cool shade painted underneath. */
+function cloudBall() {
+  const g = new IcosahedronGeometry(1, 3), p = g.attributes.position, c = new Float32Array(p.count * 3)
+  for (let i = 0; i < p.count; i++) { const k = smooth(-0.95, 0.75, p.getY(i)); c.set([0.5 + k * 0.5, 0.59 + k * 0.41, 0.68 + k * 0.32], i * 3) }
+  return g.scale(1, 0.92, 1).setAttribute('color', new BufferAttribute(c, 3))
+}
+function heart() {
+  const o = new Outline().moveTo(0, -0.5)
+  o.bezierCurveTo(-0.14, -0.34, -0.55, -0.08, -0.55, 0.2).bezierCurveTo(-0.55, 0.52, -0.14, 0.56, 0, 0.27).bezierCurveTo(0.14, 0.56, 0.55, 0.52, 0.55, 0.2).bezierCurveTo(0.55, -0.08, 0.14, -0.34, 0, -0.5)
+  return new ShapeGeometry(o, 10)
+}
+/** Rises past 1 and settles back, as anything that pops into place does. */
+const pop = (t: number) => { const k = Math.min(1, Math.max(0, t)) - 1; return 1 + 2.7 * k * k * k + 1.7 * k * k }
+/** From the first white frame to the last ball gone. Whatever changes underneath should do so between `PUFF_HIDES` and `PUFF_OPENS`. */
+export const PUFF = 0.95, PUFF_HIDES = 0.09, PUFF_OPENS = 0.3
+
 export function makeEffects() {
   const group = new Group(), N = 700
   const bits: (Bit | null)[] = Array(N).fill(null)
@@ -26,13 +42,26 @@ export function makeEffects() {
   for (let i = 0; i < N; i++) { mesh.setMatrixAt(i, HIDE); mesh.setColorAt(i, PARTY[0]) }
   group.add(mesh)
   let next = 0, alive = 0
-  const up = new Vector3(), q = new Quaternion(), m = new Matrix4(), s = new Vector3()
+  const up = new Vector3(), v = new Vector3(), q = new Quaternion(), m = new Matrix4(), s = new Vector3()
 
   const rings = Array.from({ length: 4 }, () => {
     const r = new Mesh(new RingGeometry(0.955, 1, 72).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: '#fff6c9', transparent: true, opacity: 0, side: DoubleSide, depthWrite: false, blending: AdditiveBlending }))
     r.visible = false
     group.add(r)
     return { r, t: 9, size: 1, time: 1 }
+  })
+
+  // a puff is a dozen balls packed tight, which then drift apart and shrink away one after another
+  const PER = 15, puffs: { at: Matrix4; size: number; t: number; balls: { x: number; y: number; z: number; r: number; from: number; to: number }[] }[] = []
+  const cloud = new InstancedMesh(cloudBall(), new MeshBasicMaterial({ vertexColors: true }), PER * 8)
+  cloud.frustumCulled = false; cloud.count = 0; cloud.visible = false
+  group.add(cloud)
+  const hearts = Array.from({ length: 6 }, () => {
+    const h = new Mesh(heart(), new MeshBasicMaterial({ color: '#ffffff', side: DoubleSide }))
+    h.visible = false
+    h.onBeforeRender = (_r, _s, camera) => { h.quaternion.copy(camera.quaternion); h.updateMatrixWorld() } // always faces you
+    group.add(h)
+    return { h, t: 9, from: new Vector3(), up: new Vector3(), size: 1 }
   })
 
   const balls: { p: Vector3; v: Vector3; turn: number }[] = []
@@ -68,13 +97,28 @@ export function makeEffects() {
       o.t = 0; o.size = size; o.time = time
       stand(x, z, Math.max(0, height(x, z)) + 0.5).decompose(o.r.position, o.r.quaternion, o.r.scale)
     },
+    /** A cloud that covers something at once and opens to show it changed. `size` is about the width of the thing, `lift` how far its middle is off the ground. */
+    puff(x: number, z: number, size: number, lift = size * 0.3) {
+      if (puffs.length >= 8) puffs.shift()
+      const list = Array.from({ length: PER }, (_, i) => {
+        // three big ones make the body; the rest are smaller the further out they sit
+        const a = i * 2.4 + Math.random() * 0.7, big = i < 3, q = big ? 0.17 : 0.3 + (i / PER) * 0.24, from = PUFF_OPENS + Math.random() * 0.22
+        return { x: Math.cos(a) * q, y: big ? 0.06 + i * 0.1 : Math.random() * (0.44 - q * 0.55) - 0.1, z: Math.sin(a) * q, r: big ? 0.36 - i * 0.03 : 0.27 - (i / PER) * 0.14 + Math.random() * 0.06, from, to: Math.min(PUFF, from + 0.26 + Math.random() * 0.2) }
+      })
+      puffs.push({ at: stand(x, z, Math.max(0, height(x, z)) + lift, Math.random() * 6.3), size, t: 0, balls: list })
+    },
+    /** A white heart that pops up over someone who is glad, and shrinks away. */
+    heart(at: Vector3, size = 0.55) {
+      const o = hearts.reduce((a, b) => (a.t > b.t ? a : b))
+      o.t = 0; o.size = size; o.from.copy(at); o.up.copy(at).sub(centre).normalize()
+    },
     throwBall(from: Vector3, to: Vector3) {
       if (balls.length >= 14) balls.shift()
       const t = 0.9, v = to.clone().sub(from).multiplyScalar(1 / t).addScaledVector(up.copy(to).sub(centre).normalize(), 0.5 * 16 * t)
       balls.push({ p: from.clone(), v, turn: 0 })
     },
     clearBalls() { balls.length = 0 },
-    get busy() { return alive > 0 || balls.length > 0 || rings.some((o) => o.t < o.time) },
+    get busy() { return alive > 0 || puffs.length > 0 || hearts.some((o) => o.h.visible) || balls.length > 0 || rings.some((o) => o.t < o.time) },
     step(dt: number, bounced: (hard: number) => void) {
       mesh.visible = alive > 0; ball.visible = balls.length > 0
       alive = 0
@@ -92,6 +136,28 @@ export function makeEffects() {
         mesh.setMatrixAt(i, m.compose(b.p, q, s.setScalar(b.size * Math.min(1, f * 9) * (1 - f * f))))
       }
       mesh.instanceMatrix.needsUpdate = true
+      while (puffs[0]?.t > PUFF) puffs.shift()
+      let k = 0
+      for (const o of puffs) {
+        o.t += dt
+        const swell = pop(o.t / PUFF_HIDES / 1.6) * (1 + 0.1 * smooth(0, PUFF_OPENS, o.t)), apart = 1 - (1 - smooth(PUFF_OPENS * 0.8, PUFF + 0.25, o.t)) ** 2
+        for (const b of o.balls) {
+          const left = 1 - smooth(b.from, b.to, o.t)
+          if (left <= 0) continue
+          const out = o.size * swell * (1 + apart * 0.85), w = o.size * swell * b.r * left
+          v.set(b.x * out, b.y * out + apart * o.size * 0.12, b.z * out).applyMatrix4(o.at)
+          cloud.setMatrixAt(k++, m.compose(v, q.setFromRotationMatrix(o.at), s.setScalar(w)))
+        }
+      }
+      cloud.count = k; cloud.visible = k > 0
+      if (k) cloud.instanceMatrix.needsUpdate = true
+      for (const o of hearts) {
+        o.t += dt
+        o.h.visible = o.t < 1.5
+        if (!o.h.visible) continue
+        o.h.position.copy(o.from).addScaledVector(o.up, 0.22 * (1 - Math.exp(-o.t * 5)))
+        o.h.scale.setScalar(Math.max(0.001, o.size * pop(o.t / 0.24) * (1 - smooth(1.28, 1.5, o.t))))
+      }
       for (const o of rings) {
         o.t += dt
         const f = Math.min(1, o.t / o.time)
