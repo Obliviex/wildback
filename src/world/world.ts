@@ -108,7 +108,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   const count = () => cleared.size
   function paint(c: number, m: number[], space: number) {
     uniforms.uHaze.value.copy(dirtyHaze).lerp(goldHaze, clamp(c * 2)).lerp(cleanHaze, clamp(c * 2 - 1)).lerp(blue, space * 0.5)
-    uniforms.uHazeAmount.value = mix(mix(0.0062, 0.0040, c), 0.00005, Math.sqrt(space))
+    uniforms.uHazeAmount.value = mix(mix(0.0074, 0.0050, c), 0.00005, Math.sqrt(space))
     sun.color.copy(dirtySun).lerp(cleanSun, c)
     sun.intensity = mix(2, 2.55, c)
     sky.intensity = mix(0.95, 1.02, c)

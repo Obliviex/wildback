@@ -176,7 +176,10 @@ float soft(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix
 float pulseAt(vec2 q){ float d = distance(q, uPulse.xy) - uPulse.z; return exp(-d * d * .035) * uPulseSize; }`
 export const HAZE_GLSL = /* glsl */ `
 uniform vec3 uHaze; uniform float uHazeAmount;
-vec3 hazed(vec3 c, float d){ return mix(c, uHaze, 1. - exp(-pow(d * uHazeAmount, 1.6))); }`
+// Soft, sun-faded light: colours calm down a little, deep shade turns slate blue, and far things sink into the haze layer by layer.
+vec3 hazed(vec3 c, float d){
+  float l = dot(c, vec3(.2126, .7152, .0722)); c = mix(vec3(l), c, .84); c += vec3(.011, .017, .034) * (1. - smoothstep(0., .22, l));
+  return mix(c, uHaze, (1. - exp(-pow(d * uHazeAmount, 1.35))) * .93); }`
 
 type Kind = {
   /** plant: grows as the ground under it heals. litter: shrinks as it heals. */
