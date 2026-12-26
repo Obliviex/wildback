@@ -6,6 +6,7 @@ import { $, duration, h, plural, svg } from './dom.ts'
 import { playFilm, SHOTS } from './film.ts'
 import { makeSound } from './music.ts'
 import { dayKey, lastWeek, load, save, streak, travel, type Pad } from './store.ts'
+import { makeStroll } from './stroll.ts'
 import { clock, finished, idle, MINUTE, pause, remaining, resume, settle, start } from './timer.ts'
 import * as layout from './world/layout.ts'
 import { launch, startWindows, toUrl, tuckAll } from './windows.ts'
@@ -44,11 +45,21 @@ const makeWorld = () => createWorld($<HTMLCanvasElement>('#world'), {
     else if (what === 'ground') sound.click()
     else sound.hello(what === 'person' || what === 'deer' || what === 'whale')
   },
+  aim: (t, x, y) => stroll.aim(t, x, y),
+  met: (w) => stroll.talk(w),
+  picked: (id, name) => stroll.picked(id, name),
+  stepped: () => sound.step(),
   placed(place) { data.bay.at = place; save(data); if (data.timer.phase !== 'break') toast('Cleaning here next', 'spot') },
 }, still)
 let world = makeWorld()
+const stroll = makeStroll({
+  world: () => world, data, sound, still,
+  place: () => ({ city: here(), next: data.planet.healed < CITIES - 1 ? cityName(data.planet.healed + 1) : null, heal: heal(), cleared: data.bay.cleared.length, left: PIECES - data.bay.cleared.length, litter: data.litter.ids.length, mode: data.timer.phase === 'idle' ? 'idle' : data.timer.running ? data.timer.phase : 'paused', home: stroll.home(data.bay.cleared.length) }),
+  changed: () => { shown = ''; draw() }, save: () => save(data),
+})
 /** Swaps the city on screen for another one. Everything else, floating windows included, stays as it is. */
 function raise(city: number) {
+  if (stroll.on) stroll.leave()
   const old = $<HTMLCanvasElement>('#world'), fresh = old.cloneNode() as HTMLCanvasElement
   world.destroy()
   fresh.setAttribute('aria-label', old.getAttribute('aria-label')!.replace(/^[^,]+/, cityName(city)))
@@ -70,8 +81,8 @@ const fill = h('i'), counted = h('span', { class: 'counted' })
 const sign = h('div', { class: 'sign' }, h('b', {}, here()), h('div', { class: 'meter', role: 'progressbar', 'aria-label': 'Bay healed', 'aria-valuemin': 0, 'aria-valuemax': PIECES }, fill), counted)
 const round = (label: string, icon: typeof X, go: () => void, id?: string) => h('button', { class: 'round', id, 'aria-label': label, 'data-tip': label, onclick: () => { sound.click(); go() } }, svg(icon))
 let inSpace = false
-const planet = round('See the planet', Globe, () => { inSpace = !inSpace; if (inSpace) world.space(); else world.home() })
-$('#top').append(sign, h('div', { class: 'tools' }, planet, round('Before and after', ChevronsLeftRight, compare), round('Launch pads', Layers, openPads), round('Journal', BookOpen, openJournal), round('Music and sound', Music, openSound), round('Settings', Settings, openSettings)))
+const planet = round('See the planet', Globe, () => { if (stroll.on) stroll.leave(); inSpace = !inSpace; if (inSpace) world.space(); else world.home() })
+$('#top').append(sign, h('div', { class: 'tools' }, round('Walk around', stroll.icon, () => { inSpace = false; stroll.toggle() }, 'walk'), planet, round('Before and after', ChevronsLeftRight, compare), round('Launch pads', Layers, openPads), round('Journal', BookOpen, openJournal), round('Music and sound', Music, openSound), round('Settings', Settings, openSettings)))
 function refreshTop() {
   const n = data.bay.cleared.length
   fill.style.width = `${(n / PIECES) * 100}%`
@@ -157,6 +168,7 @@ function draw() {
   const el = summary ? report() : t.phase === 'idle' ? setup() : running()
   $('#dock').replaceChildren(el)
   document.body.dataset.phase = summary ? 'report' : t.phase === 'idle' ? 'idle' : t.running ? t.phase : 'paused'
+  if (stroll.on) { stroll.hints(); if (summary) world.walk.free() }
   if (summary) el.querySelector<HTMLElement>('h2')!.focus({ preventScroll: true })
   else if (refocus && t.phase !== 'idle') el.querySelector<HTMLElement>('button')?.focus({ preventScroll: true })
   world.lift = summary ? 0.12 : t.phase === 'idle' ? (innerWidth < 640 ? 0.13 : 0.09) : 0.03
@@ -254,6 +266,7 @@ function panel(title: string, ...body: (Node | null)[]) {
   const shut = () => { d.classList.add('leaving'); setTimeout(() => { d.close(); d.remove() }, still() ? 0 : 170) }
   d.addEventListener('cancel', (e) => { e.preventDefault(); shut() })
   d.addEventListener('click', (e) => { if (e.target === d) shut() })
+  if (stroll.on) world.walk.free()
   document.body.append(d)
   d.showModal()
   return { d, shut }
@@ -274,7 +287,7 @@ function openSettings() {
   const { shut } = panel('Settings',
     toggleRow('Less motion', 'Swaps the big swoops and bursts for gentle changes', still(), (v) => { data.calm = v; applyCalm() }),
     h('div', { class: 'row' }, h('span', {}, 'Opening film', h('small', {}, data.timer.phase === 'idle' ? 'See how it all began' : 'You can watch it when your session ends')), h('button', { class: 'plain', disabled: data.timer.phase !== 'idle', onclick: () => { shut(); setTimeout(() => void film(), 200) } }, 'Watch again')),
-    h('div', { class: 'keys' }, h('h3', {}, 'Keys'), ...[['Space', 'Start or pause'], ['Arrows', 'Look around'], ['+  −', 'Zoom'], ['G', 'See the planet'], ['M', 'Music on or off'], ['Shift + drag', 'Move across the bay']].map(([k, v]) => h('p', {}, h('kbd', {}, k), v))))
+    h('div', { class: 'keys' }, h('h3', {}, 'Keys'), ...[['Space', 'Start or pause'], ['F', 'Walk around'], ['W A S D', 'Walk, once you are down there'], ['Arrows', 'Look around'], ['+  −', 'Zoom'], ['G', 'See the planet'], ['M', 'Music on or off'], ['Shift + drag', 'Move across the bay']].map(([k, v]) => h('p', {}, h('kbd', {}, k), v))))
 }
 function openJournal() {
   const week = lastWeek(data.days, Date.now()), most = Math.max(MINUTE * 30, ...week.map((d) => d.ms)), total = Object.values(data.days).reduce((a, b) => a + b, 0), run = streak(data.days, Date.now()), n = data.bay.cleared.length, all = data.planet.healed * PIECES + n
@@ -311,6 +324,7 @@ function openPads() {
 function compare() {
   const box = $('#compare')
   if (!box.hidden) return
+  if (stroll.on) stroll.leave()
   world.home(); inSpace = false
   const line = h('div', { class: 'split' }), range = h('input', { type: 'range', min: 0, max: 100, value: 50, 'aria-label': 'Slide between day one and now' })
   const move = () => { const v = Number(range.value) / 100; world.compare = v; line.style.left = `${v * 100}%` }
@@ -329,6 +343,7 @@ addEventListener('keydown', (e) => {
   if (filming || e.metaKey || e.ctrlKey || e.altKey || at.closest?.('input, dialog, webview') || !$('#compare').hidden) return
   if (e.key === ' ' && !at.closest?.('button')) { e.preventDefault(); if (e.repeat) return; if (data.timer.phase === 'idle') begin(); else toggle() }
   else if (e.key === 'g') planet.click()
+  else if (e.key === 'f' && !e.repeat) { sound.click(); inSpace = false; stroll.toggle() }
   else if (e.key === 'm') { data.music = data.music ? 0 : 0.6; sound.wake(); sound.set({ volume: data.music }); save(data); toast(data.music ? 'Music on' : 'Music off') }
   else if (world.key(e.key)) e.preventDefault()
 })
@@ -342,6 +357,7 @@ for (const e of ['pointerdown', 'keydown'] as const) addEventListener(e, () => s
 let filming = false
 async function film() {
   filming = true
+  if (stroll.on) stroll.leave()
   sound.wake()
   if (data.planet.healed) raise(0) // the film is about Marisol Bay, wherever you are now
   await playFilm(world, sound, still)
@@ -354,7 +370,9 @@ async function film() {
 function settleIn(fromSpace: boolean) {
   inSpace = false
   world.gift('keep')
+  if (data.litter.city !== data.planet.healed) data.litter = { city: data.planet.healed, ids: [], total: data.litter.total }
   world.load(data.bay.cleared, data.bay.at)
+  world.litter.taken = data.litter.ids
   world.minute = (data.bay.ms % MINUTE) / MINUTE
   shown = ''
   sound.set({ volume: data.music, sounds: data.sounds, heal: heal(), mood: 'idle' })
@@ -368,4 +386,4 @@ sound.set({ volume: data.music, sounds: data.sounds, heal: heal() })
 if (window.desktop) sound.wake()
 if (data.seen) settleIn(true)
 else { refreshTop(); void film() }
-if (import.meta.env.DEV) { Object.assign(window, { data, sound, SHOTS, raise, layout }); Object.defineProperty(window, 'world', { get: () => world }) }
+if (import.meta.env.DEV) { Object.assign(window, { data, sound, SHOTS, raise, layout, stroll }); Object.defineProperty(window, 'world', { get: () => world }) }

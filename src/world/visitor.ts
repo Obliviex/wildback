@@ -21,10 +21,10 @@ const EYE = 1.17, SLIM = 0.24, WALK = 2.7, RUN = 4.8, STRIDE = 1.45
 export const LENS = 60
 const MOVES: Record<string, string> = { KeyW: 'on', ArrowUp: 'on', KeyS: 'back', ArrowDown: 'back', KeyA: 'left', KeyD: 'right', ArrowLeft: 'turnLeft', ArrowRight: 'turnRight', ShiftLeft: 'run', ShiftRight: 'run' }
 
-export function makeVisitor(canvas: HTMLCanvasElement, camera: PerspectiveCamera, hooks: Hooks) {
+export function makeVisitor(canvas: HTMLCanvasElement, hooks: Hooks) {
   const me = { x: 0, z: 0, yaw: 0, pitch: 0, up: 0 }, solid = obstacles(), held = new Set<string>()
   const pace = { x: 0, z: 0, now: 0, stride: 0 }, P = new Vector3(), N = new Vector3(), E = new Vector3(), S = new Vector3(), dir = new Vector3(), q = new Quaternion(), turned = new Quaternion(), m = new Matrix4(), to = new Vector3()
-  let on = false, busy: Spot | null = null, target: Target | null = null, goal: (Spot & { left: number; then?: Target }) | null = null, pointer: { x: number; y: number } | null = null, moved = 0, since = 0, canLock = true
+  let on = false, busy: (Spot & { size: number; sit: number }) | null = null, target: Target | null = null, goal: (Spot & { left: number; then?: Target }) | null = null, pointer: { x: number; y: number } | null = null, moved = 0, since = 0, canLock = true
   const fingers = new Map<number, { x: number; y: number }>(), locked = () => document.pointerLockElement === canvas
 
   /** The nearest spot to this one with room to stand. */
@@ -87,7 +87,10 @@ export function makeVisitor(canvas: HTMLCanvasElement, camera: PerspectiveCamera
     me.up += (floorAt(me.x, me.z) - me.up) * (1 - Math.exp(-dt * 13))
     if (busy) { // turn to face whoever you are talking to
       const a = Math.atan2(me.x - busy.x, me.z - busy.z) - me.yaw, e = 1 - Math.exp(-dt * 6)
-      me.yaw += Math.atan2(Math.sin(a), Math.cos(a)) * e; me.pitch += (-0.04 - me.pitch) * e
+      const d = Math.max(0.6, Math.hypot(me.x - busy.x, me.z - busy.z)), face = floorAt(busy.x, busy.z) + busy.size * (busy.sit ? 1.2 : 1.6) - me.up - EYE
+      // their face goes in the upper part of the view, above the words
+      me.yaw += Math.atan2(Math.sin(a), Math.cos(a)) * e; me.pitch += (clamp(Math.atan2(face, d) - 0.17, -0.7, 0.2) - me.pitch) * e
+      if (d < 1.35) solid.move(me, ((me.x - busy.x) / d) * dt * 0.8, ((me.z - busy.z) / d) * dt * 0.8, SLIM)
     }
     see()
   }
@@ -117,6 +120,8 @@ export function makeVisitor(canvas: HTMLCanvasElement, camera: PerspectiveCamera
   return {
     me, pace, step, pose, act, free, lock,
     get on() { return on },
+    /** Whether you point with the middle of the view, not with a free mouse. */
+    get centred() { return locked() || !pointer },
     enter(at: Spot, yaw: number) {
       Object.assign(me, open(at), { yaw, pitch: -0.08 }); me.up = floorAt(me.x, me.z)
       on = true; busy = goal = pointer = null; pace.x = pace.z = pace.now = 0; held.clear(); since = 0
@@ -129,7 +134,7 @@ export function makeVisitor(canvas: HTMLCanvasElement, camera: PerspectiveCamera
       hooks.aim(null, 0, 0)
     },
     /** Stands still and faces someone; null lets you go again. */
-    face(at: Spot | null) { busy = at; goal = null; held.clear(); if (at) free() },
+    face(at: typeof busy) { busy = at; goal = null; held.clear(); if (at) free() },
     down(e: PointerEvent) { canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); moved = 0 },
     over(e: PointerEvent) {
       const b = canvas.getBoundingClientRect(), was = fingers.get(e.pointerId)

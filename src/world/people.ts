@@ -1,7 +1,7 @@
 // The people of the bay. Knees and elbows bend, feet keep pace with the ground, and friends stop to talk.
 import { Color, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Quaternion, Vector3 } from 'three'
 import { BENCHES } from './buildings.ts'
-import { clamp, coast, height, mix, rng, stand, toWorld } from './globe.ts'
+import { clamp, coast, mix, rng, stand, toWorld } from './globe.ts'
 import { ARM, EYE, HEAD, LEG, MOUTH, REACH, SKIRT, TORSO, strideOf, personShadow, personSkin, skin } from './body.ts'
 import { healAt, inView, material } from './heal.ts'
 import { floorAt, JUNK, MEET, OBSTACLES, PLAZA, ROADS, type Spot } from './layout.ts'
@@ -53,7 +53,7 @@ export function person(i: number) {
     skin(s, [[x * 0.12, 1.66, -0.004, 0.012, 0.02], [x * 0.134, 1.632, -0.01, 0.015, 0.03], [x * 0.126, 1.592, -0.002, 0.01, 0.015]], shade(flesh, 0.94), H, 6, 1)
     const E = plain(EYE, x), oval = (cx: number, cy: number, cz: number, r: number, color: string) => skin(s, [[cx, cy + r * 1.4, cz, r * 0.2, r * 0.12], [cx, cy + r * 0.8, cz, r * 0.86, r * 0.45], [cx, cy - r * 0.2, cz, r, r * 0.5], [cx, cy - r * 1.15, cz, r * 0.55, r * 0.3], [cx, cy - r * 1.4, cz, r * 0.15, r * 0.1]], color, E, 8, 1)
     oval(x * 0.048, 1.625, 0.115, 0.0165, '#2b1d1c'); oval(x * 0.048 + 0.006, 1.634, 0.1235, 0.0045, '#fffaf2')
-    s.limb = H; s.box(hair === '#cfc7c0' ? '#a59b94' : shade(hair, 0.85), [x * 0.05, 1.663, 0.122], [0.042, 0.0095, 0.012], [0, x * 0.32, x * 0.07])
+    s.limb = H; s.box(hair === '#cfc7c0' ? '#a59b94' : shade(hair, 0.85), [x * 0.05, 1.667, 0.122], [0.04, 0.0085, 0.012], [0, x * 0.32, x * -0.16])
   }
   s.limb = plain(MOUTH); s.ball('#8a3a38', [0, 1.535, 0.114], [0.024, 0.009, 0.008])
   s.limb = H; for (const x of [-1, 1]) s.box(shade(flesh, 0.7), [x * 0.024, 1.5375, 0.1125], [0.016, 0.005, 0.008], [0, x * 0.3, x * 0.42])
@@ -299,7 +299,8 @@ export function makePeople() {
       mesh.setMatrixAt(i, stand(w.x, w.z, y, w.turn, w.size, w.size, w.size, m))
       step.setXYZW(i, w.phase, w.walk, w.talk, w.seed)
       mood.setXYZW(i, w.sit, clamp(w.wave * 3), w.look, w.held)
-      if (w.talk > 0.3 && !w.quiet && said < 14 && toWorld(w.x, w.z, y + 2.35 * w.size, p).distanceTo(eye.position) < 95) bubbles.setMatrixAt(said++, m.compose(p, q.copy(eye.quaternion), one.setScalar(clamp(w.talk * 1.2 - 0.2) * 0.52)))
+      const far = w.talk > 0.3 && !w.quiet && said < 14 ? toWorld(w.x, w.z, y + (guest ? 2.12 : 2.35) * w.size, p).distanceTo(eye.position) : 99
+      if (far < 95 && !(guest && far < 5 && everyone.some((o) => o.host))) bubbles.setMatrixAt(said++, m.compose(p, q.copy(eye.quaternion), one.setScalar(clamp(w.talk * 1.2 - 0.2) * 0.52 * (guest ? clamp(far / 12, 0.34, 1) : 1))))
     })
     bubbles.count = said
     bubbles.visible = said > 0

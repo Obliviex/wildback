@@ -6,7 +6,7 @@ import { LEAF, makeClouds, makeEffects, PARTY } from './effects.ts'
 import { R, clamp, coast, dirAt, fromWorld, height, mix, smooth, stand, toWorld } from './globe.ts'
 import { clearness, makeFarCities, makeGround, mixPaints, makeSky } from './ground.ts'
 import { clearLand, healAt, healed, lookFrom, material, setGift, setHealed, showEverything, stepHeal, uniforms, untouched } from './heal.ts'
-import { FACTORY, OBSTACLES, GIFT, JUNK, nextPiece, PIECES, type Junk } from './layout.ts'
+import { FACTORY, floorAt, OBSTACLES, GIFT, JUNK, ROADS, nextPiece, PIECES, type Junk } from './layout.ts'
 import { makeJunk, models } from './junk.ts'
 import { makeLawn, paintGround, paintTall } from './lawn.ts'
 import { plan } from './plan.ts'
@@ -14,13 +14,23 @@ import { makeSight } from './sight.ts'
 import { makeStreets } from './street.ts'
 import { makePlants, TREES } from './plants.ts'
 import { makeWater } from './water.ts'
+import { makeHand } from './hand.ts'
+import { LENS, makeShift, makeVisitor, type Target } from './visitor.ts'
 
+export type Someone = ReturnType<typeof makeCreatures>['people']['everyone'][number]
 export type Mode = 'idle' | 'focus' | 'paused' | 'break'
 type Events = {
   popped(j: Junk, count: number): void
   returned(name: string): void
   touched(what: Species | 'person' | 'junk' | 'ground' | 'ball', hard?: number): void
   placed(place: { x: number; z: number }): void
+  /** On foot: what is within reach and where it is on screen, or null for nothing. */
+  aim?(t: Target | null, x: number, y: number): void
+  /** On foot: you stopped somebody for a word. */
+  met?(w: Someone): void
+  /** On foot: you picked up a bit of litter, and it landed in the sack. */
+  picked?(id: number, name: string): void
+  stepped?(): void
 }
 
 /** `page` is for the website: the world sits behind a scrolling page, so it leaves scrolling and zooming alone. */
@@ -74,12 +84,14 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   let pace = 1.6, roam = 0
   const T = new Vector3(), N = new Vector3(), E = new Vector3(), S = new Vector3(), off = new Vector3(), look = new Vector3(), centre = new Vector3(0, -R, 0), q = new Quaternion()
   const go = (to: Partial<typeof HOME>, speed = 1.6) => {
+    if (visit.on) return // on foot, you decide where to look
     Object.assign(goal, to)
     while (goal.yaw - cam.yaw > Math.PI) goal.yaw -= Math.PI * 2
     while (goal.yaw - cam.yaw < -Math.PI) goal.yaw += Math.PI * 2
     pace = speed
     if (still()) Object.assign(cam, goal)
   }
+  let wide = 44
   function placeCamera() {
     dirAt(cam.x, cam.z, N)
     toWorld(cam.x, cam.z, Math.max(0, height(cam.x, cam.z)) + 1.1, T)
@@ -102,10 +114,13 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     look.copy(T).lerp(centre, far)
     camera.up.copy(N)
     camera.lookAt(look)
-    camera.near = clamp(cam.dist * 0.03, 0.3, 40)
+    camera.near = clamp(cam.dist * 0.03, 0.3, 40); camera.fov = wide
+    if (visit.on) { visit.pose(camera.position, camera.quaternion); camera.fov = LENS; camera.near = 0.06 }
+    if (shift.moving) { camera.near = 0.06; shift.blend() }
     // leave room for the panel along the bottom
     const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1
-    camera.setViewOffset(w, h, -w * aside, h * lift, w, h)
+    const onFoot = visit.on && !shift.moving
+    camera.setViewOffset(w, h, onFoot ? 0 : -w * aside, onFoot ? 0 : h * lift, w, h)
     camera.updateProjectionMatrix()
     lookFrom(camera, cam.dist); streets.near(camera.position)
     const space = smooth(230, 1240, camera.position.distanceTo(centre) - R)
@@ -188,9 +203,19 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     town.turbines.forEach((t, i) => { t.rotor.rotation.z -= d * (1.1 + i * 0.13) * (still() ? 0.15 : 1) })
     town.wheels.forEach((w) => { w.m.rotation.z -= d * w.speed * (still() ? 0.2 : 1) * smooth(0.1, 0.6, clear) })
     town.boats.forEach((b, i) => { toWorld(b.x, b.z, Math.sin(time * 1.1 + i * 2) * 0.14 - 0.05, b.m.position); b.m.quaternion.copy(b.m.userData.home as Quaternion); b.m.rotateZ(Math.sin(time * 0.9 + i) * 0.06); b.m.rotateX(Math.sin(time * 0.7 + i * 3) * 0.04) })
-    life.step(still() ? d * 0.4 : d, count(), uniforms.uPointer.value.y > -900 ? { x: uniforms.uPointer.value.x, z: uniforms.uPointer.value.z } : null, camera)
+    life.step(still() ? d * 0.4 : d, count(), uniforms.uPointer.value.y > -900 ? { x: uniforms.uPointer.value.x, z: uniforms.uPointer.value.z } : null, camera, visit.on ? visit.me : null)
     fx.step(dt, (hard) => on.touched('ball', hard))
 
+    shift.step(dt)
+    uniforms.uLens.value += ((visit.on ? 0.85 : 1) - uniforms.uLens.value) * Math.min(1, dt * 3)
+    hand.group.visible = visit.on && !shift.moving
+    if (visit.on) {
+      visit.step(dt)
+      hand.step(dt, { pace: visit.pace.now, stride: visit.pace.stride, aim: reachable?.kind === 'bit' ? 1 : 0 })
+      // the view from above waits right behind you, for when you step out again
+      Object.assign(cam, { x: visit.me.x, z: visit.me.z, yaw: visit.me.yaw, pitch: 0.24, dist: 15 }); Object.assign(goal, cam)
+      spin.yaw = spin.pitch = roam = 0; lastTouch = clock
+    }
     if (!dragging && !film) { goal.yaw += spin.yaw; goal.pitch += spin.pitch; cam.yaw += spin.yaw; cam.pitch += spin.pitch }
     const drag = Math.exp(-dt * 4)
     spin.yaw *= drag; spin.pitch *= drag
@@ -201,20 +226,23 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     for (const key of ['x', 'z', 'yaw', 'pitch'] as const) cam[key] += (goal[key] - cam[key]) * k
     cam.dist *= (goal.dist / cam.dist) ** k
     // rise over a roof, or step in front of it, when a building comes between; settle back gently afterwards
-    const way = film || cam.dist > 160 ? { rise: 0, reach: 1 } : sight.open(cam.x, cam.z, cam.yaw, cam.pitch, cam.dist)
+    const way = film || visit.on || cam.dist > 160 ? { rise: 0, reach: 1 } : sight.open(cam.x, cam.z, cam.yaw, cam.pitch, cam.dist)
     ease.rise += (way.rise - ease.rise) * (1 - Math.exp(-dt * (way.rise > ease.rise ? 7 : 1.6)))
     ease.reach += (way.reach - ease.reach) * (1 - Math.exp(-dt * (way.reach < ease.reach ? 7 : 1.6)))
     if (still()) Object.assign(ease, way)
     lift += (liftGoal - lift) * Math.min(1, dt * 2.5); aside += (asideGoal - aside) * Math.min(1, dt * 2.5)
   }
 
+  const shade = new Vector3()
   function render() {
-    const space = placeCamera(), ahead = Math.min(22, cam.dist * 0.42)
-    uniforms.uLawn.value.set(cam.x + Math.sin(cam.yaw) * ahead, cam.z + Math.cos(cam.yaw) * ahead, 32, smooth(92, 60, cam.dist))
+    const space = placeCamera(), ahead = visit.on ? 20 : Math.min(22, cam.dist * 0.42), way = visit.on ? -1 : 1
+    uniforms.uLawn.value.set(cam.x + Math.sin(cam.yaw) * ahead * way, cam.z + Math.cos(cam.yaw) * ahead * way, 32, smooth(92, 60, cam.dist))
     lawn.visible = cam.dist < 92 && compare === null
-    const size = clamp(cam.dist * 1.15, 20, 88)
-    sun.target.position.copy(T)
-    sun.position.copy(T).addScaledVector(sunDir, 150)
+    // on foot the shadows are drawn finer, over the stretch you are looking at
+    const size = visit.on ? 26 : clamp(cam.dist * 1.15, 20, 88)
+    if (visit.on) toWorld(cam.x - Math.sin(cam.yaw) * 17, cam.z - Math.cos(cam.yaw) * 17, height(cam.x, cam.z), shade); else shade.copy(T)
+    sun.target.position.copy(shade)
+    sun.position.copy(shade).addScaledVector(sunDir, 150)
     const sc = sun.shadow.camera
     if (Math.abs(sc.right - size) > 0.5) { sc.left = sc.bottom = -size; sc.right = sc.top = size; sc.near = 20; sc.far = 300; sc.updateProjectionMatrix() }
     renderer.shadowMap.needsUpdate = film || frames % (mode === 'focus' || mode === 'idle' ? 3 : 2) === 0
@@ -250,7 +278,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     renderer.setPixelRatio(Math.min(devicePixelRatio, sharp))
     renderer.setSize(w, h, false)
     camera.aspect = w / h
-    camera.fov = w < h ? 58 : 44
+    wide = w < h ? 58 : 44
   }
   const watch = new ResizeObserver(() => { resize(); if (!document.hidden) render() })
   watch.observe(canvas)
@@ -262,7 +290,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     if (gone) return
     requestAnimationFrame(loop) // the browser stops calling this while the window is hidden
     // full speed only while something is being played with; a steady, cool pace the rest of the time
-    const lively = film || clock - lastTouch < 4 || fx.busy || Math.abs(goal.dist - cam.dist) > 2 || Math.hypot(goal.x - cam.x, goal.z - cam.z) > 1
+    const lively = film || visit.on || shift.moving || clock - lastTouch < 4 || fx.busy || Math.abs(goal.dist - cam.dist) > 2 || Math.hypot(goal.x - cam.x, goal.z - cam.z) > 1
     if (!lively && t < due) return
     due = t + 1000 / 30 - 6
     const dt = Math.min(0.06, (t - last) / 1000 || 0.016)
@@ -294,6 +322,42 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     screen.copy(p).project(camera)
     return screen.z > 1 ? 999 : Math.hypot(((screen.x + 1) / 2) * canvas.clientWidth - cx, ((1 - screen.y) / 2) * canvas.clientHeight - cy)
   }
+  // ---- On foot ----
+  const KINDS = ['Old tires', 'Oil drums', 'Trash bags', 'Wrecked car', 'Boxes and crates', 'Heap of bottles', 'Broken fridge', 'Dead TVs', 'Paint cans', 'Shopping cart']
+  const hand = makeHand(), shift = makeShift(camera), aimed = new Vector3(), toThing = new Vector3()
+  let reachable: Target | null = null
+  scene.add(camera); camera.add(hand.group); hand.group.visible = false
+  const visit = makeVisitor(canvas, {
+    still, ground, others: life.people.everyone, stepped: () => on.stepped?.(),
+    aim(t, x, y) { reachable = t; on.aim?.(t, x, y) },
+    seek(eye, dir) {
+      let best: Target | null = null, least = 1
+      const { x: mx, z: mz } = visit.me
+      const consider = (kind: Target['kind'], id: number, name: string, x: number, z: number, h: number, reach: number, loose: number, thing: unknown) => {
+        if (Math.abs(x - mx) > reach || Math.abs(z - mz) > reach) return
+        const d = toWorld(x, z, h, toThing).sub(eye).length()
+        if (d > reach + 0.6) return
+        const off = Math.acos(clamp(toThing.dot(dir) / d, -1, 1)), score = off / (loose + 0.1 / Math.max(0.5, d)) + (d / reach) * 0.18
+        if (off < loose + 0.1 / Math.max(0.5, d) && score < least) { least = score; toWorld(x, z, h, aimed); best = { kind, id, name, at: aimed, thing } }
+      }
+      life.people.everyone.forEach((w, i) => { if (w.shown) consider('person', i, '', w.x, w.z, floorAt(w.x, w.z) + w.size * (w.sit ? 1.1 : 1.45), 3.1, 0.24, w) })
+      for (const f of life.flocks) f.list.forEach((b, i) => { if (b.shown > 0.5) consider('animal', i, f.kind, b.x, b.z, Math.max(0, height(b.x, b.z)) + f.size * 0.5, 3.4, 0.16, b) })
+      for (const b of junk.loose.near(mx - Math.sin(visit.me.yaw) * 0.9, mz - Math.cos(visit.me.yaw) * 0.9, 1.7)) consider('bit', b.id, b.name, b.x, b.z, b.h + b.size * 0.3, 2.3, 0.26, b)
+      for (const j of JUNK) if (!cleared.has(j.id)) consider('junk', j.id, KINDS[j.kind], j.x, j.z, j.h + 0.5, 3.6, 0.3, j)
+      return best
+    },
+    act(t) {
+      if (t.kind === 'person') { life.people.hail(t.thing as Someone, visit.me); hand.wave(); visit.face(t.thing as Someone); on.met?.(t.thing as Someone) }
+      else if (t.kind === 'animal') { const b = t.thing as Someone; b.hop = 1; on.touched(t.name as Species); if (!still()) fx.burst(t.at.clone(), 7, 2.2, [PARTY[1], PARTY[0]], 0.12) }
+      else if (t.kind === 'junk') { choose(t.thing as Junk); on.placed(work); on.touched('junk') }
+      else {
+        const bit = t.thing as { id: number; name: string; x: number; z: number; h: number; size: number }, piece = junk.loose.take(bit.id)
+        stand(bit.x, bit.z, bit.h + bit.size * 0.3, 0).decompose(piece.position, piece.quaternion, piece.scale)
+        scene.add(piece)
+        hand.grab(piece, () => { piece.removeFromParent(); (piece as Mesh).geometry?.dispose(); on.picked?.(bit.id, bit.name) })
+      }
+    },
+  })
   let dragging = false, moved = 0
   const fingers = new Map<number, { x: number; y: number }>()
   const touch = () => { lastTouch = clock }
@@ -305,8 +369,9 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     if (r > 92) { goal.x *= 92 / r; goal.z *= 92 / r }
     pace = 9; touch()
   }
-  canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); dragging = true; if (fingers.size === 1) moved = 0; spin.yaw = spin.pitch = 0; touch() })
+  canvas.addEventListener('pointerdown', (e) => { if (visit.on) { visit.down(e); return } canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); dragging = true; if (fingers.size === 1) moved = 0; spin.yaw = spin.pitch = 0; touch() })
   canvas.addEventListener('pointermove', (e) => {
+    if (visit.on) { uniforms.uPointer.value.y = -999; visit.over(e); return }
     const was = fingers.get(e.pointerId)
     if (!was) {
       const g = cam.dist < 200 ? ground(e.clientX, e.clientY) : null
@@ -326,6 +391,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     was.x = e.clientX; was.y = e.clientY
   })
   const lifted = (e: PointerEvent) => {
+    if (visit.on) { visit.up(e); return }
     if (!fingers.delete(e.pointerId)) return
     dragging = fingers.size > 0
     if (still()) spin.yaw = spin.pitch = 0
@@ -334,7 +400,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   canvas.addEventListener('pointerup', lifted); canvas.addEventListener('pointercancel', lifted)
   canvas.addEventListener('pointerleave', () => { uniforms.uPointer.value.y = -999 })
   canvas.addEventListener('contextmenu', (e) => e.preventDefault())
-  if (!page) canvas.addEventListener('wheel', (e) => { e.preventDefault(); zoom(Math.exp(clamp(e.deltaY, -60, 60) * (e.ctrlKey ? 0.012 : 0.0032))) }, { passive: false })
+  if (!page) canvas.addEventListener('wheel', (e) => { e.preventDefault(); if (!visit.on) zoom(Math.exp(clamp(e.deltaY, -60, 60) * (e.ctrlKey ? 0.012 : 0.0032))) }, { passive: false })
 
   function tap(cx: number, cy: number) {
     if (cam.dist > 600 && page) return
@@ -384,6 +450,32 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   const follow = () => { if (current && mode === 'focus' && clock - lastTouch > 10 && cam.dist < 200) go(viewOf(current), 0.55) }
 
   return {
+    /** Walking around yourself, at eye height. */
+    walk: {
+      get on() { return visit.on },
+      enter() {
+        if (visit.on || film) return
+        const far = cam.dist > 300, at = far ? { x: HOME.x, z: HOME.z } : { x: clamp(goal.x, -84, 84), z: clamp(goal.z, -84, 48) }
+        // start on the nearest street, facing the closest thing to clean, or down the street
+        let best = Infinity, start = at, to: { x: number; z: number } | null = null
+        for (const road of ROADS) for (let i = 1; i < road.length; i++) for (let t = 0; t <= 1; t += 0.1) { const x = mix(road[i - 1].x, road[i].x, t), z = mix(road[i - 1].z, road[i].z, t), d = Math.hypot(x - at.x, z - at.z); if (d < best) { best = d; start = { x, z }; to = t < 0.5 ? road[i] : road[i - 1] } }
+        const near = JUNK.filter((j) => !cleared.has(j.id) && Math.hypot(j.x - start.x, j.z - start.z) > 2).sort((a, b) => Math.hypot(a.x - start.x, a.z - start.z) - Math.hypot(b.x - start.x, b.z - start.z))[0]
+        if (near && Math.hypot(near.x - start.x, near.z - start.z) < 14) to = near
+        shift.from(still() || far)
+        visit.enter(start, to ? Math.atan2(start.x - to.x, start.z - to.z) : cam.yaw)
+      },
+      leave() { if (!visit.on) return; shift.from(still()); visit.leave() },
+      act: visit.act,
+      get centred() { return visit.centred },
+      /** Lets the mouse go, so buttons can be used. */
+      free: visit.free,
+      /** Somebody talks for this long. */
+      say(w: Someone, seconds: number) { life.people.speak(w, seconds) },
+      bye(w: Someone) { life.people.bye(w); hand.wave(); visit.face(null) },
+      set sack(v: number) { hand.full = v },
+      me: visit.me, debug: visit, reach: () => reachable,
+    },
+    litter: { total: junk.loose.total, set taken(ids: number[]) { junk.loose.setTaken(ids); setHealed(cleared, true) } },
     /** Hands the camera to the opening film, one frame at a time; null hands it back. */
     film(k: Partial<typeof HOME> | null) {
       film = !!k
@@ -455,6 +547,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     enter(fromSpace = true) { if (fromSpace) Object.assign(cam, SPACE); go(HOME, 1.25) },
     begin() {
       const c = current ?? work
+      if (visit.on) return
       go(viewOf(c), 1.9)
       lastTouch = clock - 9
       if (!still()) { uniforms.uPulse.value.set(c.x, c.z, 0); uniforms.uPulseSize.value = 1; fx.ring(c.x, c.z, 60, 1.8) }
@@ -462,7 +555,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     home() { go(HOME, 1.8) },
     space() { go({ ...SPACE, yaw: goal.yaw }, 1.5) },
     celebrate(big: boolean) {
-      go({ x: work.x * 0.5, z: clamp(work.z * 0.4, -20, 8), dist: 56, pitch: 0.26, yaw: HOME.yaw + (cam.yaw > HOME.yaw ? -0.35 : 0.45) }, 1.4)
+      if (!visit.on) go({ x: work.x * 0.5, z: clamp(work.z * 0.4, -20, 8), dist: 56, pitch: 0.26, yaw: HOME.yaw + (cam.yaw > HOME.yaw ? -0.35 : 0.45) }, 1.4)
       if (still()) return
       life.startle()
       const c = { x: work.x, z: work.z }
@@ -475,6 +568,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
       }, i * 420)
     },
     key(k: string) {
+      if (visit.on) return false
       if (k === 'ArrowLeft') goal.yaw -= 0.22; else if (k === 'ArrowRight') goal.yaw += 0.22
       else if (k === 'ArrowUp') goal.pitch += 0.1; else if (k === 'ArrowDown') goal.pitch -= 0.1
       else if (k === '+' || k === '=') { zoom(0.82); return true } else if (k === '-') { zoom(1.22); return true } else return false
@@ -484,6 +578,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     /** Takes this world down so the next city can be built. The canvas cannot be used again. */
     destroy() {
       gone = true
+      if (visit.on) visit.leave()
       watch.disconnect()
       scene.traverse((o) => { const m = o as Mesh; m.geometry?.dispose(); if (m.material) for (const k of [m.material].flat()) k.dispose(); m.customDepthMaterial?.dispose() })
       renderer.dispose(); renderer.forceContextLoss()
@@ -491,7 +586,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     get count() { return count() },
     cities: cities.count,
     get place() { return work },
-    debug: { home: HOME, people: life.people.everyone, draw: () => { frames++; render() }, cam, goal, go, renderer, get frames() { return frames } },
+    debug: { home: HOME, scene, loose: junk.loose, people: life.people.everyone, draw: () => { frames++; render() }, cam, goal, go, renderer, get frames() { return frames } },
   }
 }
 export type World = ReturnType<typeof createWorld>

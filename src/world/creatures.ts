@@ -231,8 +231,8 @@ export function makeCreatures() {
 
   const m = new Matrix4(), pitch = new Matrix4(), HIDE = new Matrix4().makeScale(0, 0, 0)
   const point = new Vector3()
-  function step(dt: number, cleared: number, scare: Spot | null, eye: { position: Vector3; quaternion: Quaternion }) {
-    people.step(dt, eye)
+  function step(dt: number, cleared: number, scare: Spot | null, eye: { position: Vector3; quaternion: Quaternion }, visitor: Spot | null = null) {
+    people.step(dt, eye, visitor)
     const time = uniforms.uTime.value
     for (const f of flocks) {
       const here = cleared >= f.at

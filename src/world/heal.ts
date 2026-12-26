@@ -17,6 +17,8 @@ export const uniforms = {
   uHeal: { value: map() as Texture },
   uTime: { value: 0 },
   uWind: { value: 1 },
+  /** How far from the eye plants keep clear, as a share of the usual. Smaller when you are on foot. */
+  uLens: { value: 1 },
   uPointer: { value: new Vector3(0, -999, 0) },
   uPulse: { value: new Vector3(0, 0, 999) }, // x, z, distance travelled
   uPulseSize: { value: 0 },
@@ -170,7 +172,7 @@ export function healAt(x: number, z: number) {
 }
 
 export const GLSL = /* glsl */ `
-uniform sampler2D uHeal, uPaint, uLay, uTall, uWide; uniform vec4 uLawn; uniform float uTime, uWind, uPulseSize; uniform vec3 uPointer, uPulse;
+uniform sampler2D uHeal, uPaint, uLay, uTall, uWide; uniform vec4 uLawn; uniform float uTime, uWind, uLens, uPulseSize; uniform vec3 uPointer, uPulse;
 vec2 townXZ(vec3 p){ p.y += ${R.toFixed(1)}; float r = max(length(p.xz), 1e-4); return p.xz / r * atan(r, p.y) * ${R.toFixed(1)}; }
 float healOf(vec2 q){ return texture2D(uHeal, clamp(q / ${(PATCH * 2).toFixed(1)} + .5, 0., 1.)).r; }
 float wideOf(vec3 p){ p = normalize(p + vec3(0., ${R.toFixed(1)}, 0.)); return texture2D(uWide, vec2(atan(p.z, p.x) / 6.28318 + .5, acos(clamp(p.y, -1., 1.)) / 3.14159)).r; }
@@ -358,24 +360,39 @@ function patch(m: Material, k: Kind) {
       float dab = soft(gq * vec2(2.6, 1.9)) * .6 + soft(gq * 5.3) * .4, broad = soft(gq * .23);
       diffuseColor.rgb *= 1. + (smoothstep(.56, .6, dab) * .07 - smoothstep(.4, .36, dab) * .07 + smoothstep(.54, .58, broad) * .05) * dabs; }
       vec4 ly = texture2D(uLay, (gq + (vec2(soft(gq * 5.), soft(gq * 5. + 13.)) - .5) * .16) / ${(PATCH * 2).toFixed(1)} + .5); float gw = max(fwidth(gq.x), fwidth(gq.y));
-      float bare = (1. - smoothstep(.1, .5, pt.a)) * (1. - max(ly.g, ly.b)), close = smoothstep(.12, .02, gw);
+      float bare = (1. - smoothstep(.1, .5, pt.a)) * (1. - max(ly.g, ly.b)), close = smoothstep(.12, .02, gw), fine = smoothstep(.014, .004, gw);
       if (close > 0. && bare > .02) { // sand and trodden earth: grit, pebbles with a little shadow, and soft ripples
         vec2 c = floor(gq * 5.2), f = fract(gq * 5.2) - .5, o = vec2(speck(c + 1.), speck(c + 2.)) - .5; float k = speck(c + 6.), r = .10 + .22 * speck(c + 4.), dd = length((f - o * .5) * vec2(1., 1.35));
         float on = step(.80, k) * smoothstep(.42, .62, soft(gq * .5 + 3.));
         diffuseColor.rgb *= 1. - .30 * on * smoothstep(r + .10, r, length((f - o * .5 + vec2(.05, .09)) * vec2(1., 1.35))) * bare * close;
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * mix(vec3(.80, .76, .74), vec3(1.22, 1.2, 1.16), speck(c + 9.)), on * smoothstep(r, r - .06, dd) * bare * close);
-        float rip = sin(gq.y * 7. + soft(gq * .9) * 9. + soft(gq * .22) * 14.); diffuseColor.rgb *= 1. + (rip * .022 + (soft(gq * 19.) - .5) * .09) * bare * close; }
+        float rip = sin(gq.y * 7. + soft(gq * .9) * 9. + soft(gq * .22) * 14.); diffuseColor.rgb *= 1. + (rip * .022 + (soft(gq * 19.) - .5) * .09) * bare * close;
+        if (fine > 0.) { // at your feet: single grains, small chips of stone and bits of straw
+          vec2 gc = floor(gq * 74.); float g1 = speck(gc), g2 = soft(gq * 47.); diffuseColor.rgb *= 1. + ((g2 - .5) * .22 + (g1 - .5) * .10) * bare * fine;
+          vec2 tc = floor(gq * 9.), tf = fract(gq * 9.) - .5; float ta = speck(tc + 2.) * 6.283, tk = speck(tc + 8.); vec2 tr = vec2(cos(ta) * tf.x + sin(ta) * tf.y, cos(ta) * tf.y - sin(ta) * tf.x);
+          float straw = step(.86, tk) * smoothstep(.36, .34, abs(tr.x)) * smoothstep(.045, .03, abs(tr.y + sin(tr.x * 4. + tk * 30.) * .05)), chip = step(tk, .16) * smoothstep(.13, .11, length(tr * vec2(1., 1.5 + tk * 4.)));
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.38, 1.28, .98), straw * bare * fine); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * mix(vec3(.62), vec3(1.3), smoothstep(-.08, .08, tr.y + tk - .08)), chip * bare * fine); } }
       float stones = smoothstep(.16, .03, gw);
       if (ly.g > .02) { // cobbles, each a little different, with moss and grit between them
         vec2 q = gq / vec2(.30, .23); q += (vec2(soft(gq * 1.6), soft(gq * 1.6 + 7.)) - .5) * .9; float rw = floor(q.y); q.x += .5 * mod(rw, 2.) + speck(vec2(rw, 2.)) * .4; vec2 c = floor(q), f = fract(q) - .5;
         float e = length(max(abs(f) - .26, 0.)) , t = speck(c); vec3 cb = mix(diffuseColor.rgb, vec3(.46, .37, .30), .55) * mix(.80, 1.16, t); cb = mix(cb, cb * vec3(1.06, .90, .80), step(.72, speck(c + 4.)));
         cb *= 1. - .10 * smoothstep(-.1, .3, f.y) + .10 * smoothstep(.2, -.4, f.y); vec3 gap = mix(vec3(.20, .15, .11), vec3(.20, .22, .09), smoothstep(.45, .6, soft(gq * .7)));
-        cb = mix(cb, gap, smoothstep(.13, .20, e) * .85);
+        if (fine > 0.) { float w = soft(gq * 34.) - .5; e += w * .05 * fine; cb *= 1. + (w * .22 + (soft(gq * 11. + t * 9.) - .5) * .2 + (speck(floor(gq * 70.)) - .5) * .07) * fine; gap *= 1. + (soft(gq * 60.) - .5) * .7 * fine; cb *= 1. + (.16 * smoothstep(-.18, -.32, f.y) - .2 * smoothstep(.16, .34, f.y)) * fine; }
+        cb = mix(cb, gap, smoothstep(.13, mix(.20, .155, fine), e) * mix(.85, 1., fine));
         vec3 plain = mix(diffuseColor.rgb, vec3(.42, .34, .27), .5) * (.94 + .12 * soft(gq * 1.4)); diffuseColor.rgb = mix(diffuseColor.rgb, mix(plain, cb, stones), smoothstep(.35, .65, ly.g + (soft(gq * 3.) - .5) * .35)); }
       if (ly.b > .02) { // big worn slabs along the front and in the square
         vec2 q = gq / vec2(.92, .62); float rw = floor(q.y); q.x += .5 * mod(rw, 2.); vec2 c = floor(q), f = fract(q); float e = min(min(f.x, 1. - f.x) * .92, min(f.y, 1. - f.y) * .62), t = speck(c);
         vec3 sl = mix(vec3(.72, .55, .40), vec3(.80, .66, .50), t); sl = mix(sl, vec3(.66, .43, .32), step(.80, speck(c + 3.)) * .75); sl *= 1. + (soft(gq * 6.) - .5) * .12 + (soft(gq * 1.1) - .5) * .12;
-        sl *= mix(.58, 1., smoothstep(.008, .035, e)); sl *= 1. - .14 * smoothstep(.62, .7, soft(gq * 2.1 + t * 9.));
+        float worn = soft(gq * 1.3 + t * 5.);
+        if (fine > 0.) { // chipped edges, hairline cracks, pits and grain, with moss and grit in the joints
+          float ed = e + (soft(gq * 13.) - .5) * .022 * fine, lit = min(f.x * .92, f.y * .62), dim = min((1. - f.x) * .92, (1. - f.y) * .62), crack = abs(soft(gq * 2.7 + t * 23.) - .5 + (soft(gq * 17.) - .5) * .06);
+          sl *= 1. + fine * ((soft(gq * 41.) - .5) * .15 + (soft(gq * 14. + t * 7.) - .5) * .12 + (speck(floor(gq * 82.)) - .5) * .06);
+          sl *= 1. - fine * .24 * step(.84, speck(floor(gq * 21.) + 4.)) * smoothstep(.34, .2, length(fract(gq * 21.) - .5)) * step(.45, worn);
+          sl *= 1. - fine * .42 * step(.62, speck(c + 8.)) * smoothstep(.011, .003, crack);
+          sl *= 1. + fine * (.13 * smoothstep(.036, .016, lit) - .17 * smoothstep(.04, .014, dim));
+          vec3 seam = mix(vec3(.30, .22, .16), vec3(.25, .27, .10), smoothstep(.5, .62, soft(gq * .9 + 4.))) * (.75 + .5 * soft(gq * 52.));
+          sl = mix(mix(sl * mix(.58, 1., smoothstep(.008, .035, e)), sl, fine), seam, fine * smoothstep(.017, .011, ed));
+        } else sl *= mix(.58, 1., smoothstep(.008, .035, e)); sl *= 1. - .14 * smoothstep(.62, .7, soft(gq * 2.1 + t * 9.));
         vec3 plain = vec3(.74, .58, .43) * (.93 + .14 * soft(gq * 1.1)); diffuseColor.rgb = mix(diffuseColor.rgb, mix(plain, sl, stones), smoothstep(.4, .6, ly.b)); }
       diffuseColor.rgb *= mix(vec3(1.), vec3(.60, .60, .66), smoothstep(0., 1., ly.a) * .75);`)
     // leaves are lit as one soft round canopy, not as hundreds of flat cards
