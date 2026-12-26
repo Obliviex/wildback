@@ -168,7 +168,7 @@ export const models: Record<Species, () => Beast> = {
   },
 }
 
-type Being = { x: number; z: number; tx: number; tz: number; turn: number; wait: number; step: number; hop: number; home: Spot; seed: number; shown: number; moving: number; feed: number; look: number; slot: number }
+type Being = { x: number; z: number; tx: number; tz: number; turn: number; wait: number; step: number; hop: number; home: Spot; seed: number; shown: number; moving: number; feed: number; look: number; shy: number; near: Map<Spot, number>; slot: number }
 type Flock = { kind: Species; mesh: InstancedMesh; step: InstancedBufferAttribute; going: InstancedBufferAttribute; leaning: InstancedBufferAttribute; lean: number; sink: number; list: Being[]; size: number; at: number }
 /** `scale` turns a model into real size (1 unit is about 1.35 m), `size` is how tall that makes it, `stride` the ground covered by one full stride, `bob` how far its back rises, and `feeds` how often it puts its head down. */
 type Life = { n: number; scale: number; size: number; speed: number; stride: number; bob: number; rock: number; feeds: number; long: number }
@@ -193,7 +193,7 @@ export function makeCreatures() {
     group.add(mesh)
     const list = Array.from({ length: n }, (_, i): Being => {
       const b = being(i)
-      return { tx: b.x, tz: b.z, turn: rand() * 6.28, wait: 0.5 + rand() * 6, step: rand(), hop: 0, home: { x: b.x, z: b.z }, seed: rand(), shown: 0, moving: 0, feed: 0, look: 0, slot: -1, ...b }
+      return { tx: b.x, tz: b.z, turn: rand() * 6.28, wait: 0.5 + rand() * 6, step: rand(), hop: 0, home: { x: b.x, z: b.z }, seed: rand(), shown: 0, moving: 0, feed: 0, look: 0, slot: -1, shy: rand() * 0.2, near: new Map(), ...b }
     })
     flocks.push({ kind, mesh, step, going, leaning, lean: s.lean, sink: s.lean * s.hips * scale, list, size, at })
   }
@@ -213,10 +213,11 @@ export function makeCreatures() {
     if (land) make(r.kind, models[r.kind](), land.n, land.size, land.scale, r.at, () => find(wants[r.kind]!))
     else make(r.kind, models[r.kind](), { gull: 16, songbird: 22, dolphin: 4, whale: 1 }[r.kind as 'gull']!, { gull: 0.5, songbird: 0.3, dolphin: 1, whale: 3 }[r.kind as 'gull']!, r.kind === 'songbird' ? 1.5 : 1, r.at, () => ({ x: 0, z: 0 }))
   }
-  /** Picks somewhere new nearby that can be reached in a straight, clear line. */
-  const choose = (kind: Species, b: Being) => {
+  /** Picks somewhere new nearby that can be reached in a straight, clear line, and that leads away from `from`. */
+  const choose = (kind: Species, b: Being, from?: Spot) => {
+    const off = from ? Math.atan2(b.z - from.z, b.x - from.x) : 0
     for (let k = 0; k < 10; k++) {
-      const a = Math.random() * 6.283, r = 1.5 + Math.random() * 4.5, x = b.home.x + Math.cos(a) * r, z = b.home.z + Math.sin(a) * r, far = Math.hypot(x - b.x, z - b.z), hops = Math.ceil(far / 0.4)
+      const a = from ? off + (Math.random() - 0.5) * 2.6 : Math.random() * 6.283, r = from ? 1.2 + Math.random() * 1.6 : 1.5 + Math.random() * 4.5, at = from ? b : b.home, x = at.x + Math.cos(a) * r, z = at.z + Math.sin(a) * r, far = Math.hypot(x - b.x, z - b.z), hops = Math.ceil(far / 0.4)
       if (far < 0.8 || far > 9 || !wants[kind]!(x, z, coast(x) - z)) continue
       let free = true
       for (let n = 1; n <= hops && free; n++) free = ok(b.x + ((x - b.x) * n) / hops, b.z + ((z - b.z) * n) / hops)
@@ -261,6 +262,13 @@ export function makeCreatures() {
         } else {
           const life = LAND[f.kind]!, leaps = LEAPS.has(f.kind)
           if (scare && f.kind !== 'cat' && Math.hypot(scare.x - b.x, scare.z - b.z) < 2.4 && b.wait > 0.2) b.wait = 0.05
+          // it gets out of the way of anybody walking up to it
+          b.shy -= dt
+          if (b.shy <= 0) {
+            b.shy = 0.15 + b.seed * 0.1
+            const o = people.everyone.find((o) => { const now = Math.hypot(o.x - b.x, o.z - b.z), was = b.near.get(o); if (now < 2.6) b.near.set(o, now); else if (was !== undefined) b.near.delete(o); return now < 1.7 + life.long * 0.5 && was !== undefined && was - now > 0.03 })
+            if (o && (b.wait > 0 || Math.hypot(b.tx - o.x, b.tz - o.z) < 1.2) && choose(f.kind, b, o)) b.wait = 0
+          }
           let dx = b.tx - b.x, dz = b.tz - b.z, want = 0, feeding = 0
           const d = Math.hypot(dx, dz)
           if (b.wait > 0) {
