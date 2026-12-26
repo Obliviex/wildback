@@ -29,7 +29,7 @@ export const models: Record<Species, () => Beast> = {
     const b = new Beast(), a = '#a8683f', d = '#7d4a30', w = '#efdcc0', k = '#3a2a26', g = WALK(0.8, 0.13)
     const fur = (up: number, t: number) => (up < -0.72 ? w : t < 0.13 && Math.abs(up) < 0.75 ? w : up > 0.86 ? d : a)
     b.loft(fur, [[0, 0.8, -0.49, 0.03, 0.05], [0, 0.8, -0.45, 0.1, 0.125], [0, 0.795, -0.34, 0.148, 0.168], [0, 0.775, -0.12, 0.142, 0.158], [0, 0.755, 0.1, 0.15, 0.18], [0, 0.775, 0.28, 0.13, 0.18], [0, 0.82, 0.4, 0.085, 0.13], [0, 0.85, 0.45, 0.04, 0.07]], 14)
-    b.neck([0.84, 0.34], [1.27, 0.55], 1.75, 0.75)
+    b.feed(1.1, 0.5).neck([0.84, 0.34], [1.27, 0.55])
     b.loft((up) => (up < -0.8 ? w : a), [[0, 0.8, 0.3, 0.09, 0.15], [0, 0.93, 0.4, 0.078, 0.12], [0, 1.09, 0.49, 0.058, 0.083], [0, 1.24, 0.545, 0.052, 0.066]], 11)
     b.head().loft((up, t) => (t > 0.86 ? k : up < -0.45 && t > 0.35 ? w : up > 0.75 ? d : a), [[0, 1.27, 0.49, 0.03, 0.035], [0, 1.28, 0.535, 0.062, 0.066], [0, 1.268, 0.61, 0.06, 0.06], [0, 1.243, 0.69, 0.038, 0.041], [0, 1.226, 0.765, 0.034, 0.033], [0, 1.222, 0.8, 0.016, 0.018]], 11)
     eyes(b, 0.054, 1.287, 0.612, 0.015); ears(b, a, '#d9b797', 0.045, 1.315, 0.515, 0.14, 0.075, -0.05, 0.043)
@@ -44,7 +44,7 @@ export const models: Record<Species, () => Beast> = {
   fox() { // drawn with the shoulder at 1, then scaled
     const b = new Beast(), a = '#c8602c', d = '#9c4321', w = '#f6e9d8', k = '#33262a', g = TROT(1.7, 0.3)
     b.loft((up) => (up < -0.6 ? w : up > 0.85 ? d : a), [[0, 0.86, -0.86, 0.04, 0.05], [0, 0.86, -0.78, 0.15, 0.17], [0, 0.85, -0.55, 0.2, 0.225], [0, 0.82, -0.15, 0.185, 0.2], [0, 0.79, 0.25, 0.205, 0.245], [0, 0.82, 0.5, 0.17, 0.23], [0, 0.88, 0.66, 0.08, 0.12]], 13)
-    b.neck([0.86, 0.45], [1.18, 0.82], 1.15, 0.35, 0.03)
+    b.feed(1, 0.5).neck([0.86, 0.45], [1.18, 0.82], 0.03)
     b.loft((up) => (up < 0 ? w : a), [[0, 0.86, 0.42, 0.17, 0.21], [0, 1.0, 0.62, 0.165, 0.18], [0, 1.14, 0.78, 0.14, 0.15]], 11)
     b.head().loft((up, t) => (t > 0.93 ? k : up < -0.1 && t > 0.3 ? w : a), [[0, 1.18, 0.7, 0.08, 0.08], [0, 1.2, 0.79, 0.172, 0.145], [0, 1.17, 0.94, 0.15, 0.12], [0, 1.12, 1.07, 0.07, 0.065], [0, 1.1, 1.22, 0.045, 0.043], [0, 1.1, 1.29, 0.02, 0.022]], 12)
     eyes(b, 0.098, 1.215, 1.0, 0.026); ears(b, k, w, 0.095, 1.27, 0.8, 0.055, 0.25, -0.02, 0.078)
@@ -59,7 +59,7 @@ export const models: Record<Species, () => Beast> = {
     const b = new Beast(), a = '#d98a43', d = '#a85c28', w = '#f8ecd9', k = '#d98d86', g = WALK(1.15, 0.2)
     const tabby = (up: number, t: number) => (up < -0.55 ? w : up > -0.2 && Math.sin(t * 46) > 0.45 ? d : a)
     b.loft(tabby, [[0, 0.84, -0.88, 0.04, 0.05], [0, 0.85, -0.8, 0.16, 0.18], [0, 0.85, -0.55, 0.205, 0.235], [0, 0.8, -0.1, 0.195, 0.22], [0, 0.81, 0.35, 0.18, 0.225], [0, 0.86, 0.55, 0.14, 0.18], [0, 0.92, 0.66, 0.07, 0.1]], 13, 5)
-    b.neck([0.88, 0.45], [1.18, 0.76], 1.0, 0.3, 0.02)
+    b.feed(0.95, 0.5).neck([0.88, 0.45], [1.18, 0.76], 0.02)
     b.loft((up) => (up < -0.1 ? w : a), [[0, 0.88, 0.42, 0.14, 0.18], [0, 1.02, 0.6, 0.13, 0.15], [0, 1.15, 0.7, 0.13, 0.135]], 10)
     b.head().loft((up, t) => (up < -0.05 && t > 0.45 ? w : up > 0.5 && Math.sin(t * 40) > 0.3 ? d : a), [[0, 1.2, 0.6, 0.08, 0.08], [0, 1.22, 0.69, 0.185, 0.168], [0, 1.2, 0.82, 0.178, 0.158], [0, 1.16, 0.92, 0.1, 0.09], [0, 1.145, 0.975, 0.06, 0.05], [0, 1.15, 1.0, 0.02, 0.02]], 12)
     b.ball(k, 0, 1.17, 0.995, 0.022, 0.018, 0.018, 5); eyes(b, 0.088, 1.235, 0.905, 0.03, '#3a4a2c'); ears(b, a, '#efc3ae', 0.105, 1.31, 0.72, 0.05, 0.17, 0, 0.075)
@@ -73,7 +73,7 @@ export const models: Record<Species, () => Beast> = {
   rabbit() {
     const b = new Beast(), a = '#9c7a58', d = '#7c5d43', w = '#f3e8d8', g = BOUND(1.8, 0.3)
     b.loft((up) => (up < -0.6 ? w : up > 0.7 ? d : a), [[0, 0.5, -0.98, 0.05, 0.06], [0, 0.56, -0.88, 0.24, 0.27], [0, 0.66, -0.55, 0.36, 0.4], [0, 0.66, -0.12, 0.34, 0.38], [0, 0.62, 0.28, 0.27, 0.32], [0, 0.68, 0.5, 0.17, 0.22], [0, 0.74, 0.6, 0.08, 0.1]], 13)
-    b.neck([0.7, 0.38], [0.98, 0.62], 0.85, 0.25, 0.02)
+    b.feed(0.8, 0.5).neck([0.7, 0.38], [0.98, 0.62], 0.02)
     b.loft((up) => (up < -0.3 ? w : a), [[0, 0.72, 0.34, 0.22, 0.25], [0, 0.86, 0.5, 0.18, 0.19], [0, 0.96, 0.58, 0.16, 0.16]], 10)
     b.head().loft((up, t) => (up < -0.45 ? w : up > 0.8 ? d : t > 0.93 ? '#c98c84' : a), [[0, 1.0, 0.44, 0.09, 0.1], [0, 1.03, 0.55, 0.185, 0.19], [0, 1.0, 0.72, 0.175, 0.175], [0, 0.95, 0.88, 0.115, 0.115], [0, 0.93, 0.98, 0.04, 0.045]], 11)
     eyes(b, 0.155, 1.05, 0.72, 0.038); ears(b, a, '#d9a898', 0.065, 1.16, 0.52, 0.07, 0.56, -0.16, 0.085)
@@ -87,7 +87,7 @@ export const models: Record<Species, () => Beast> = {
   squirrel() {
     const b = new Beast(), a = '#b34a28', w = '#f3e4d2', g = BOUND(1.9, 0.35)
     b.loft((up) => (up < -0.55 ? w : a), [[0, 0.55, -0.95, 0.05, 0.06], [0, 0.6, -0.82, 0.2, 0.22], [0, 0.66, -0.48, 0.27, 0.29], [0, 0.62, -0.05, 0.23, 0.25], [0, 0.66, 0.32, 0.19, 0.22], [0, 0.74, 0.5, 0.1, 0.12]], 11)
-    b.neck([0.7, 0.35], [0.94, 0.62], 0.8, 0.2, 0.02)
+    b.feed(0.8, 0.5).neck([0.7, 0.35], [0.94, 0.62], 0.02)
     b.loft((up) => (up < -0.2 ? w : a), [[0, 0.72, 0.32, 0.17, 0.19], [0, 0.9, 0.54, 0.14, 0.15]], 9)
     b.head().loft((up, t) => (up < -0.4 ? w : t > 0.92 ? '#33262a' : a), [[0, 0.96, 0.46, 0.07, 0.07], [0, 0.98, 0.58, 0.165, 0.16], [0, 0.95, 0.74, 0.15, 0.14], [0, 0.9, 0.88, 0.08, 0.08], [0, 0.89, 0.96, 0.03, 0.03]], 10)
     eyes(b, 0.13, 1.0, 0.72, 0.036); ears(b, a, '#d98a68', 0.09, 1.08, 0.56, 0.035, 0.24, -0.02, 0.055)
@@ -101,7 +101,7 @@ export const models: Record<Species, () => Beast> = {
   turtle() {
     const b = new Beast(), a = '#6f7f52', d = '#4c5a3c', shell = '#5b4a34', rim = '#8a7450', w = '#d9cfa0'
     b.loft((up, t, x) => (up < 0 ? w : Math.sin(t * 19) > 0.82 || Math.abs(Math.abs(x) - 0.55) < 0.09 ? rim : shell), [[0, 0.13, -0.46, 0.04, 0.03], [0, 0.15, -0.38, 0.17, 0.09], [0, 0.17, -0.1, 0.29, 0.16], [0, 0.17, 0.14, 0.29, 0.15], [0, 0.15, 0.32, 0.17, 0.08], [0, 0.14, 0.38, 0.05, 0.03]], 18, 5)
-    b.neck([0.13, 0.3], [0.17, 0.44], -0.25, 0, 0).loft(a, [[0, 0.13, 0.28, 0.07, 0.055], [0, 0.16, 0.42, 0.055, 0.05]], 8)
+    b.neck([0.13, 0.3], [0.17, 0.44], 0).loft(a, [[0, 0.13, 0.28, 0.07, 0.055], [0, 0.16, 0.42, 0.055, 0.05]], 8)
     b.head().loft((up) => (up > 0.2 ? d : a), [[0, 0.17, 0.38, 0.03, 0.03], [0, 0.18, 0.44, 0.066, 0.058], [0, 0.17, 0.52, 0.054, 0.048], [0, 0.16, 0.57, 0.014, 0.016]], 9)
     eyes(b, 0.05, 0.19, 0.5, 0.012)
     b.pair((s) => {
@@ -114,7 +114,7 @@ export const models: Record<Species, () => Beast> = {
     const b = new Beast(), a = '#ee8f94', p = '#f7bfba', d = '#d0606c', k = '#2c2628', g = WALK(0.42, 0.13)
     b.loft((up, t) => (t < 0.18 ? k : up > 0.2 ? p : a), [[0, 0.72, -0.32, 0.015, 0.015], [0, 0.74, -0.22, 0.06, 0.055], [0, 0.76, -0.06, 0.105, 0.115], [0, 0.755, 0.08, 0.1, 0.115], [0, 0.77, 0.17, 0.05, 0.065], [0, 0.78, 0.2, 0.025, 0.035]], 12)
     b.pair((s) => b.loft((_u, t) => (t < 0.35 ? d : p), [[s * 0.05, 0.75, -0.26, 0.01, 0.02], [s * 0.088, 0.775, -0.1, 0.02, 0.075], [s * 0.09, 0.775, 0.04, 0.018, 0.07], [s * 0.06, 0.78, 0.13, 0.008, 0.02]], 8, 2))
-    b.neck([0.78, 0.17], [1.28, 0.22], 2.35, 1.35, 0.03).loft(a, [[0, 0.77, 0.14, 0.045, 0.055], [0, 0.82, 0.24, 0.031, 0.034], [0, 0.93, 0.28, 0.026, 0.028], [0, 1.05, 0.2, 0.024, 0.026], [0, 1.17, 0.13, 0.024, 0.025], [0, 1.27, 0.17, 0.026, 0.028]], 8)
+    b.feed(1.3, 0.8).neck([0.78, 0.17], [1.28, 0.22], 0.03).loft(a, [[0, 0.77, 0.14, 0.045, 0.055], [0, 0.82, 0.24, 0.031, 0.034], [0, 0.93, 0.28, 0.026, 0.028], [0, 1.05, 0.2, 0.024, 0.026], [0, 1.17, 0.13, 0.024, 0.025], [0, 1.27, 0.17, 0.026, 0.028]], 8)
     b.head().loft((_u, t) => (t > 0.72 ? k : t > 0.48 ? '#f4d9cf' : a), [[0, 1.28, 0.15, 0.02, 0.02], [0, 1.29, 0.19, 0.037, 0.038], [0, 1.28, 0.24, 0.032, 0.033], [0, 1.262, 0.29, 0.02, 0.022], [0, 1.23, 0.325, 0.017, 0.018], [0, 1.185, 0.335, 0.006, 0.006]], 8)
     eyes(b, 0.032, 1.298, 0.215, 0.009, '#d8b23a')
     b.pair((s) => b.leg(d, d, s * 0.04, [0.71, 0.0], [0.38, -0.035], [0.03, 0.02], [0.03, 0.015, 0.015, 0.0095], s > 0 ? 0 : 0.5, g, [0.036, 0.008, 0.045]))
@@ -124,7 +124,7 @@ export const models: Record<Species, () => Beast> = {
     const b = new Beast(), a = '#8795a8', d = '#4b5568', w = '#eceef0', k = '#262c3a', y = '#b98f3e', g = WALK(0.4, 0.12)
     b.loft((up) => (up < -0.4 ? w : a), [[0, 0.58, -0.33, 0.012, 0.012], [0, 0.6, -0.22, 0.05, 0.045], [0, 0.63, -0.05, 0.085, 0.095], [0, 0.65, 0.08, 0.08, 0.1], [0, 0.68, 0.17, 0.035, 0.05]], 11)
     b.pair((s) => b.loft((_u, t) => (t < 0.45 ? d : a), [[s * 0.03, 0.59, -0.31, 0.008, 0.02], [s * 0.074, 0.65, -0.12, 0.016, 0.06], [s * 0.07, 0.67, 0.06, 0.014, 0.05], [s * 0.04, 0.68, 0.13, 0.006, 0.015]], 8, 2))
-    b.neck([0.67, 0.14], [1.08, 0.2], 1.5, 0.5, 0.05).loft((up) => (up < -0.75 ? k : w), [[0, 0.66, 0.12, 0.04, 0.05], [0, 0.74, 0.22, 0.026, 0.03], [0, 0.85, 0.22, 0.021, 0.024], [0, 0.96, 0.12, 0.02, 0.022], [0, 1.07, 0.15, 0.022, 0.024]], 8)
+    b.feed(1.2, 0.8).neck([0.67, 0.14], [1.08, 0.2], 0.05).loft((up) => (up < -0.75 ? k : w), [[0, 0.66, 0.12, 0.04, 0.05], [0, 0.74, 0.22, 0.026, 0.03], [0, 0.85, 0.22, 0.021, 0.024], [0, 0.96, 0.12, 0.02, 0.022], [0, 1.07, 0.15, 0.022, 0.024]], 8)
     b.head().loft((up, t) => (t > 0.45 ? y : up > 0.35 ? k : w), [[0, 1.085, 0.12, 0.014, 0.014], [0, 1.09, 0.17, 0.029, 0.03], [0, 1.085, 0.22, 0.022, 0.022], [0, 1.08, 0.3, 0.011, 0.012], [0, 1.07, 0.42, 0.003, 0.003]], 8).loft(k, [[0, 1.105, 0.15, 0.008, 0.006], [0, 1.09, 0.06, 0.005, 0.004], [0, 1.05, -0.02, 0.002, 0.002]], 5, 2)
     eyes(b, 0.022, 1.097, 0.205, 0.008, '#c9a227')
     b.pair((s) => b.leg(y, y, s * 0.035, [0.59, 0], [0.32, -0.03], [0.025, 0.02], [0.028, 0.014, 0.013, 0.008], s > 0 ? 0 : 0.5, g, [0.028, 0.007, 0.05]))
@@ -134,7 +134,7 @@ export const models: Record<Species, () => Beast> = {
     const b = new Beast(), a = '#8b7a68', d = '#4f3b30', w = '#d9d2c6', h = '#2f5b45', k = '#26262a'
     b.loft((up, t) => (t < 0.14 ? k : t > 0.82 ? d : up < 0 ? w : a), [[0, 0.1, -0.29, 0.02, 0.012], [0, 0.085, -0.22, 0.065, 0.04], [0, 0.07, -0.08, 0.115, 0.085], [0, 0.065, 0.08, 0.11, 0.09], [0, 0.085, 0.18, 0.06, 0.065], [0, 0.1, 0.21, 0.025, 0.03]], 12)
     b.pair((s) => b.loft((_u, t) => (t > 0.3 && t < 0.42 ? '#3f6f9c' : a), [[s * 0.045, 0.125, -0.25, 0.01, 0.012], [s * 0.098, 0.1, -0.08, 0.018, 0.05], [s * 0.095, 0.1, 0.06, 0.016, 0.045], [s * 0.06, 0.1, 0.13, 0.006, 0.012]], 8, 2))
-    b.neck([0.12, 0.15], [0.27, 0.19], 1.7, 0.7, 0.05).loft((_u, t) => (t > 0.25 && t < 0.45 ? '#f4f1ea' : t < 0.25 ? d : h), [[0, 0.1, 0.14, 0.05, 0.055], [0, 0.18, 0.18, 0.034, 0.038], [0, 0.26, 0.18, 0.036, 0.038]], 9)
+    b.feed(0.95, 0, -0.01).neck([0.12, 0.15], [0.27, 0.19], 0.05).loft((_u, t) => (t > 0.25 && t < 0.45 ? '#f4f1ea' : t < 0.25 ? d : h), [[0, 0.1, 0.14, 0.05, 0.055], [0, 0.18, 0.18, 0.034, 0.038], [0, 0.26, 0.18, 0.036, 0.038]], 9)
     b.head().loft((_u, t) => (t > 0.52 ? '#c9a23c' : h), [[0, 0.275, 0.125, 0.02, 0.02], [0, 0.285, 0.17, 0.045, 0.045], [0, 0.28, 0.22, 0.036, 0.036], [0, 0.262, 0.26, 0.022, 0.014], [0, 0.257, 0.32, 0.024, 0.008], [0, 0.257, 0.335, 0.008, 0.004]], 9)
     return eyes(b, 0.038, 0.296, 0.202, 0.009)
   },
@@ -169,7 +169,7 @@ export const models: Record<Species, () => Beast> = {
 }
 
 type Being = { x: number; z: number; tx: number; tz: number; turn: number; wait: number; step: number; hop: number; home: Spot; seed: number; shown: number; moving: number; feed: number; look: number; slot: number }
-type Flock = { kind: Species; mesh: InstancedMesh; step: InstancedBufferAttribute; going: InstancedBufferAttribute; list: Being[]; size: number; at: number }
+type Flock = { kind: Species; mesh: InstancedMesh; step: InstancedBufferAttribute; going: InstancedBufferAttribute; leaning: InstancedBufferAttribute; lean: number; sink: number; list: Being[]; size: number; at: number }
 /** `scale` turns a model into real size (1 unit is about 1.35 m), `size` is how tall that makes it, `stride` the ground covered by one full stride, `bob` how far its back rises, and `feeds` how often it puts its head down. */
 type Life = { n: number; scale: number; size: number; speed: number; stride: number; bob: number; rock: number; feeds: number; long: number }
 export const LAND: Partial<Record<Species, Life>> = {
@@ -185,7 +185,8 @@ export function makeCreatures() {
   const make = (kind: Species, s: Beast, n: number, size: number, scale: number, at: number, being: (i: number) => Partial<Being> & Spot) => {
     const k = { limbs: 'beast', clean: true } as const
     const mesh = new InstancedMesh(s.build(scale), material(k), n), step = new InstancedBufferAttribute(new Float32Array(n * 4), 4), going = new InstancedBufferAttribute(new Float32Array(n * 3), 3)
-    mesh.geometry.setAttribute('aStep', step); mesh.geometry.setAttribute('aGoing', going)
+    const leaning = new InstancedBufferAttribute(new Float32Array(n * 2), 2)
+    mesh.geometry.setAttribute('aLean', leaning); mesh.geometry.setAttribute('aStep', step); mesh.geometry.setAttribute('aGoing', going)
     mesh.castShadow = true
     mesh.customDepthMaterial = shadowMaterial(k)
     mesh.frustumCulled = false
@@ -194,7 +195,7 @@ export function makeCreatures() {
       const b = being(i)
       return { tx: b.x, tz: b.z, turn: rand() * 6.28, wait: 0.5 + rand() * 6, step: rand(), hop: 0, home: { x: b.x, z: b.z }, seed: rand(), shown: 0, moving: 0, feed: 0, look: 0, slot: -1, ...b }
     })
-    flocks.push({ kind, mesh, step, going, list, size, at })
+    flocks.push({ kind, mesh, step, going, leaning, lean: s.lean, sink: s.lean * s.hips * scale, list, size, at })
   }
   const clear = (list: readonly Spot[], x: number, z: number, r: number) => { for (const o of list) if (Math.abs(o.x - x) < r && Math.abs(o.z - z) < r && Math.hypot(o.x - x, o.z - z) < r) return false; return true }
   const ok = (x: number, z: number, room = 0.4) => Math.hypot(x - PLAZA.x, z - PLAZA.z) > 3 && !blocked(x, z, room) && Math.abs(x - streamX(z)) > 2.8 && clear(TREES, x, z, 0.8) && clear(BENCHES, x, z, 0.9) && !OBSTACLES.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + 0.35) && !JUNK.some((j) => Math.hypot(j.x - x, j.z - z) < 1.3 && healAt(j.x, j.z) < 0.6)
@@ -295,11 +296,11 @@ export function makeCreatures() {
           stand(b.x, b.z, (front + back) / 2 + float + jump * f.size * 0.6, b.turn, size, size, size, m).multiply(pitch.makeRotationX(-Math.atan2(front - back, life.long * 0.8)))
         }
         if (!inView(point.setFromMatrixPosition(m), f.size)) return
-        b.slot = n; f.step.setXYZW(n, beat, much, b.feed, b.seed); f.going.setXYZ(n, bob, rock, b.look); f.mesh.setMatrixAt(n++, m)
+        b.slot = n; f.step.setXYZW(n, beat, much, b.feed, b.seed); f.going.setXYZ(n, bob, rock, b.look); f.leaning.setXY(n, f.lean * b.feed, f.sink * b.feed); f.mesh.setMatrixAt(n++, m)
       })
       f.mesh.count = n
       f.mesh.instanceMatrix.needsUpdate = true
-      f.step.needsUpdate = f.going.needsUpdate = true
+      f.step.needsUpdate = f.going.needsUpdate = f.leaning.needsUpdate = true
     }
   }
   return {

@@ -20,6 +20,7 @@ test('every animal is whole, stands on the ground and can reach its next step', 
   for (const { kind } of RETURNS) {
     const b = models[kind](), g = b.build(LAND[kind]?.scale ?? 1), p = g.attributes.position
     assert.ok(p.array.every(Number.isFinite), kind)
+    if ((LAND[kind]?.feeds ?? 0) > 0) assert.ok(Math.abs(b.mouth) < 0.04, `${kind} feeds ${b.mouth.toFixed(2)} above the ground`)
     assert.ok(b.stretch < 1.1, `${kind} has to stretch its legs ${b.stretch.toFixed(2)} times`)
     if (LAND[kind] && kind !== 'duck') { g.computeBoundingBox(); assert.ok(Math.abs(g.boundingBox!.min.y) < 0.02, `${kind} floats or sinks by ${g.boundingBox!.min.y.toFixed(3)}`) }
   }

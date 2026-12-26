@@ -21,6 +21,10 @@ export class Beast {
   private j: V4 = [0, 0, 0, 0]; private g: V4 = [0, 0, 0, 0]
   /** The most any leg has to stretch to reach its next step; 1 is not at all. */
   stretch = 1
+  /** While feeding: how far the body tips forward, how far back the hips are, and how high the mouth ends up. */
+  lean = 0; hips = 0; mouth = 0
+  private feeds: { angle: number; most: number; floor: number } | null = null
+  private base: [number, number] = [0, 0]; private skull: [number, number] = [0, 0]
 
   /** A smooth skin over the rings, in order from one end to the other. */
   loft(paint: Paint, rings: Ring[], sides = 10, steps = 3) {
@@ -51,8 +55,26 @@ export class Beast {
   pair(draw: (side: number) => void) { draw(1); draw(-1); return this }
 
   still() { this.tag = () => [STILL, 0, 0, 0]; return this }
-  /** The neck bends from its base to the head; everything after `head()` turns with the head. `down` is how far they drop to feed. */
-  neck(base: [number, number], skull: [number, number], down: number, tuck: number, nod = 0.04) { this.j = [...base, ...skull]; this.g = [down, tuck, nod, 0]; this.tag = (t) => [NECK, t, 0, 0]; return this }
+  /** The neck bends from its base to the head; everything after `head()` turns with the head. */
+  neck(base: [number, number], skull: [number, number], nod = 0.04) { this.base = base; this.skull = skull; this.j = [...base, ...skull]; this.g = [0, 0, nod, 0]; this.tag = (t) => [NECK, t, 0, 0]; return this }
+  /** Puts its mouth to the ground to feed, with the head tipped by `angle` and the body leaning no more than `most`. */
+  feed(angle: number, most: number, floor = 0.012) { this.feeds = { angle, most, floor }; return this }
+  /** Finds the least lean, and the neck bend to go with it, that brings the mouth to the ground. */
+  private settle() {
+    if (!this.feeds) return
+    const { angle, most, floor } = this.feeds, [by, bz] = this.base, [sy, sz] = this.skull, tips: [number, number][] = [], L = this.limb
+    for (let i = 0; i < L.length; i += 4) if (L[i] === NECK && L[i + 1] === 2) tips.push([this.p[(i / 4) * 3 + 1], this.p[(i / 4) * 3 + 2]])
+    const spin = (y: number, z: number, oy: number, oz: number, a: number): [number, number] => { const c = Math.cos(a), s = Math.sin(a); return [oy + (y - oy) * c - (z - oz) * s, oz + (y - oy) * s + (z - oz) * c] }
+    const limit = Math.atan2(sy - by, sz - bz) + 1.02 // a neck hangs forward, never back between the legs
+    let best = { down: 0, lean: 0, off: Infinity, low: 0 }
+    for (let lean = 0; lean <= most + 1e-6 && best.off > 0.012; lean += 0.02) for (let down = 0.1; down < limit; down += 0.02) {
+      let low = Infinity
+      for (const [y, z] of tips) { const [y1, z1] = spin(y, z, sy, sz, angle - down), [y2, z2] = spin(y1, z1, by, bz, down); low = Math.min(low, y2 - z2 * Math.sin(lean) - lean * this.hips) }
+      if (Math.abs(low - floor) < best.off) best = { down, lean, off: Math.abs(low - floor), low }
+    }
+    this.lean = best.lean; this.mouth = best.low
+    for (let i = 0; i < L.length; i += 4) if (L[i] === NECK || L[i] === EAR) { this.gait[i] = best.down; this.gait[i + 1] = best.down - angle }
+  }
   head() { this.tag = () => [NECK, 2, 0, 0]; return this }
   ear(side: number) { this.tag = (t) => [EAR, 2, side, t]; return this }
   tail(base: [number, number], sway: number, pace: number, raise = 0) { this.j = [...base, 0, 0]; this.g = [sway, pace, raise, 0]; this.tag = (t) => [TAIL, t, 0, 0]; return this }
@@ -64,6 +86,7 @@ export class Beast {
   leg(color: Paint, foot: string, x: number, hip: [number, number], knee: [number, number], sole: [number, number], thick: V4, phase: number, gait: Gait, paw: [number, number, number]) {
     const [hy, hz] = hip, [ky, kz] = knee, [fy, fz] = sole, bend = Math.sign((fy - hy) * (kz - hz) - (fz - hz) * (ky - hy)) || 1
     const long = Math.hypot(ky - hy, kz - hz) + Math.hypot(fy - ky, fz - kz), sweep = (gait.stride * gait.duty) / 2
+    this.hips = Math.max(this.hips, -hz)
     this.stretch = Math.max(this.stretch, Math.hypot(hy - fy, Math.abs(hz - fz) + sweep) / long)
     this.j = [hy, hz, ky, kz]; this.g = [fz, gait.stride, gait.lift, gait.duty]
     this.tag = (t) => [LEG, Math.min(1, Math.max(0, (t - 0.4) / 0.2)), bend * fy, phase]
@@ -82,6 +105,7 @@ export class Beast {
     return this.still()
   }
   build(scale = 1) {
+    this.settle()
     const g = new BufferGeometry(), k = scale, J = this.joint, G = this.gait, L = this.limb
     for (let i = 0; i < L.length; i += 4) { // lengths grow with the animal, angles and timings do not
       const part = L[i]
@@ -105,13 +129,13 @@ export function footAt(turns: number, { stride, duty, lift }: Gait) {
   return { z: stride * duty * (t * t * (3 - 2 * t) - 0.5), y: lift * Math.sin(t * Math.PI) }
 }
 
-/** aStep: how far through its strides (in turns), how much it is moving, how far its head is down, and a number of its own. aGoing: hop height, body pitch and which way it looks. */
-export const BEAST = /* glsl */ `attribute vec4 aLimb, aJoint, aGait, aStep; attribute vec3 aGoing;
+/** aStep: how far through its strides (in turns), how much it is moving, how far its head is down, and a number of its own. aGoing: hop height, body pitch and which way it looks. aLean: how far the body tips forward to feed, and how far it sinks. */
+export const BEAST = /* glsl */ `attribute vec4 aLimb, aJoint, aGait, aStep; attribute vec3 aGoing; attribute vec2 aLean;
 vec2 cmul(vec2 a, vec2 b){ return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
 vec2 cdiv(vec2 a, vec2 b){ return vec2(dot(a, b), a.y * b.x - a.x * b.y) / max(dot(b, b), 1e-6); }
 vec2 turned(vec2 q, vec2 o, float a){ return o + cmul(q - o, vec2(cos(a), sin(a))); }
 // the trunk rises, falls and rocks a little; hips go with it and feet do not
-vec2 trunk(vec2 q){ return turned(q, vec2(q.x, 0.), aGoing.y * aStep.y) + vec2(aGoing.x * aStep.y, 0.); }
+vec2 trunk(vec2 q){ return turned(q, vec2(q.x, 0.), aGoing.y * aStep.y + aLean.x) + vec2(aGoing.x * aStep.y - aLean.y, 0.); }
 vec3 beast(vec3 p){
   float part = aLimb.x, move = aStep.y, graze = aStep.z, seed = aStep.w * 40., t = uTime, still = 1. - move;
   if (part == 1.) {
