@@ -1,5 +1,5 @@
 // The painted ground picture, and the thick carpet of grass that follows the camera around.
-import { BufferAttribute, BufferGeometry, Color, DataTexture, DataUtils, DoubleSide, HalfFloatType, InstancedBufferAttribute, InstancedBufferGeometry, LinearFilter, Mesh, RGBAFormat, SRGBColorSpace, UnsignedByteType } from 'three'
+import { BufferAttribute, Color, DataTexture, DataUtils, DoubleSide, Group, HalfFloatType, InstancedBufferAttribute, InstancedBufferGeometry, LinearFilter, Mesh, RGBAFormat, SRGBColorSpace, UnsignedByteType } from 'three'
 import { PATCH, coast, height, noise, rng, smooth, streamX } from './globe.ts'
 import { groundColor } from './ground.ts'
 import { material, uniforms } from './heal.ts'
@@ -71,22 +71,63 @@ export function paintTall() {
   uniforms.uTall.value = t
 }
 
-export function makeLawn() {
-  const r = rng(404), BLADES = 5, TUFTS = 14000, pos: number[] = [], nor: number[] = [], col: number[] = []
-  for (let i = 0; i < BLADES; i++) { // broad little leaves, widest in the middle
-    const a = r() * 6.283, o = r() * 0.34, x = Math.cos(a) * o, z = Math.sin(a) * o, f = r() * 6.283, w = 0.05 + r() * 0.025, H = 0.24 + r() * 0.32, sx = Math.cos(f) * w, sz = Math.sin(f) * w, lx = (r() - 0.5) * 0.3, lz = (r() - 0.5) * 0.3
-    const b = [x, 0, z], l = [x + lx * 0.4 - sx, H * 0.5, z + lz * 0.4 - sz], m = [x + lx * 0.4 + sx, H * 0.5, z + lz * 0.4 + sz], t = [x + lx, H, z + lz]
-    for (const [p, v] of [[b, 0], [m, 0.45], [l, 0.45], [l, 0.45], [m, 0.45], [t, 1]] as [number[], number][]) { pos.push(...p); nor.push(0, 1, 0); col.push(v, v, v) }
+/** One kind of tuft, written as bare triangles. The tone runs from below 0 (dark, at the root) to above 1 (pale). */
+class Tuft {
+  pos: number[] = []; col: number[] = []
+  tri(...points: [number[], number][]) { for (const [p, v] of points) { this.pos.push(...p); this.col.push(v, v, v) } }
+  /** A tapering blade that rises, then bows over in the direction `a`. */
+  blade(x: number, z: number, a: number, H: number, w: number, bow: number, tone = 0, slight = false) {
+    const cx = Math.cos(a), cz = Math.sin(a), at = (f: number, side: number): number[] => { const out = bow * f * f, half = w * side * (1 - f * 0.45); return [x + cx * out - cz * half, H * (f - bow * 0.35 * f * f), z + cz * out + cx * half] }
+    const l0 = at(0, -1), r0 = at(0, 1), l1 = at(0.55, -1), r1 = at(0.55, 1), tip = at(1, 0), low = tone - 1.3, mid = tone + 0.25, top = tone + 1.35
+    if (slight) { const b = at(0, 0); this.tri([b, low], [r1, mid], [l1, mid]); this.tri([l1, mid], [r1, mid], [tip, top]); return }
+    this.tri([l0, low], [r0, low], [r1, mid]); this.tri([l0, low], [r1, mid], [l1, mid]); this.tri([l1, mid], [r1, mid], [tip, top])
   }
-  const g = new InstancedBufferGeometry()
-  const plain = new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)).setAttribute('normal', new BufferAttribute(new Float32Array(nor), 3)).setAttribute('color', new BufferAttribute(new Float32Array(col), 3))
-  for (const k of ['position', 'normal', 'color']) g.setAttribute(k, plain.attributes[k])
-  const seed = new Float32Array(TUFTS * 4)
-  for (let i = 0; i < seed.length; i++) seed[i] = i % 4 < 2 ? r() * 2 - 1 : r()
-  g.setAttribute('aSeed', new InstancedBufferAttribute(seed, 4))
-  g.instanceCount = TUFTS
-  const mesh = new Mesh(g, material({ lawn: true }, { side: DoubleSide }))
-  mesh.frustumCulled = false
-  mesh.receiveShadow = true
-  return mesh
+  /** A flat leaf held out on nothing, for clover and broad weeds. */
+  leaf(x: number, y: number, z: number, a: number, long: number, wide: number, lift: number, tone: number) {
+    const c = Math.cos(a), s = Math.sin(a), mid = [x + c * long * 0.6, y + lift * 0.7, z + s * long * 0.6], tip: number[] = [x + c * long, y + lift * 0.75, z + s * long]
+    const l = [mid[0] - s * wide, mid[1] + 0.012, mid[2] + c * wide], r = [mid[0] + s * wide, mid[1] + 0.012, mid[2] - c * wide]
+    this.tri([[x, y, z], tone - 0.5], [r, tone + 0.25], [tip, tone + 0.5]); this.tri([[x, y, z], tone - 0.5], [tip, tone + 0.5], [l, tone])
+  }
+}
+
+export function makeLawn() {
+  const r = rng(404), turn = () => r() * 6.283
+  const fine = new Tuft(), long = new Tuft(), seeded = new Tuft(), clover = new Tuft()
+  for (let i = 0; i < 7; i++) { const a = turn(), o = r() * 0.24; fine.blade(Math.cos(a) * o, Math.sin(a) * o, a + (r() - 0.5) * 1.6, 0.2 + r() * 0.24, 0.021 + r() * 0.012, 0.06 + r() * 0.15, (r() - 0.5) * 0.9, true) }
+  for (let i = 0; i < 9; i++) { const a = i * 0.7 + r() * 0.5, o = r() * 0.07; long.blade(Math.cos(a) * o, Math.sin(a) * o, a, 0.38 + r() * 0.28, 0.02 + r() * 0.01, 0.12 + r() * 0.24, (r() - 0.6) * 0.9, i % 3 > 0) }
+  for (let i = 0; i < 4; i++) { // thin stalks, each carrying a narrow ear of seed
+    const a = turn(), o = r() * 0.1, x = Math.cos(a) * o, z = Math.sin(a) * o, H = 0.5 + r() * 0.2, bow = 0.08 + r() * 0.1, tx = x + Math.cos(a) * bow, tz = z + Math.sin(a) * bow, y = H * (1 - bow * 0.35)
+    seeded.blade(x, z, a, H, 0.008, bow, 0.3, true)
+    for (const b of [a, a + 1.57]) { const c = Math.cos(b) * 0.016, s = Math.sin(b) * 0.016, k = y - 0.07; seeded.tri([[tx, y - 0.12, tz], 1.1], [[tx + c, k, tz + s], 1.7], [[tx, y + 0.05, tz], 2.2]); seeded.tri([[tx, y - 0.12, tz], 1.1], [[tx, y + 0.05, tz], 2.2], [[tx - c, k, tz - s], 1.5]) }
+  }
+  for (let i = 0; i < 3; i++) { const a = turn(); seeded.blade(Math.cos(a) * 0.05, Math.sin(a) * 0.05, a, 0.26 + r() * 0.12, 0.02, 0.16, -0.2, true) }
+  for (let i = 0; i < 5; i++) { // three round leaves on a short stem
+    const a = turn(), o = 0.05 + r() * 0.2, x = Math.cos(a) * o, z = Math.sin(a) * o, y = 0.07 + r() * 0.07, b = turn()
+    for (let k = 0; k < 3; k++) clover.leaf(x, y, z, b + k * 2.094, 0.07, 0.034, 0.015, -0.35 + r() * 0.3)
+  }
+
+  const group = new Group(), skin = material({ lawn: true }, { side: DoubleSide })
+  /** Most tufts gather round a few middles, so the grass grows in drifts with thinner places between. */
+  const sow = (t: Tuft, count: number, middles: number, wide: number, loose: number, low: number, high: number) => {
+    const g = new InstancedBufferGeometry(), seed = new Float32Array(count * 4), up = new Float32Array(t.pos.length)
+    for (let i = 1; i < up.length; i += 3) up[i] = 1
+    const spots = Array.from({ length: middles }, () => [r() * 2 - 1, r() * 2 - 1, r()])
+    const wrap = (v: number) => v - 2 * Math.floor((v + 1) / 2)
+    for (let i = 0; i < count; i++) {
+      const s = spots[i % middles], a = turn(), d = wide * Math.sqrt(-Math.log(1 - r() * 0.98)), free = r() < loose
+      seed.set([free ? r() * 2 - 1 : wrap(s[0] + Math.cos(a) * d), free ? r() * 2 - 1 : wrap(s[1] + Math.sin(a) * d), r(), low + (high - low) * (s[2] * 0.6 + r() * 0.4)], i * 4)
+    }
+    g.setAttribute('position', new BufferAttribute(new Float32Array(t.pos), 3)); g.setAttribute('normal', new BufferAttribute(up, 3)); g.setAttribute('color', new BufferAttribute(new Float32Array(t.col), 3))
+    g.setAttribute('aSeed', new InstancedBufferAttribute(seed, 4))
+    g.instanceCount = count
+    const mesh = new Mesh(g, skin)
+    mesh.frustumCulled = false
+    mesh.receiveShadow = true
+    group.add(mesh)
+  }
+  sow(fine, 9500, 1, 1, 1, 0, 1)
+  sow(long, 2600, 90, 0.045, 0.2, 0.2, 1)
+  sow(seeded, 700, 26, 0.035, 0.15, 0.4, 1)
+  sow(clover, 900, 30, 0.04, 0.1, 0, 0.6)
+  return group
 }
