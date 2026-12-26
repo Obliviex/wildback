@@ -383,18 +383,18 @@ export function makeCreatures() {
     group, step, flocks, people, celebrate,
     /** The animal or person nearest a point on screen, measured by `project`. */
     pick(project: (p: Vector3) => number) {
-      let best: { kind: Species | 'person'; being: { x: number; z: number; hop: number } } | null = null, near = 30
+      let best: { kind: Species | 'person'; tall: number; being: { x: number; z: number; hop: number } } | null = null, near = 30
       for (const f of flocks) f.list.forEach((b) => {
         if (b.shown < 0.5 || b.slot < 0) return
         f.mesh.getMatrixAt(b.slot, m)
         const d = project(point.setFromMatrixPosition(m).addScaledVector(toUp(point), f.size * 0.8))
-        if (d < near) { near = d; best = { kind: f.kind, being: b } }
+        if (d < near) { near = d; best = { kind: f.kind, tall: f.size, being: b } }
       })
       for (const w of people.everyone) {
         const d = project(toWorld(w.x, w.z, Math.max(0, height(w.x, w.z)) + 1.1, point))
-        if (d < near) { near = d; best = { kind: 'person', being: w } }
+        if (d < near) { near = d; best = { kind: 'person', tall: 1.4, being: w } }
       }
-      return best as { kind: Species | 'person'; being: { x: number; z: number; hop: number } } | null
+      return best as { kind: Species | 'person'; tall: number; being: { x: number; z: number; hop: number } } | null
     },
     startle() { for (const f of flocks) for (const b of f.list) if (b.shown > 0.5) b.hop = 0.6 + Math.random() * 0.4; for (const w of people.everyone) if (Math.random() < 0.7) w.hop = 1 },
   }

@@ -9,6 +9,7 @@ import { dayKey, lastWeek, load, save, streak, travel, type Pad } from './store.
 import { makeStroll } from './stroll.ts'
 import { clock, finished, idle, MINUTE, pause, remaining, resume, settle, start } from './timer.ts'
 import * as layout from './world/layout.ts'
+import { streamX } from './world/globe.ts'
 import { launch, startWindows, toUrl, tuckAll } from './windows.ts'
 import { CITIES, PIECES, WORLD, buildCity, cityName } from './world/layout.ts'
 import { RETURNS } from './world/creatures.ts'
@@ -386,4 +387,4 @@ sound.set({ volume: data.music, sounds: data.sounds, heal: heal() })
 if (window.desktop) sound.wake()
 if (data.seen) settleIn(true)
 else { refreshTop(); void film() }
-if (import.meta.env.DEV) { Object.assign(window, { data, sound, SHOTS, raise, layout, stroll }); Object.defineProperty(window, 'world', { get: () => world }) }
+if (import.meta.env.DEV) { Object.assign(window, { data, sound, SHOTS, raise, layout, stroll, streamX }); Object.defineProperty(window, 'world', { get: () => world }) }

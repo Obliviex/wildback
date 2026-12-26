@@ -409,7 +409,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     if (friend) {
       friend.being.hop = 1
       on.touched(friend.kind)
-      if (!still()) fx.burst(toWorld(friend.being.x, friend.being.z, Math.max(0, height(friend.being.x, friend.being.z)) + 2.4, at), 9, 3.4, [PARTY[1], PARTY[0]], 0.3)
+      if (!still()) fx.burst(toWorld(friend.being.x, friend.being.z, Math.max(0, height(friend.being.x, friend.being.z)) + friend.tall + 0.3, at), 9, 3.4, [PARTY[1], PARTY[0]], 0.3)
       return
     }
     if (!g) return

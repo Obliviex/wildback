@@ -12,7 +12,7 @@ export const SHOTS: Shot[] = [
   { time: 6, from: { x: 0, z: 0, yaw: -0.5, pitch: 0.7, dist: 1960 }, to: { x: 4, z: 4, yaw: 0.35, pitch: 0.2, dist: 74 }, line: 'Then we burned it, built over it, and threw things away.' },
   { time: 5, from: { x: RIG.x, z: RIG.z - 4, yaw: 0.9, pitch: 0.12, dist: 46 }, to: { x: RIG.x, z: RIG.z - 6, yaw: 0.35, pitch: 0.17, dist: 36 }, line: 'The sea turned black.', cue: 'boom', cut: true },
   { time: 5, from: { x: 6, z: coast(6) - 11, yaw: 1.25, pitch: 0.12, dist: 17 }, to: { x: -8, z: coast(-8) - 12, yaw: 1.1, pitch: 0.13, dist: 17 }, line: 'Junk filled the streets.', cue: 'boom', cut: true },
-  { time: 5, from: { x: FACTORY.x, z: FACTORY.z, yaw: 0.95, pitch: 0.1, dist: 40 }, to: { x: FACTORY.x, z: FACTORY.z - 3, yaw: 0.5, pitch: 0.16, dist: 54 }, line: 'And the animals went quiet.', cue: 'boom', cut: true },
+  { time: 5, from: { x: FACTORY.x, z: FACTORY.z, yaw: -0.74, pitch: 0.2, dist: 50 }, to: { x: FACTORY.x, z: FACTORY.z, yaw: -0.6, pitch: 0.16, dist: 42 }, line: 'And the animals went quiet.', cue: 'boom', cut: true },
   { time: 5, from: { ...GIFT, yaw: 0.05, pitch: 0.15, dist: 14 }, to: { ...GIFT, yaw: 0.3, pitch: 0.2, dist: 9 }, line: 'But it isn’t too late.', cue: 'hush', cut: true },
   { time: 6.5, from: { ...GIFT, yaw: 0.3, pitch: 0.2, dist: 9 }, to: { ...GIFT, yaw: 0.6, pitch: 0.22, dist: 13 }, line: 'Every minute you focus clears one piece away.', cue: 'clear' },
   { time: 6, from: { ...GIFT, yaw: 0.6, pitch: 0.22, dist: 13 }, to: { x: 2, z: 2, yaw: 0.12, pitch: 0.16, dist: 58 }, line: 'The rest is up to you.' },

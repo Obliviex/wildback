@@ -263,7 +263,7 @@ const SKIN = /* glsl */ `
         float foot = smoothstep(1.25, .1, p.y + (b - .5) * 1.1), run = soft(vec2(p.x * 3.6, p.y * .3));
         vec3 w = base * (1. + (a - .5) * .17 + (b - .5) * .10 + (g - .5) * .07 * det) * (1. - smoothstep(.55, .82, run) * .13);
         w = mix(w, w * vec3(.77, .73, .66), foot * .8);
-        float hole = soft(p * .55 + 31.) * .74 + b * .26, bare = smoothstep(.735, .742, hole), lip = smoothstep(.71, .735, hole) * (1. - bare);
+        float hole = soft(p * .55 + 31.) * .74 + b * .26, bare = smoothstep(.79, .797, hole), lip = smoothstep(.765, .79, hole) * (1. - bare);
         vec2 q = p / vec2(.30, .105); q.x += .5 * mod(floor(q.y), 2.); vec2 f = fract(q); float joint = min(min(f.x, 1. - f.x) * 2.6, min(f.y, 1. - f.y)), bt = speck(floor(q));
         vec3 br = mix(vec3(.42, .19, .11), vec3(.56, .30, .19), bt) * mix(.62, 1., smoothstep(.04, .14, joint));
         diffuseColor.rgb = mix(w * (1. + lip * .10), mix(vec3(.47, .27, .18), br, det), bare); }

@@ -94,7 +94,7 @@ export function makeWater(town: Object3D[], skip: Object3D) {
         dirty = mix(dirty, mix(uHaze, mirror, .5) * .7, clamp(fres * .5 + .03, 0., .45));
         // a thin skin of oil in long slicks, seen best at a slant
         float film = soft(q * vec2(.1, .26) + vec2(w * .7 + t * .015, 3.)), skin = smoothstep(.56, .72, film);
-        dirty = mix(dirty, dirty * .7 + (.5 + .5 * cos(6.28 * (film * 3.4 + w * .5 + vec3(0.,.3,.62))) - .3) * vec3(.05,.042,.06), skin * (.45 + fres * .5));
+        dirty = mix(dirty, dirty * .7 + (.5 + .5 * cos(6.28 * (film * 1.7 + w * .5)) - .3) * vec3(.05,.045,.036), skin * (.45 + fres * .5));
         vec3 c = mix(dirty, clean, hl);
 
         // how much foam lies here, 0 none to 1 solid: along the sand, behind each wave, and around whatever stands in the water
@@ -207,7 +207,7 @@ function makeStream() {
         dirty = mix(dirty, mix(uHaze, mirror, .5) * .7, clamp(.04 + fres * .42, 0., .4) * (1. - shallow * .7));
         // a thin skin of oil, only seen at a slant, drawn out by the current
         float film = carried(p, vec2(.55, .22), speed * .6, .37), skin = smoothstep(.52, .66, film) * (1. - shallow);
-        vec3 sheen = .5 + .5 * cos(6.28 * (film * 3.2 + fine * .22 + vec3(0., .3, .62))); dirty += (sheen - .42) * vec3(.075,.06,.085) * skin * (.35 + fres);
+        float sheen = .5 + .5 * cos(6.28 * (film * 1.6 + fine * .22)); dirty += (sheen - .42) * vec3(.07,.062,.048) * skin * (.35 + fres);
         // scum: it gathers in the still water along the banks, and drifts down the middle in torn rafts
         float froth = carried(p, vec2(3.2, 2.2), speed * .5, .69), raft = smoothstep(.64, .74, carried(p, vec2(.7, .28), speed * .6, .23));
         float scum = smoothstep(.44, .58, froth * .55 + shallow * .34 + raft * .24 + (soft(q * vec2(.5, .35)) - .5) * .5);

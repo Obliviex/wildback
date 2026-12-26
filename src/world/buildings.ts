@@ -136,7 +136,12 @@ export function makeTown() {
     const r = rng(i + 5000), shore = n % 3 === 0, x = (r() - 0.5) * 180, z = shore ? coast(x) + 1.6 - r() * 4 : (r() - 0.5) * 180, size = (shore ? 0.45 : 0.25) + r() * r() * (shore ? 1.6 : 1.1)
     if (Math.hypot(x, z) > 104 || (!shore && coast(x) - z < 8) || roadDistance(x, z) < 2 + size || blocked(x, z, 0.6 + size) || nearPier(x, 3) || Math.abs(x - streamX(z)) < (shore ? 12 : 2.6) || Math.hypot(x - GIFT.x, z - GIFT.z) < 6 || (shore && Math.abs(x) < 30 && r() < 0.8)) continue
     town.at(stand(x, z, height(x, z), r() * 6.3))
-    s.add(boulder(i), shore ? (n % 2 ? '#7d6c69' : '#8c7a74') : r() < 0.6 ? '#f1e8d8' : '#cfc2b6', [0, size * 0.15, 0], [size * (shore ? 2 : 1.35), size * (shore ? 0.62 : 0.75), size * (shore ? 1.25 : 1)])
+    if (!shore) s.add(boulder(i), r() < 0.6 ? '#d9ccb8' : '#b9aca4', [0, size * 0.15, 0], [size * 1.35, size * 0.75, size])
+    else for (let k = 0; k < 4; k++) { // a huddle of worn blocks, dark and weedy where the sea reaches them, pale on top
+      const a = k * 1.9 + r(), out = k ? size * (0.8 + r() * 0.5) : 0, q = size * (k ? 0.35 + r() * 0.4 : 0.95), at: [number, number, number] = [Math.cos(a) * out * 1.3, q * 0.12, Math.sin(a) * out], turn: [number, number, number] = [(r() - 0.5) * 0.35, r() * 6, (r() - 0.5) * 0.35]
+      s.add(boulder(i * 4 + k, 1), ['#a89a92', '#b8a99c', '#978b88'][(n + k) % 3], [at[0], at[1] + q * 0.16, at[2]], [q * 1.15, q * 0.72, q * 0.95], turn)
+      s.add(boulder(i * 4 + k, 1), k % 2 ? '#5d5a4c' : '#6a5f59', at, [q * 1.24, q * 0.55, q * 1.04], turn)
+    }
     n++
   }
 
@@ -387,11 +392,11 @@ function flag() {
   return g
 }
 const circle = () => new CylinderGeometry(1, 1, 1, 20).rotateX(Math.PI / 2)
-function boulder(seed: number) {
-  const r = rng(seed), g = new IcosahedronGeometry(1, 0), p = g.attributes.position, at = new Map<string, number>()
+function boulder(seed: number, detail = 0) {
+  const r = rng(seed), g = new IcosahedronGeometry(1, detail), p = g.attributes.position, at = new Map<string, number>()
   for (let i = 0; i < p.count; i++) {
     const k = `${p.getX(i).toFixed(2)},${p.getY(i).toFixed(2)},${p.getZ(i).toFixed(2)}`
-    if (!at.has(k)) at.set(k, 0.72 + r() * 0.5)
+    if (!at.has(k)) at.set(k, (detail ? 0.86 : 0.72) + r() * (detail ? 0.24 : 0.5))
     const m = at.get(k)!
     p.setXYZ(i, p.getX(i) * m, p.getY(i) * m, p.getZ(i) * m)
   }
