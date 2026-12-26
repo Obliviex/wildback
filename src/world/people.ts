@@ -1,11 +1,11 @@
 // The people of the bay. Knees and elbows bend, feet keep pace with the ground, and friends stop to talk.
 import { Color, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Quaternion, Vector3 } from 'three'
 import { BENCHES } from './buildings.ts'
-import { clamp, coast, height, mix, rng, stand, toWorld } from './globe.ts'
+import { clamp, coast, mix, rng, stand, toWorld } from './globe.ts'
 import { ARM, EYE, HEAD, LEG, MOUTH, REACH, SKIRT, TORSO, strideOf, personShadow, personSkin, skin } from './body.ts'
 import { healAt, inView, material } from './heal.ts'
 import { JUNK, MEET, OBSTACLES, PLAZA, ROADS, type Spot } from './layout.ts'
-import { bend, obstacles } from './walk.ts'
+import { bend, ground, obstacles } from './walk.ts'
 import { Shape } from './shape.ts'
 
 const SHIRTS = ['#e2574c', '#f3b63f', '#3f8fa8', '#f0855d', '#7b6bb0', '#5d8a5a', '#f4ead6', '#d9688a', '#4f6fa8'], SKIN = ['#e3a67c', '#b9744c', '#8a5539', '#f0bf98', '#6b4230', '#cf8f63'], HAIR = ['#33262a', '#6d4230', '#c98d45', '#cfc7c0', '#4a2f28', '#a5502f'], LOWER = ['#3f5f9a', '#c9a878', '#5b4a5c', '#e8dcc4', '#4f6b58']
@@ -79,11 +79,11 @@ type Who = {
   x: number; z: number; turn: number; face: number; road: Spot[]; leg: number; dir: number; tx: number; tz: number; speed: number; size: number; seed: number
   phase: number; walk: number; talk: number; sit: number; wave: number; hop: number; shown: number
   state: 'walk' | 'rest' | 'talk' | 'sit'; left: number; friends: Who[]; voice: number; shy: number; skip: boolean; lane: number; stuck: number; goal: number; via: 0 | 1 | 2
-  host: Spot | null; speech: number; quiet: boolean; look: number; held: number; bye: Spot | null
+  host: Spot | null; speech: number; quiet: boolean; look: number; held: number; bye: Spot | null; skips: number; spell: number
 }
 
 export function makePeople() {
-  const group = new Group(), rand = rng(88), KINDS = 12, EACH = 7, everyone: Who[] = [], solid = obstacles(), STRIDE = strideOf(REACH), head = { x: 0, z: 0 }, way = { x: 0, z: 0 }, ROOM = 0.2, APART = 0.42
+  const group = new Group(), rand = rng(88), KINDS = 12, EACH = 7, everyone: Who[] = [], solid = obstacles(), head = { x: 0, z: 0 }, way = { x: 0, z: 0 }, ROOM = 0.2, APART = 0.42
   const meshes = Array.from({ length: KINDS }, (_, i) => {
     const mesh = new InstancedMesh(person(i).build(), personSkin(), EACH), step = new InstancedBufferAttribute(new Float32Array(EACH * 4), 4), mood = new InstancedBufferAttribute(new Float32Array(EACH * 4), 4)
     mesh.geometry.setAttribute('aStep', step); mesh.geometry.setAttribute('aMood', mood)
@@ -99,8 +99,8 @@ export function makePeople() {
   for (let n = 0; n < KINDS * EACH; n++) {
     const road = ROADS[Math.floor(rand() * ROADS.length)], leg = Math.floor(rand() * (road.length - 1)), t = rand(), kid = n % 7 === 3
     const w: Who = {
-      x: mix(road[leg].x, road[leg + 1].x, t), z: mix(road[leg].z, road[leg + 1].z, t), turn: 0, face: 0, road, leg, dir: 1, tx: 0, tz: 0, speed: kid ? 0.68 : 0.75 + rand() * 0.25, size: kid ? 0.49 : 0.69 + rand() * 0.05, seed: rand(),
-      phase: rand() * 6, walk: 0, talk: 0, sit: 0, wave: 0, hop: 0, shown: 1, state: 'walk', left: 0, friends: [], voice: 0, shy: rand() * 20, skip: kid, lane: (0.2 + rand() * 0.75) * (rand() < 0.5 ? -1 : 1), stuck: 0, goal: 1e9, via: 0, host: null, speech: 0, quiet: false, look: 0, held: 0, bye: null,
+      x: mix(road[leg].x, road[leg + 1].x, t), z: mix(road[leg].z, road[leg + 1].z, t), turn: 0, face: 0, road, leg, dir: 1, tx: 0, tz: 0, speed: kid ? 0.68 : 0.75 + rand() * 0.25, size: kid ? 0.47 : 0.69 + rand() * 0.05, seed: rand(),
+      phase: rand() * 6, walk: 0, talk: 0, sit: 0, wave: 0, hop: 0, shown: 1, state: 'walk', left: 0, friends: [], voice: 0, shy: rand() * 20, skip: kid, lane: (0.2 + rand() * 0.75) * (rand() < 0.5 ? -1 : 1), stuck: 0, goal: 1e9, via: 0, host: null, speech: 0, quiet: false, look: 0, held: 0, bye: null, skips: 0, spell: rand() * 6 - 2,
     }
     everyone.push(w)
     for (let k = 0; k < 200 && !(solid.free(w.x, w.z, ROOM) && !crowded(w, w.x, w.z)); k++) {
@@ -201,6 +201,18 @@ export function makePeople() {
   bubbles.frustumCulled = false
   group.add(bubbles)
 
+  // little puffs of dust where a skipping foot comes down
+  const dust = new InstancedMesh(new Shape().ball('#f3e6cd', [0, 0, 0], [1, 0.85, 1]).build(), material({ clean: true }), 30), puffs = Array.from({ length: 30 }, () => ({ x: 0, z: 0, dx: 0, dz: 0, age: 9, size: 0 }))
+  let next = 0
+  dust.frustumCulled = false
+  group.add(dust)
+  function puff(w: Who) {
+    for (let k = -1; k < 2; k++) {
+      const a = w.turn + Math.PI + k * 0.8, o = puffs[next = (next + 1) % puffs.length]
+      o.x = w.x + Math.sin(a) * 0.06; o.z = w.z + Math.cos(a) * 0.06; o.dx = Math.sin(a) * 0.35; o.dz = Math.cos(a) * 0.35; o.age = 0; o.size = 0.035 + Math.random() * 0.03
+    }
+  }
+
   const m = new Matrix4(), p = new Vector3(), q = new Quaternion() , one = new Vector3()
   const turnTo = (w: Who, to: number, rate: number) => { const d = to - w.turn; w.turn += Math.atan2(Math.sin(d), Math.cos(d)) * Math.min(1, rate) }
   function step(dt: number, eye: { position: Vector3; quaternion: Quaternion }, visitor: Spot | null = null) {
@@ -284,23 +296,39 @@ export function makePeople() {
         if (w.left <= 0) { join(w); w.state = 'walk'; w.shy = 15 + Math.random() * 25; w.voice = 0; if (Math.random() < 0.5) w.wave = 1.1; w.friends = [] }
       } else if (w.state === 'rest') { w.left -= dt; if (w.left <= 0) w.state = 'walk' }
       const want = go
+      if (w.skip) { // children skip for a while, walk for a while, and skip more the better things are
+        w.spell -= dt
+        if (w.spell < -4) w.spell = 3 + Math.random() * 5 * (0.4 + heal)
+        w.skips += ((go && w.spell > 0 && w.walk > 0.6 ? 1 : 0) - w.skips) * Math.min(1, dt * 5)
+        if (w.skips < 0.01) w.skips = 0
+      }
       w.walk += (want - w.walk) * Math.min(1, dt * 4)
       if (w.state !== 'sit' && w.walk > 0.02) { // sets off and slows down in step, so feet never slide
-        const by = w.speed * mix(1.12, 1, heal) * dt
-        if (shift(w, Math.sin(w.turn) * by * w.walk, Math.cos(w.turn) * by * w.walk)) w.phase += (by / w.size / STRIDE) * 6.28318
+        const by = mix(w.speed * mix(1.12, 1, heal), 1.2, w.skips) * dt, half = Math.floor(w.phase / Math.PI)
+        if (shift(w, Math.sin(w.turn) * by * w.walk, Math.cos(w.turn) * by * w.walk)) w.phase += (by / w.size / strideOf(REACH, w.skips)) * 6.28318
         else w.walk *= 0.5
+        if (w.skips > 0.6 && Math.floor(w.phase / Math.PI) !== half) puff(w)
       }
       w.talk += ((w.speech > 0 || (w.state === 'talk' && w.voice > 0) ? 1 : 0) - w.talk) * Math.min(1, dt * 7)
       w.held += ((you ? 1 : 0) - w.held) * Math.min(1, dt * 5)
       if (w.quiet && !w.host && !w.speech && w.talk < 0.1) w.quiet = false
-      const { mesh, step, mood } = meshes[n % KINDS], bounce = w.skip ? Math.abs(Math.sin(w.phase)) * 0.04 * w.walk : 0, y = Math.max(0, height(w.x, w.z)) + 0.02 + bounce
+      const { mesh, step, mood } = meshes[n % KINDS], y = ground(w.x, w.z) + 0.02
       if (!inView(toWorld(w.x, w.z, y, p), 2)) return
       const i = used[n % KINDS]++
       mesh.setMatrixAt(i, stand(w.x, w.z, y, w.turn, w.size, w.size, w.size, m))
-      step.setXYZW(i, w.phase, w.walk, w.talk, w.seed)
+      step.setXYZW(i, w.phase, w.walk + w.skips * w.walk, w.talk, w.seed * 0.999 + (w.skip ? 1 : 0))
       mood.setXYZW(i, w.sit, clamp(w.wave * 3), w.look, w.held)
       if (w.talk > 0.3 && !w.quiet && said < 14 && toWorld(w.x, w.z, y + 2.35 * w.size, p).distanceTo(eye.position) < 95) bubbles.setMatrixAt(said++, m.compose(p, q.copy(eye.quaternion), one.setScalar(clamp(w.talk * 1.2 - 0.2) * 0.52)))
     })
+    let blown = 0
+    for (const o of puffs) {
+      if (o.age > 0.5) continue
+      o.age += dt
+      const t = o.age / 0.5, r = o.size * Math.sin(Math.min(1, t * 0.8 + 0.2) * Math.PI) * 1.3
+      o.x += o.dx * dt * (1 - t); o.z += o.dz * dt * (1 - t)
+      if (r > 0) dust.setMatrixAt(blown++, stand(o.x, o.z, ground(o.x, o.z) + 0.03 + t * 0.07, 0, r, r, r, m))
+    }
+    dust.count = blown; dust.visible = blown > 0; dust.instanceMatrix.needsUpdate = true
     bubbles.count = said
     bubbles.visible = said > 0
     bubbles.instanceMatrix.needsUpdate = true
