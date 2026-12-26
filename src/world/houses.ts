@@ -1,5 +1,6 @@
 // The houses and towers people live in. Big shapes go into one mesh; the small things you only notice up close go into another that is left out from afar.
-import { BufferAttribute, BufferGeometry, Color, CylinderGeometry, Euler, Group, LOD, Matrix3, Matrix4, Mesh, Object3D, Quaternion, TorusGeometry, Vector3 } from 'three'
+import { BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DoubleSide, Euler, Group, LOD, Matrix3, Matrix4, Mesh, Object3D, Quaternion, TorusGeometry, Vector3 } from 'three'
+import { R } from './globe.ts'
 import { material } from './heal.ts'
 import { Shape, type V3 } from './shape.ts'
 
@@ -85,26 +86,97 @@ class Bulk extends Shape {
   }
 }
 
+/** How far, and with which rhythm, each point is carried by the wind: x, y, z, phase. */
+type Move = [number, number, number, number]
+/** Add this to the phase and the point falls like a drop of water instead, thrown off at x, y, z. */
+export const DROP = 100
+/** Cloth, flags, hanging signs and falling water. All of it moves in the shader, so it costs nothing to animate. */
+class Breeze {
+  base = new Matrix4()
+  private cells = new Map<string, number[][]>()
+  /** `move` is asked about every point, in the building's own metres. `far` things are drawn at any distance. */
+  solid(g: BufferGeometry, color: string, move: (x: number, y: number, z: number) => Move, far = false) {
+    if (g.index) g = g.toNonIndexed()
+    if (!g.attributes.normal) g.computeVertexNormals()
+    const p = g.attributes.position, n = g.attributes.normal
+    let cell: number[][] | undefined
+    tint.set(color); facing.getNormalMatrix(this.base)
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i), m = move(x, y, z)
+      dot.set(x, y, z).applyMatrix4(this.base); nrm.fromBufferAttribute(n as BufferAttribute, i).applyMatrix3(facing).normalize(); across.set(m[0], m[1], m[2])
+      const long = across.length(); if (long) across.transformDirection(this.base).multiplyScalar(long * rise.setFromMatrixColumn(this.base, 1).length())
+      if (!cell) { const k = far ? 'far' : `${Math.floor(dot.x / 32)},${Math.floor(dot.z / 32)}`; cell = this.cells.get(k); if (!cell) this.cells.set(k, (cell = [[], [], [], [], []])) }
+      cell[0].push(dot.x, dot.y, dot.z); cell[1].push(nrm.x, nrm.y, nrm.z); cell[2].push(tint.r, tint.g, tint.b); cell[3].push(x + z, y, 0); cell[4].push(across.x, across.y, across.z, m[3])
+    }
+  }
+  /** A piece of cloth. `at` says where each point hangs, `u` across and `v` down. */
+  sheet(color: string, nu: number, nv: number, at: (u: number, v: number) => V3, move: (u: number, v: number) => Move, far = false) {
+    const p: number[] = [], m: Move[] = []
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) for (const [a, b] of [[0, 1], [1, 1], [1, 0], [0, 1], [1, 0], [0, 0]]) { const u = (i + a) / nu, v = (j + b) / nv; p.push(...at(u, v)); m.push(move(u, v)) }
+    let k = 0
+    this.solid(new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(p), 3)), color, () => m[k++], far)
+  }
+  build(group: Group) {
+    if (!this.cells.size) return
+    const cloth = material({ skin: true }, { side: DoubleSide }), key = cloth.customProgramCacheKey(), patch = cloth.onBeforeCompile
+    cloth.customProgramCacheKey = () => key + 'breeze'
+    cloth.onBeforeCompile = (s, r) => {
+      patch.call(cloth, s, r)
+      s.vertexShader = s.vertexShader.replace('void main() {', `attribute vec4 aMove;
+        // gusts roll across the town, so neighbours never quite move together
+        vec3 blown(){
+          vec3 at = (modelMatrix * vec4(position, 1.)).xyz; float ph = aMove.w;
+          if (ph >= ${DROP.toFixed(1)}) { float t = fract(uTime * 1.35 + ph); return aMove.xyz * t * .74 - normalize(at + vec3(0., ${R.toFixed(1)}, 0.)) * 3.65 * t * t * .5476; }
+          float gust = .5 + .5 * soft(vec2(uTime * .42 - at.x * .07, at.z * .07)) + .25 * sin(uTime * .6 - at.x * .1 - at.z * .06);
+          return aMove.xyz * (sin(uTime * 2.4 + ph) * .62 + sin(uTime * 4.3 + ph * 1.7) * .26 + .3) * gust * uWind;
+        }
+        void main() {`)
+        .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvec3 blow = blown(); if (aMove.w < 100.) objectNormal = normalize(objectNormal + blow * 2.2);')
+        .replace('vSurf = aSurf;', 'vSurf = aSurf; transformed += blow;')
+    }
+    for (const [k, [P, N, C, S, M]] of this.cells) {
+      const g = new BufferGeometry(), put = (name: string, a: number[], size = 3) => g.setAttribute(name, new BufferAttribute(new Float32Array(a), size))
+      put('position', P); put('normal', N); put('color', C); put('aSurf', S); put('aMove', M, 4)
+      g.computeBoundingSphere(); g.boundingSphere!.radius += 1
+      const m = new Mesh(g, cloth); m.receiveShadow = true
+      if (k === 'far') { group.add(m); continue }
+      const mid = g.boundingSphere!.center.clone(), near = new LOD()
+      g.translate(-mid.x, -mid.y, -mid.z); g.boundingSphere!.radius += 1
+      near.position.copy(mid); near.addLevel(m, 0).addLevel(new Object3D(), CLOSE, 0.06); group.add(near)
+    }
+  }
+}
+export const plank = (at: V3, size: V3) => new BoxGeometry(...size).translate(...at)
+/** A flag on a pole: `x`, `y`, `z` is the foot of the pole. */
+export function banner(b: Builder, x: number, y: number, z: number, high: number, colors: string[], wide = 0.95) {
+  const tall = wide * 0.62, n = colors.length
+  b.big.as('plain').tube('#f4ead8', [x, y + high / 2, z], 0.035, high, 0.025, 6).ball('#e8c25a', [x, y + high, z], [0.055, 0.055, 0.055])
+  colors.forEach((c, i) => b.breeze.sheet(c, 7, 1, (u, v) => [x + 0.03 + u * wide * 0.96, y + high - 0.07 - ((i + v) / n) * tall * (1 - u * 0.12) - u * u * wide * 0.16, z], (u) => [-u * 0.05 * wide, u * 0.06 * wide, u * 0.3 * wide, -u * 4.6 + x + y], true))
+}
+
 /** Two shapes drawn as one building: `big` is always there, `small` only close by. Walls are worked on lying flat: x along, y up, z outwards. */
 export class Builder {
   big = new Bulk(32)
   small = new Bulk(24)
+  /** What the wind can move. */
+  breeze = new Breeze()
   private home = new Matrix4()
   /** Moves the origin to a building's foot. */
   at(m: Matrix4, seed = 0) { this.home.copy(m); this.big.seed = this.small.seed = seed; return this.front() }
-  front() { this.big.base.copy(this.home); this.small.base.copy(this.home); return this }
+  front() { this.big.base.copy(this.home); this.follow(); return this }
+  private follow() { this.small.base.copy(this.big.base); this.breeze.base.copy(this.big.base) }
   /** Works on the wall that faces `turn`, `out` metres from the middle. */
   wall(turn: number, out: number, x = 0, y = 0) {
     this.front().big.base.multiply(new Matrix4().makeRotationY(turn)).multiply(new Matrix4().makeTranslation(x, y, out))
-    this.small.base.copy(this.big.base)
+    this.follow()
     return this
   }
   /** Draws something at another size, keeping its foot where it is. */
   sized(size: number, x: number, draw: () => void, wide = size) {
     const big = this.big.base.clone(), small = this.small.base.clone(), k = new Matrix4().makeTranslation(x, 0, 0).multiply(new Matrix4().makeScale(wide, size, size))
-    this.big.base.multiply(k); this.small.base.multiply(k)
+    this.big.base.multiply(k); this.small.base.multiply(k); this.breeze.base.copy(this.small.base)
     draw()
-    this.big.base.copy(big); this.small.base.copy(small)
+    this.big.base.copy(big); this.small.base.copy(small); this.breeze.base.copy(small)
   }
   /** Each neighbourhood becomes a mesh of its own, so only the ones in view are drawn. */
   build() {
@@ -118,6 +190,7 @@ export class Builder {
       near.addLevel(m, 0).addLevel(new Object3D(), CLOSE, 0.06)
       group.add(near)
     }
+    this.breeze.build(group)
     return group
   }
 }
@@ -155,8 +228,9 @@ export function awning(b: Builder, x: number, y: number, w: number, out: number,
   for (let i = 0; i < n; i++) {
     const cx = x - w / 2 + step * (i + 0.5), c = i % 2 ? stripe : color
     s.box(c, [cx, y - (out / 2) * Math.tan(tilt), out / 2], [step, 0.045, len], [tilt, 0, 0])
-    s.box(c, [cx, y - out * Math.tan(tilt) - 0.06, out], [step * 0.99, 0.13, 0.03])
-    f.as('plain').tube(c, [cx, y - out * Math.tan(tilt) - 0.12, out], step * 0.49, 0.026, step * 0.49, 12, [Math.PI / 2, 0, 0])
+    const lip = y - out * Math.tan(tilt)
+    s.box(c, [cx, lip - 0.02, out], [step * 0.99, 0.07, 0.03])
+    b.breeze.sheet(c, 6, 1, (u, v) => [cx + (u - 0.5) * step, lip - 0.03 - v * (0.1 + 0.11 * Math.sin(u * Math.PI)), out + 0.01], (_, v) => [0, v * 0.02, v * 0.085, cx * 1.6 + y])
   }
   s.tube(WHITE, [x, y + 0.02, 0.06], 0.07, w, 0.07, 6, [0, 0, Math.PI / 2])
   for (const k of [-1, 1]) f.box(IRON, [x + k * (w / 2 - 0.06), y - 0.2 - out * Math.tan(tilt) * 0.5, out / 2], [0.03, 0.03, out], [0.12, 0, 0])
@@ -178,6 +252,12 @@ function balcony(b: Builder, x: number, floor: number, w: number, out: number, t
   s.box('#efe2cb', [x, floor + 0.02, out / 2], [w, 0.13, out])
   for (const k of [-1, 1]) f.box('#d9c8aa', [x + k * (w / 2 - 0.22), floor - 0.13, 0.18], [0.12, 0.2, 0.36]).box('#d9c8aa', [x + k * (w / 2 - 0.22), floor - 0.27, 0.1], [0.12, 0.12, 0.2])
   railing(b, x, floor + 0.08, w - 0.08, out - 0.05)
+  const luck = Math.abs(Math.sin(x * 37.1 + floor * 11.3 + s.seed * 5.9))
+  if (luck < 0.4) { // a towel or a rug airing over the rail
+    const c = pick(['#b4604d', '#cda65c', '#64899a', '#7a967e'], luck * 2.5), wide = 0.46, left = x + (luck < 0.2 ? -1 : 1) * (w / 2 - 0.5), top = floor + 0.82, long = 0.5 + luck * 0.5
+    for (let i = 0; i < 5; i++) b.breeze.sheet(i % 2 ? '#f3e9d6' : c, 1, 3, (u, v) => [left + ((i + u) / 5 - 0.5) * wide, top - v * long, out + 0.02 + Math.sin(v * 3) * 0.012], (u, v) => [0, 0, v * 0.06, left * 3 + v * -1.2 + (i + u) * 0.12])
+    f.box(c, [left, top, out - 0.03], [wide, 0.03, 0.11])
+  }
 }
 export function lantern(b: Builder, x: number, y: number) {
   b.small.as('plain').box(IRON, [x, y + 0.22, 0.13], [0.04, 0.04, 0.26]).box(IRON, [x, y + 0.16, 0.25], [0.19, 0.04, 0.19]).box('#ffe9a8', [x, y, 0.25], [0.13, 0.27, 0.13]).box(IRON, [x, y - 0.15, 0.25], [0.16, 0.03, 0.16])
@@ -235,6 +315,13 @@ function front(b: Builder, w: number, trim: string, r: () => number) {
   f.box(trim, [sx, 1.72, 0.09], [sw, 0.05, 0.06])
   for (let i = 0; i < 7; i++) { const c = pick(['#bb6a57', '#cda65c', '#859a64', '#e88a5a', '#fff3d2', '#857a9c'], r()), h = 0.12 + r() * 0.2; f.box(c, [sx - sw / 2 + 0.2 + (i * (sw - 0.4)) / 6, 0.74 + h / 2, 0.1], [0.17, h, 0.08]) }
   if (r() < 0.85) awning(b, 0, 2.95, wide + 0.1, 0.95, pick([trim, '#b4604d', '#5f8c86', '#c89c56'], r()))
+  { // a round board swinging from an iron arm
+    const x = side * -(wide / 2 + 0.14), top = 3.02, z = 0.52, sway = (_: number, y: number): Move => [(top - y) * 0.16, 0, 0, w * 5 + name.length], disc = (r: number, thick: number) => new CylinderGeometry(r, r, thick, 16).rotateZ(Math.PI / 2).translate(x, top - 0.36, z)
+    f.as('plain').box(IRON, [x, top, 0.4], [0.035, 0.035, 0.8]).box(IRON, [x, top - 0.13, 0.17], [0.025, 0.025, 0.4], [-0.75, 0, 0])
+    for (const e of [-0.12, 0.12]) b.breeze.solid(plank([x, top - 0.06, z + e], [0.014, 0.13, 0.014]), IRON, sway)
+    b.breeze.solid(disc(0.27, 0.045), trim, sway); b.breeze.solid(disc(0.225, 0.06), '#f3e9d6', sway)
+    ;[...LETTERS[name[0]]].forEach((row, k) => { for (const [m, col] of [[4, -1], [2, 0], [1, 1]]) if (+row & m) for (const e of [-1, 1]) b.breeze.solid(plank([x + e * 0.033, top - 0.36 + (2 - k) * 0.052, z - e * col * 0.052], [0.012, 0.053, 0.053]), dark, sway) })
+  }
   // out on the pavement, close to the wall where nobody walks
   const p = r()
   b.sized(0.8, sx, () => {
@@ -300,6 +387,16 @@ function chimney(b: Builder, x: number, y: number, z: number, high: number, wall
   s.as('plaster').box(wall, [x, y + high / 2, z], [0.62, high, 0.5]).as('plain').box('#e8d6b6', [x, y + high + 0.05, z], [0.78, 0.1, 0.66])
   for (const k of [-1, 1]) f.tube(CLAY, [x + k * 0.15, y + high + 0.26, z], 0.1, 0.34, 0.085, 8).tube(darker(CLAY, 0.8), [x + k * 0.15, y + high + 0.42, z], 0.12, 0.05, 0.12, 8)
 }
+/** Something on a washing line: a towel, a shirt or a pair of trousers. */
+function hang(b: Builder, x: number, y: number, z: number, c: string, luck: number) {
+  const move = (_: number, v: number): Move => [0, v * v * 0.07, v ** 1.2 * 0.24, x * 2.1 + z * 3 - v * 1.5]
+  if (luck < 0.35) for (const k of [-1, 1]) b.breeze.sheet(k > 0 ? c : darker(c, 0.93), 1, 5, (u, v) => [x + k * (0.085 + v * 0.03) + (u - 0.5) * (0.18 - v * 0.03), y - v * 0.78, z], move) // trousers
+  else if (luck < 0.7) { // shirt, hung by its hem
+    b.breeze.sheet(c, 2, 5, (u, v) => [x + (u - 0.5) * 0.34, y - v * 0.55, z], move)
+    for (const k of [-1, 1]) b.breeze.sheet(darker(c, 0.92), 1, 2, (u, v) => [x + k * (0.16 + u * 0.13), y - 0.36 - u * -0.05 - v * 0.17, z], (u, v) => move(0, 0.65 + v * 0.3 + u * 0.06))
+  } else for (let i = 0; i < 3; i++) b.breeze.sheet(i === 1 ? '#fffaf0' : c, 1, 5, (u, v) => [x + ((i + u) / 3 - 0.5) * 0.42, y - v * (0.5 + luck * 0.35), z], move)
+  for (const k of [-1, 1]) b.small.box('#c99a63', [x + k * 0.12, y + 0.01, z], [0.02, 0.07, 0.03])
+}
 /** Everything that ends up on a flat roof: a stair hut, a pergola, washing, a tank, chairs in the sun. */
 function terrace(b: Builder, y: number, w: number, d: number, wall: string, trim: string, r: () => number) {
   const { big: s, small: f } = b, side = r() < 0.5 ? 1 : -1, hut = r() < 0.55, x0 = side * (w / 2 - 0.95), z0 = -d / 2 + 0.95
@@ -318,7 +415,7 @@ function terrace(b: Builder, y: number, w: number, d: number, wall: string, trim
   } else if (kind < 0.8) { // washing day
     const x1 = px - 0.9, x2 = px + 1.2
     for (const x of [x1, x2]) f.as('plain').box('#e8e0d2', [x, y + 0.9, 0.5], [0.06, 1.8, 0.06]).box('#e8e0d2', [x, y + 1.75, 0.5], [0.05, 0.05, 0.9])
-    for (const z of [0.12, 0.88]) { f.box('#fff', [(x1 + x2) / 2, y + 1.77, z], [x2 - x1, 0.015, 0.015]); for (let i = 0; i < 4; i++) { const h = 0.5 + r() * 0.5; f.box(pick(['#fffaf0', '#d3ab5e', '#bb6a57', '#8fb0ba', '#e2c0b0', '#8fb58a'], r()), [x1 + 0.3 + i * 0.5, y + 1.76 - h / 2, z], [0.4, h, 0.02], [0, 0, (r() - 0.5) * 0.08]) } }
+    for (const z of [0.12, 0.88]) { f.box('#fff', [(x1 + x2) / 2, y + 1.77, z], [x2 - x1, 0.015, 0.015]); for (let i = 0; i < 4; i++) hang(b, x1 + 0.3 + i * 0.5, y + 1.765, z, pick(['#fffaf0', '#d3ab5e', '#bb6a57', '#8fb0ba', '#e2c0b0', '#8fb58a'], r()), r()) }
   } else { // sun panels
     for (let i = 0; i < 3; i++) s.as('glass').box('#2f4a78', [px + 0.1, y + 0.42, -d / 2 + 0.95 + i * 1.15], [1.6, 0.05, 0.95], [0.5, 0, 0]).as('plain').box(WHITE, [px + 0.1, y + 0.38, -d / 2 + 0.95 + i * 1.15], [1.68, 0.04, 1.02], [0.5, 0, 0])
   }
