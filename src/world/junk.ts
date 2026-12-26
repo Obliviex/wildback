@@ -1,8 +1,8 @@
 // 200 pieces of rubbish, one for each minute, and the litter and heaps that fade with them.
-import { BufferGeometry, CircleGeometry, Color, Euler, Group, IcosahedronGeometry, InstancedMesh, LatheGeometry, Matrix4, PlaneGeometry, Vector2, Vector3 } from 'three'
+import { BufferGeometry, CircleGeometry, Color, Euler, Group, IcosahedronGeometry, InstancedMesh, LatheGeometry, Matrix4, Mesh, type Object3D, PlaneGeometry, Vector2, Vector3 } from 'three'
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import { coast, height, rng, stand } from './globe.ts'
-import { material, shadowMaterial, thin } from './heal.ts'
+import { healAt, material, shadowMaterial, thin } from './heal.ts'
 import { blocked, HOUSES, JUNK, PLAZA, roadDistance } from './layout.ts'
 import { Shape, type V3 } from './shape.ts'
 
@@ -298,6 +298,38 @@ const second = [
 export const models = [...built, ...second].map((make, k) => ({ build: () => worn(make(), k) }))
 const version = (j: { id: number; kind: number }) => j.kind + (j.id % 2) * 10
 
+/** A small thing lying about that can be picked up by hand. `h` is the ground (or water) it lies on, `size` its longest side. */
+export type Bit = { id: number; name: string; x: number; z: number; h: number; size: number }
+type Loose = Bit & { kind: number; shape: number; at: Matrix4; scale: number; tint: Color }
+type Drift = { wide: number; of: [name: string, many: number][] }
+const ANY = ['#ffffff'], FLAT: V3 = [HALF, 0, 0]
+/** Every kind of small litter: its shapes, the colours they come in, and how far off it can still be seen. */
+const LITTER: { name: string; reach: number; tints: string[]; build: ((s: Shape) => Shape)[] }[] = [
+  { name: 'newspaper', reach: 48, tints: ['#ffffff', '#efe6d2', '#dcd6ca'], build: [(s) => { // folded once, with a headline, a picture and columns
+    s.box('#c9c1ae', [0, 0.012, 0], [0.3, 0.012, 0.21], [0, 0, 0.03]).box('#bbb29e', [0.012, 0.026, 0.006], [0.29, 0.01, 0.205], [0, 0.05, -0.02])
+    return s.box('#55524d', [0, 0.032, -0.07], [0.22, 0.003, 0.022], [0, 0.05, -0.02]).box('#8a8478', [-0.065, 0.034, 0.012], [0.11, 0.003, 0.085], [0, 0.05, -0.02]).box('#979081', [0.07, 0.03, 0.012], [0.1, 0.003, 0.1], [0, 0.05, -0.02])
+  }] },
+  { name: 'sheet of paper', reach: 48, tints: PAPER, build: [(s) => lay(s, 0, '#ffffff', [0, 0, 0], [0.27, 0.14, 0.2]), (s) => lay(s, 1, '#ffffff', [0, 0, 0], [0.22, 0.16, 0.24])] },
+  { name: 'tin can', reach: 48, tints: TINS, build: [(s) => s.add(CAN, '#ffffff', [0, 0.036, -0.06], [1.15, 1.15, 1.15], FLAT), (s) => s.add(CAN, '#ffffff', [0, 0.03, -0.04], [1.25, 0.7, 0.85], [HALF, 0.3, 0.2])] },
+  { name: 'glass bottle', reach: 48, tints: GLASS, build: [(s) => s.add(BOTTLE, '#ffffff', [0, 0.055, -0.17], [1.2, 1.2, 1.2], FLAT).add(LABEL, '#fff4e2', [0, 0.055, -0.17], [1.2, 1.2, 1.2], FLAT), (s) => s.add(BOTTLE, '#ffffff', [0, 0.048, -0.15], [1.05, 1.05, 1.05], FLAT)] },
+  { name: 'piece of cardboard', reach: 48, tints: CARD, build: [(s) => lay(s, 1, '#ffffff', [0, 0, 0], [0.46, 0.2, 0.28]), (s) => lay(s, 2, '#ffffff', [0, 0, 0], [0.36, 0.2, 0.3])] },
+  { name: 'cardboard box', reach: 48, tints: CARD, build: [(s) => s.box('#ffffff', [0, 0.08, 0], [0.3, 0.16, 0.24]).box('#d8cdbb', [0, 0.163, 0], [0.05, 0.004, 0.242]).box('#efe6d8', [0.19, 0.15, 0], [0.1, 0.006, 0.23], [0, 0, -0.5])] },
+  { name: 'plastic bag', reach: 48, tints: ['#4a4e54', '#b5afa2', '#7b8a8c', '#5a5d58'], build: [(s) => s.add(WADS[0], '#ffffff', [0, -0.01, 0], [0.16, 0.1, 0.13]), (s) => s.add(WADS[1], '#ffffff', [0, -0.01, 0], [0.19, 0.08, 0.13])] },
+  { name: 'broken plank', reach: 40, tints: TIMBER, build: [(s) => s.box('#ffffff', [0, 0.02, 0], [0.07, 0.025, 0.5])] },
+  { name: 'lump of brick', reach: 34, tints: ['#8c857a', '#94674f', '#7f786d'], build: [(s) => s.box('#ffffff', [0, 0.04, 0], [0.13, 0.08, 0.1], [0, 0.4, 0.05])] },
+  { name: 'paper cup', reach: 34, tints: ['#c2b9a6', '#a08468', '#b3ada0'], build: [(s) => s.tube('#ffffff', [0, 0.045, 0], 0.032, 0.13, 0.046, 8, FLAT).tube('#b9b6ae', [0, 0.045, 0.07], 0.05, 0.012, 0.05, 8, FLAT), (s) => s.tube('#ffffff', [0, 0.045, 0], 0.032, 0.13, 0.046, 8, FLAT)] },
+  { name: 'six-pack ring', reach: 34, tints: ['#b9bdb4'], build: [(s) => { for (let k = 0; k < 6; k++) s.ring('#ffffff', [((k % 3) - 1) * 0.085, 0.012, (Math.floor(k / 3) - 0.5) * 0.085], 0.04, 0.005, FLAT, 3, 7); return s }] },
+  { name: 'crisp packet', reach: 34, tints: ['#8f5a4a', '#5f7884', '#a5935f', '#a6a49a'], build: [(s) => lay(s, 0, '#ffffff', [0, 0, 0], [0.14, 0.09, 0.19]).box('#d9d6cc', [0, 0.02, 0.088], [0.13, 0.006, 0.014])] },
+  { name: 'sweet wrapper', reach: 28, tints: ['#a5564a', '#5f7884', '#a5935f'], build: [(s) => lay(s, 1, '#ffffff', [0, 0, 0], [0.09, 0.08, 0.06])] },
+  { name: 'bottle top', reach: 28, tints: TINS, build: [(s) => s.tube('#ffffff', [0, 0.008, 0], 0.02, 0.012, 0.017, 7)] },
+  { name: 'cork', reach: 28, tints: ANY, build: [(s) => s.tube('#c4a883', [0, 0.013, 0], 0.012, 0.05, 0.013, 6, FLAT)] },
+]
+/** What is found lying together. */
+const DRIFTS: Drift[] = [
+  { wide: 0.5, of: [['newspaper', 1], ['sheet of paper', 3]] }, { wide: 0.5, of: [['tin can', 4]] }, { wide: 0.5, of: [['glass bottle', 3]] }, { wide: 0.6, of: [['cardboard box', 1], ['piece of cardboard', 2]] },
+  { wide: 0.5, of: [['plastic bag', 3], ['sheet of paper', 1]] }, { wide: 0.6, of: [['broken plank', 3], ['lump of brick', 2]] }, { wide: 0.5, of: [['paper cup', 3]] }, { wide: 0.5, of: [['six-pack ring', 1], ['crisp packet', 2], ['sweet wrapper', 2], ['bottle top', 2], ['cork', 1]] },
+]
+
 export function makeJunk() {
   const group = new Group(), all = new Group(), litter = new Group(), mat = material({ clean: true, skin: true })
   const slot: number[] = [], count = models.map(() => 0)
@@ -340,37 +372,29 @@ export function makeJunk() {
     }
     if (i % 4 === 1) lay(heap, i, pick(hr, PAPER), [x + 0.3, over(Math.min(1, q + 0.05)) + 0.05, z + 0.2], [0.3, 0.18, 0.24], t)
   }
-  const heaps: Matrix4[] = [], drifts: [number, number, number][] = []
+  const heaps: Matrix4[] = [], mounds = JUNK.map((j): [number, number, number] => [j.x, j.z, j.kind === 3 ? 1.1 : 0.55]), drifts: [number, number, number][] = []
   for (let i = 0; i < 4000 && heaps.length < 64; i++) {
     const q = 86 * Math.sqrt(r()), a = r() * 6.283, x = q * Math.cos(a), z = q * Math.sin(a)
     if (coast(x) - z < 5 || blocked(x, z, 1.6) || roadDistance(x, z) < 3.2 || Math.hypot(x - PLAZA.x, z - PLAZA.z) < 5) continue
-    heaps.push(stand(x, z, height(x, z) - 0.1, r() * 6, 0.7 + r() * 0.7, 0.62 + r() * 0.6))
+    const turn = r() * 6, wide = 0.7 + r() * 0.7
+    heaps.push(stand(x, z, height(x, z) - 0.1, turn, wide, 0.62 + r() * 0.6)); mounds.push([x, z, wide * 1.75])
     drifts.push([x, z, 3.1])
   }
   for (const j of JUNK) if (coast(j.x) - j.z > -3) drifts.push([j.x, j.z, 1.6])
 
-  // Small litter gathers around the heaps, as the wind leaves it. Every one of these is a handful of things.
-  const handful = (seed: number, put: (s: Shape, q: () => number, i: number, x: number, z: number) => void, n: number, wide = 0.5) => { const s = S(), q = rng(seed); for (let i = 0; i < n; i++) { const a = q() * 6.283, d = wide * Math.sqrt(q()); put(s, q, i, Math.cos(a) * d, Math.sin(a) * d) } return s }
-  const scraps = [
-    handful(5, (s, q, i, x, z) => lay(s, i, PAPER[i % 5], [x, 0, z], [0.2 + q() * 0.14, 0.14, 0.16 + q() * 0.1], [0, q() * 6.3, 0]), 5),
-    handful(6, (s, q, i, x, z) => can(s, q, x, 0, z, i), 4),
-    handful(7, (s, q, i, x, z) => bottle(s, q, x, 0, z, i), 3),
-    handful(8, (s, q, i, x, z) => i ? lay(s, i, CARD[i % 3], [x, 0, z], [0.36 + q() * 0.2, 0.2, 0.28], [0, q() * 6.3, 0]) : s.box(CARD[1], [x, 0.09, z], [0.3, 0.16, 0.24], [0.05, 1, 0.08]), 3, 0.6),
-    handful(9, (s, q, i, x, z) => s.add(WADS[i % 2], ['#4a4e54', '#b5afa2', '#7b8a8c', '#5a5d58'][i % 4], [x, -0.02, z], [0.12 + q() * 0.08, 0.07 + q() * 0.05, 0.1 + q() * 0.06], [0, q() * 6, 0]), 4),
-    handful(10, (s, q, i, x, z) => s.box(i % 2 ? TIMBER[i % 4] : '#8c857a', [x, 0.03, z], i % 2 ? [0.07, 0.025, 0.3 + q() * 0.4] : [0.12, 0.08, 0.1], [0, q() * 6, 0.05]), 6, 0.6),
-    handful(11, (s, q, i, x, z) => { // paper cups, some still with a lid
-      const t = q() * 6.283
-      s.tube(['#c2b9a6', '#a08468', '#b3ada0'][i % 3], [x, 0.045, z], 0.032, 0.13, 0.046, 8, [HALF, 0, t])
-      if (i % 2) s.tube('#8b8880', [x - Math.sin(t) * 0.07, 0.047, z + Math.cos(t) * 0.07], 0.05, 0.012, 0.05, 8, [HALF, 0, t]); else s.tube('#a8604f', [x + 0.08, 0.012, z], 0.006, 0.2, 0.006, 4, [HALF, 0, t + 1])
-    }, 3),
-    handful(12, (s, q, i, x, z) => { // wrappers, bottle tops, stubs and the rings off a six-pack
-      if (i === 0) for (let k = 0; k < 6; k++) s.ring('#b9bdb4', [x + (k % 3) * 0.085, 0.012, z + Math.floor(k / 3) * 0.085], 0.04, 0.005, [HALF, 0, 0], 3, 7)
-      else if (i < 5) lay(s, i, ['#8f5a4a', '#5f7884', '#a5935f', '#a6a49a'][i - 1], [x, 0, z], [0.12, 0.09, 0.07], [0, q() * 6.3, 0])
-      else if (i % 2) s.tube(TINS[i % 6], [x, 0.008, z], 0.016, 0.01, 0.016, 6); else s.tube('#c4b397', [x, 0.01, z], 0.008, 0.05, 0.008, 4, [HALF, 0, q() * 6])
-    }, 12),
-  ]
-  const spots = scraps.map(() => [] as Matrix4[]), stains: Matrix4[] = [], scum: Matrix4[] = []
+  // Small litter gathers around the heaps, as the wind leaves it. Each piece stands alone, so any of them can be picked up.
+  const kinds = LITTER.map((k) => ({ ...k, shapes: k.build.map((b, n) => worn(b(S()), n, 0.3, 0.1)) }))
+  const stains: Matrix4[] = [], scum: Matrix4[] = [], bits: Loose[] = [], pr = rng(501)
   const onDisc = (radius: number): [number, number] => { const q = radius * Math.sqrt(r()), a = r() * 6.283; return [q * Math.cos(a), q * Math.sin(a)] }
+  /** Lets a few things fall together. Their numbers follow from the city alone, so what was picked up can be saved. */
+  const drop = (what: Drift, x: number, z: number) => {
+    for (const [name, many] of what.of) for (let i = 0; i < many; i++) {
+      const a = pr() * 6.283, q = what.wide * Math.sqrt(pr()), px = x + Math.cos(a) * q, pz = z + Math.sin(a) * q, turn = pr() * 6.283, scale = 0.95 + pr() * 0.4, shape = pr(), tint = pr(), tone = 0.86 + pr() * 0.2
+      if (blocked(px, pz, 0) || mounds.some((o) => (o[0] - px) ** 2 + (o[1] - pz) ** 2 < o[2] ** 2)) continue // nothing out of reach under a heap
+      const kind = kinds.findIndex((k) => k.name === name), k = kinds[kind], h = Math.max(0, height(px, pz))
+      bits.push({ id: bits.length, name, x: px, z: pz, h, size: 0, kind, shape: Math.floor(shape * k.shapes.length), at: stand(px, pz, h + 0.008, turn, scale), scale, tint: new Color(k.tints[Math.floor(tint * k.tints.length)]).multiplyScalar(tone) })
+    }
+  }
   for (let i = 0, n = 0; i < 40000 && n < 2500; i++) {
     let x = 0, z = 0
     const where = i % 20
@@ -393,7 +417,7 @@ export function makeJunk() {
     const d = coast(x) - z
     if (d < -9 || (d < 1 && i % 3) || Math.hypot(x, z) > 96 || blocked(x, z, 0)) continue
     // only light things float
-    spots[d < 1 ? [0, 2, 4, 6][n % 4] : n % 8].push(stand(x, z, Math.max(0, height(x, z)) + 0.01, r() * 6.3, 1 + r() * 0.6)); n++
+    drop(DRIFTS[d < 1 ? [0, 2, 4, 6][n % 4] : n % 8], x, z); r(); r(); n++
   }
   // what has leaked out underneath, wherever the ground is flat enough to hold it
   for (const [x, z, wide] of drifts) {
@@ -417,14 +441,64 @@ export function makeJunk() {
     litter.add(m)
     thin(m, list, (h) => h < 0.56, reach)
   }
-  scraps.forEach((s, i) => put(worn(s, i, 0.3, 0.1), spots[i], false, i > 5 ? 34 : 48)) // too small to see from further off
+  const taken = new Set<number>(), GONE = new Matrix4().makeScale(0, 0, 0), sets: { mesh: InstancedMesh; list: Matrix4[]; own: Loose[] }[] = [], setOf = new Map<number, [number, number]>()
+  kinds.forEach((k, kind) => k.shapes.forEach((g, shape) => {
+    const own = bits.filter((b) => b.kind === kind && b.shape === shape)
+    if (!own.length) return
+    g.computeBoundingBox()
+    const wide = g.boundingBox!.getSize(new Vector3()), mesh = new InstancedMesh(g, lm, own.length), list = own.map((b) => b.at.clone())
+    own.forEach((b, i) => { b.size = Math.max(wide.x, wide.y, wide.z) * b.scale; setOf.set(b.id, [sets.length, i]); mesh.setMatrixAt(i, b.at); mesh.setColorAt(i, b.tint) })
+    mesh.frustumCulled = false
+    mesh.receiveShadow = true
+    litter.add(mesh)
+    sets.push({ mesh, list, own })
+    thin(mesh, list, (h, i) => h < 0.56 && !taken.has(own[i].id), k.reach, 0, k.reach < 40) // too small to see from further off
+  }))
+  /** Takes the ones in `gone` out of what is on screen now; the lists leave them out the next time the land heals. */
+  const wipe = (n: number, gone: Loose[]) => {
+    const { mesh } = sets[n], a = mesh.instanceMatrix.array, where = new Set(gone.map((b) => `${Math.fround(b.at.elements[12])},${Math.fround(b.at.elements[14])}`))
+    for (let i = 0; i < mesh.count; i++) if (where.has(`${a[i * 16 + 12]},${a[i * 16 + 14]}`)) mesh.setMatrixAt(i, GONE)
+    mesh.instanceMatrix.needsUpdate = true
+  }
+  const CELL = 2, squares = new Map<number, Loose[]>(), square = (u: number, v: number) => (u + 500) * 1000 + v + 500
+  for (const b of bits) { const k = square(Math.floor(b.x / CELL), Math.floor(b.z / CELL)), l = squares.get(k); if (l) l.push(b); else squares.set(k, [b]) }
+  const bare = material({ clean: true, skin: true })
+  const loose = {
+    total: bits.length,
+    /** What lies within `reach` and can still be picked up, nearest first. */
+    near(x: number, z: number, reach: number): Bit[] {
+      const found: [number, Loose][] = []
+      for (let u = Math.floor((x - reach) / CELL); u <= Math.floor((x + reach) / CELL); u++) for (let v = Math.floor((z - reach) / CELL); v <= Math.floor((z + reach) / CELL); v++) for (const b of squares.get(square(u, v)) ?? []) {
+        const d = Math.hypot(b.x - x, b.z - z)
+        if (d <= reach && !taken.has(b.id) && healAt(b.x, b.z) < 0.4) found.push([d, b])
+      }
+      return found.sort((a, b) => a[0] - b[0]).map((f) => f[1])
+    },
+    /** Picks one up: it leaves the ground at once, and comes back as a thing of its own for a hand to hold. Dispose of its geometry afterwards. */
+    take(id: number): Object3D {
+      const b = bits[id], [n, i] = setOf.get(id)!
+      const g = kinds[b.kind].shapes[b.shape].clone(), c = g.attributes.color
+      g.center().scale(b.scale, b.scale, b.scale)
+      for (let k = 0; k < c.count; k++) c.setXYZ(k, c.getX(k) * b.tint.r, c.getY(k) * b.tint.g, c.getZ(k) * b.tint.b)
+      if (!taken.has(id)) { taken.add(id); wipe(n, [b]); sets[n].list[i].copy(GONE) }
+      const mesh = new Mesh(g, bare)
+      mesh.name = b.name; mesh.castShadow = true
+      return mesh
+    },
+    /** Exactly these have been picked up. Call it before `setHealed`, which then leaves them out of the drawing altogether. */
+    setTaken(ids: Iterable<number>) {
+      taken.clear()
+      for (const id of ids) if (bits[id]) taken.add(id)
+      sets.forEach(({ list, own }, n) => { own.forEach((b, i) => list[i].copy(taken.has(b.id) ? GONE : b.at)); const gone = own.filter((b) => taken.has(b.id)); if (gone.length) wipe(n, gone) })
+    },
+  }
   put(oil.build(), stains, false, 80)
   put(foam.build(), scum, false, 60)
   put(worn(heap, 2, 0.28, 0.5), heaps, true)
 
   const m = new Matrix4(), n = new Matrix4()
   return {
-    group, all, litter,
+    group, all, litter, loose,
     /** Draws one piece lifted by `up`, turned by `spin` and scaled by `size`; 0 hides it. */
     pose(id: number, up = 0, spin = 0, size = 1, squash = 1) {
       const j = JUNK[id], k = version(j), mesh = live[k], here = order[k]
