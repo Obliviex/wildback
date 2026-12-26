@@ -298,7 +298,7 @@ function patch(m: Material, k: Kind) {
     if (k.limbs === 'beast') body += 'transformed = beast(transformed);\n'
     if (k.limbs === 'person') body += 'transformed = pose(transformed);\n'
     if (k.grows === 'plant') body += `float g = clamp((healOf(rootXZ) - aStart) / .22, 0., 1.); float gb = g - 1.; g = g <= 0. ? 0. : 1. + 2.9 * gb * gb * gb + 1.9 * gb * gb;
-      ${m instanceof MeshDepthMaterial ? '' : 'g *= smoothstep(1.4, 3., distance(cameraPosition, (modelMatrix * instanceMatrix * vec4(0., 0., 0., 1.)).xyz)); // nothing grows right in front of the lens'}
+      ${m instanceof MeshDepthMaterial ? '' : 'g *= smoothstep(1.4 * uLens, 3. * uLens, distance(cameraPosition, (modelMatrix * instanceMatrix * vec4(0., 0., 0., 1.)).xyz)); // nothing grows right in front of the lens'}
       float pu = pulseAt(rootXZ); transformed *= max(g, 0.); transformed.y *= 1. + pu * .45; transformed.xz *= 1. - pu * .14;\n`
     if (k.grows === 'litter') body += 'transformed *= 1. - smoothstep(.12, .55, healOf(rootXZ));\n'
     if (k.sway) body += `float near = smoothstep(7., 0., distance(rootXZ, uPointer.xz)); float sw = pow(max(transformed.y, 0.), 1.25) * ${k.sway.toFixed(3)} * uWind;

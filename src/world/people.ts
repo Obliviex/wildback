@@ -261,7 +261,7 @@ export function makePeople() {
         else w.walk *= 0.5
       }
       w.talk += ((w.state === 'talk' && w.voice > 0 ? 1 : 0) - w.talk) * Math.min(1, dt * 7)
-      const { mesh, step, mood } = meshes[n % KINDS], bounce = w.skip ? Math.abs(Math.sin(w.phase)) * 0.04 * w.walk : 0, y = Math.max(0, height(w.x, w.z)) + 0.02 + bounce
+      const { mesh, step, mood } = meshes[n % KINDS], bounce = w.skip ? Math.abs(Math.sin(w.phase)) * 0.04 * w.walk : 0, y = floorAt(w.x, w.z) + 0.02 + bounce
       if (!inView(toWorld(w.x, w.z, y, p), 2)) return
       const i = used[n % KINDS]++
       mesh.setMatrixAt(i, stand(w.x, w.z, y, w.turn, w.size, w.size, w.size, m))

@@ -1,0 +1,175 @@
+// Walking through the city yourself, at eye height: where you stand, where you look and what is within reach.
+import { Matrix4, Quaternion, Vector3, type PerspectiveCamera } from 'three'
+import { R, clamp, dirAt, smooth, toWorld } from './globe.ts'
+import { floorAt, type Spot } from './layout.ts'
+import { obstacles } from './walk.ts'
+
+/** Something you could reach for. `at` is where it is in the world. */
+export type Target = { kind: 'person' | 'animal' | 'bit' | 'junk'; id: number; name: string; at: Vector3; thing: unknown }
+type Hooks = {
+  still(): boolean
+  /** The best thing to reach for along a line of sight. */
+  seek(eye: Vector3, dir: Vector3): Target | null
+  act(t: Target): void
+  aim(t: Target | null, x: number, y: number): void
+  ground(cx: number, cy: number): Spot | null
+  others: Spot[]
+  stepped(): void
+}
+const EYE = 1.17, SLIM = 0.24, WALK = 2.7, RUN = 4.8, STRIDE = 1.45
+/** How wide you see when walking, in degrees. */
+export const LENS = 60
+const MOVES: Record<string, string> = { KeyW: 'on', ArrowUp: 'on', KeyS: 'back', ArrowDown: 'back', KeyA: 'left', KeyD: 'right', ArrowLeft: 'turnLeft', ArrowRight: 'turnRight', ShiftLeft: 'run', ShiftRight: 'run' }
+
+export function makeVisitor(canvas: HTMLCanvasElement, camera: PerspectiveCamera, hooks: Hooks) {
+  const me = { x: 0, z: 0, yaw: 0, pitch: 0, up: 0 }, solid = obstacles(), held = new Set<string>()
+  const pace = { x: 0, z: 0, now: 0, stride: 0 }, P = new Vector3(), N = new Vector3(), E = new Vector3(), S = new Vector3(), dir = new Vector3(), q = new Quaternion(), turned = new Quaternion(), m = new Matrix4(), to = new Vector3()
+  let on = false, busy: Spot | null = null, target: Target | null = null, goal: (Spot & { left: number; then?: Target }) | null = null, pointer: { x: number; y: number } | null = null, moved = 0, since = 0, canLock = true
+  const fingers = new Map<number, { x: number; y: number }>(), locked = () => document.pointerLockElement === canvas
+
+  /** The nearest spot to this one with room to stand. */
+  function open(at: Spot): Spot {
+    for (let r = 0; r < 30; r += 0.4) for (let i = 0, n = Math.max(1, Math.round(r * 8)); i < n; i++) { const a = (i / n) * 6.283, x = at.x + Math.cos(a) * r, z = at.z + Math.sin(a) * r; if (solid.free(x, z, SLIM + 0.1)) return { x, z } }
+    return at
+  }
+  function look(dx: number, dy: number) {
+    if (busy) return
+    me.yaw += dx; me.pitch = clamp(me.pitch + dy, -1.25, 1.1)
+  }
+  function lock() {
+    if (!canLock || locked()) return
+    try { void Promise.resolve(canvas.requestPointerLock()).catch(() => { canLock = false }) } catch { canLock = false }
+  }
+  const free = () => { if (locked()) document.exitPointerLock(); held.clear() }
+  function act(t = target) { if (t && !busy) hooks.act(t) }
+
+  const keydown = (e: KeyboardEvent) => {
+    if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest?.('input, dialog, webview')) return
+    const k = MOVES[e.code]
+    if (k) { held.add(k); goal = null; if (e.code.startsWith('Arrow')) e.preventDefault() }
+    else if ((e.code === 'KeyE' || (e.code === 'Enter' && !(e.target as HTMLElement).closest?.('button'))) && !e.repeat) act()
+  }
+  const keyup = (e: KeyboardEvent) => { const k = MOVES[e.code]; if (k) held.delete(k) }
+  const drop = () => held.clear()
+
+  function step(dt: number) {
+    if (!on) return
+    since += dt
+    const turn = (held.has('turnLeft') ? 1 : 0) - (held.has('turnRight') ? 1 : 0)
+    if (turn) look(turn * dt * 2.1, 0)
+    let f = (held.has('on') ? 1 : 0) - (held.has('back') ? 1 : 0), s = (held.has('right') ? 1 : 0) - (held.has('left') ? 1 : 0)
+    let sx = -Math.sin(me.yaw), sz = -Math.cos(me.yaw), wx = sx * f - sz * s, wz = sz * f + sx * s
+    if (goal && !busy) { // on the way to a spot that was tapped
+      const dx = goal.x - me.x, dz = goal.z - me.z, d = Math.hypot(dx, dz), near = goal.then ? 1.5 : 0.35
+      goal.left -= dt
+      if (d < near || goal.left < 0) { const t = goal.then; goal = null; if (t && d < 2.6) act(t) }
+      else { const h = { x: dx / d, z: dz / d }; solid.steer(me, h, SLIM, 1.1); wx = h.x; wz = h.z }
+    }
+    if (busy) wx = wz = 0
+    const l = Math.hypot(wx, wz), fast = l ? (held.has('run') ? RUN : WALK) / Math.max(1, l) : 0, k = 1 - Math.exp(-dt * 11)
+    pace.x += (wx * fast - pace.x) * k; pace.z += (wz * fast - pace.z) * k
+    const wasX = me.x, wasZ = me.z
+    for (let i = 0; i < 2; i++) {
+      const dx = (pace.x * dt) / 2, dz = (pace.z * dt) / 2
+      if (Math.hypot(dx, dz) < 1e-5) break
+      if (!solid.move(me, dx, dz, SLIM) && !solid.move(me, dx, 0, SLIM)) solid.move(me, 0, dz, SLIM)
+    }
+    for (const o of hooks.others) { // people are solid too
+      const dx = me.x - o.x, dz = me.z - o.z, d = Math.hypot(dx, dz)
+      if (d < 0.46 && d > 0.001) solid.move(me, (dx / d) * (0.46 - d), (dz / d) * (0.46 - d), SLIM)
+    }
+    const r = Math.hypot(me.x, me.z)
+    if (r > 112) { me.x *= 112 / r; me.z *= 112 / r }
+    const went = Math.hypot(me.x - wasX, me.z - wasZ), was = Math.floor(pace.stride / Math.PI)
+    pace.stride += (went / STRIDE) * Math.PI * 2
+    if (Math.floor(pace.stride / Math.PI) !== was) hooks.stepped()
+    pace.now += (clamp(went / Math.max(dt, 0.001) / WALK, 0, 1.4) - pace.now) * Math.min(1, dt * 9)
+    me.up += (floorAt(me.x, me.z) - me.up) * (1 - Math.exp(-dt * 13))
+    if (busy) { // turn to face whoever you are talking to
+      const a = Math.atan2(me.x - busy.x, me.z - busy.z) - me.yaw, e = 1 - Math.exp(-dt * 6)
+      me.yaw += Math.atan2(Math.sin(a), Math.cos(a)) * e; me.pitch += (-0.04 - me.pitch) * e
+    }
+    see()
+  }
+  /** Puts the eye in place and looks for something to reach for. */
+  function see() {
+    pose(P, turned)
+    if (busy) { target = null; hooks.aim(null, 0, 0); return }
+    const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1, aim = locked() || !pointer ? { x: w / 2, y: h / 2 } : pointer, tall = Math.tan((LENS * Math.PI) / 360)
+    dir.set(((aim.x / w) * 2 - 1) * tall * (w / h), (1 - (aim.y / h) * 2) * tall, -1).normalize().applyQuaternion(turned)
+    target = hooks.seek(P, dir)
+    if (!target) { hooks.aim(null, 0, 0); return }
+    to.copy(target.at).sub(P).applyQuaternion(q.copy(turned).invert())
+    hooks.aim(target, ((to.x / -to.z / tall / (w / h) + 1) / 2) * w, ((1 - to.y / -to.z / tall) / 2) * h)
+  }
+  /** Where your eyes are and which way they point. */
+  function pose(at: Vector3, turn: Quaternion) {
+    dirAt(me.x, me.z, N)
+    q.setFromUnitVectors(to.set(0, 1, 0), N)
+    E.set(1, 0, 0).applyQuaternion(q); S.set(0, 0, 1).applyQuaternion(q)
+    const calm = hooks.still() ? 0 : Math.min(1, pace.now), c = Math.cos(me.pitch), sn = Math.sin(me.yaw), cs = Math.cos(me.yaw)
+    toWorld(me.x, me.z, me.up + EYE + Math.cos(pace.stride * 2) * 0.02 * calm, at)
+    at.addScaledVector(E, cs * Math.sin(pace.stride) * 0.012 * calm).addScaledVector(S, -sn * Math.sin(pace.stride) * 0.012 * calm)
+    dir.copy(E).multiplyScalar(-sn * c).addScaledVector(S, -cs * c).addScaledVector(N, Math.sin(me.pitch))
+    turn.setFromRotationMatrix(m.lookAt(at, to.copy(at).add(dir), N))
+  }
+
+  return {
+    me, pace, step, pose, act, free, lock,
+    get on() { return on },
+    enter(at: Spot, yaw: number) {
+      Object.assign(me, open(at), { yaw, pitch: -0.08 }); me.up = floorAt(me.x, me.z)
+      on = true; busy = goal = pointer = null; pace.x = pace.z = pace.now = 0; held.clear(); since = 0
+      addEventListener('keydown', keydown); addEventListener('keyup', keyup); addEventListener('blur', drop)
+      lock()
+    },
+    leave() {
+      on = false; busy = goal = target = null; free(); fingers.clear()
+      removeEventListener('keydown', keydown); removeEventListener('keyup', keyup); removeEventListener('blur', drop)
+      hooks.aim(null, 0, 0)
+    },
+    /** Stands still and faces someone; null lets you go again. */
+    face(at: Spot | null) { busy = at; goal = null; held.clear(); if (at) free() },
+    down(e: PointerEvent) { canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); moved = 0 },
+    over(e: PointerEvent) {
+      const b = canvas.getBoundingClientRect(), was = fingers.get(e.pointerId)
+      if (locked()) { if (since > 0.25) look(-clamp(e.movementX, -120, 120) * 0.0021, -clamp(e.movementY, -120, 120) * 0.0021); return }
+      pointer = e.pointerType === 'mouse' ? { x: e.clientX - b.left, y: e.clientY - b.top } : null
+      if (!was) return
+      const dx = e.clientX - was.x, dy = e.clientY - was.y
+      moved += Math.abs(dx) + Math.abs(dy)
+      if (moved > 5) look(dx * 0.0042, dy * 0.0042)
+      was.x = e.clientX; was.y = e.clientY
+    },
+    up(e: PointerEvent) {
+      if (!fingers.delete(e.pointerId) || e.type !== 'pointerup' || moved > 6 || busy) return
+      if (locked()) { act(); return }
+      const b = canvas.getBoundingClientRect()
+      pointer = { x: e.clientX - b.left, y: e.clientY - b.top }; see()
+      if (target) act()
+      else if (e.pointerType === 'mouse' && canLock) lock()
+      else { const g = hooks.ground(e.clientX, e.clientY); if (g) goal = { ...g, left: Math.min(14, 1.5 + Math.hypot(g.x - me.x, g.z - me.z) / WALK) } }
+      if (e.pointerType !== 'mouse') pointer = null
+    },
+  }
+}
+/** Moves one camera pose smoothly into another. */
+export function makeShift(camera: PerspectiveCamera) {
+  const at = new Vector3(), turn = new Quaternion(), centre = new Vector3(0, -R, 0), live = new Vector3()
+  let t = 1, lens = 44
+  return {
+    /** Remember this view, to glide on from it. */
+    from(quick: boolean) { at.copy(camera.position); turn.copy(camera.quaternion); lens = camera.fov; t = quick ? 1 : 0 },
+    step(dt: number) { t = Math.min(1, t + dt / 1.5) },
+    get moving() { return t < 1 },
+    blend() {
+      if (t >= 1) return
+      const k = smooth(0, 1, t)
+      live.copy(camera.position)
+      camera.position.lerpVectors(at, live, k)
+      camera.position.addScaledVector(live.copy(camera.position).sub(centre).normalize(), Math.sin(k * Math.PI) * 1.5)
+      camera.quaternion.slerpQuaternions(turn, camera.quaternion.clone(), k)
+      camera.fov = lens + (camera.fov - lens) * k
+    },
+  }
+}

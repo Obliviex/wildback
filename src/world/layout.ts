@@ -15,6 +15,8 @@ export type House = Spot & { turn: number; w: number; d: number; floors: number;
 export const TOWERS: (Spot & { floors: number; r: number; style: 'round' | 'slab' | 'steps' })[] = [], HOUSES: House[] = []
 /** Small things that people and animals have to walk around. */
 export const OBSTACLES: (Spot & { r: number })[] = []
+/** Wooden bridges, where the streets cross the stream. `h` is the height of the planks. */
+export const BRIDGES: (Spot & { turn: number; h: number })[] = []
 export type Junk = Spot & { id: number; kind: number; h: number; turn: number; tilt: number; size: number }
 export const JUNK: Junk[] = []
 // ---- Rubbish: one piece for each minute of focus ----
@@ -40,7 +42,7 @@ const HALL: Record<Hall, number> = { church: 6, glasshouse: 7, clock: 5, wheel: 
 /** Lays out one city, replacing whatever stood here before. */
 export function buildCity(city: number) {
   usePlan(city)
-  for (const list of [PIERS, TURBINES, MEET, ROADS, TOWERS, HOUSES, JUNK, OBSTACLES, solid]) list.length = 0
+  for (const list of [PIERS, TURBINES, MEET, ROADS, TOWERS, HOUSES, JUNK, OBSTACLES, BRIDGES, solid]) list.length = 0
   Object.assign(LIGHTHOUSE, plan.light)
   Object.assign(RIG, { x: 20, z: 50 + plan.out })
   const promenade: Spot[] = []
@@ -49,6 +51,26 @@ export function buildCity(city: number) {
   solid.push(...TOWERS.map((t) => ({ x: t.x, z: t.z, r: t.r + 1 })), { ...FACTORY, r: 9.5 }, { ...LIGHTHOUSE, r: plan.islet ? 11 : 4 }, { ...CHURCH, r: HALL[plan.hall] }, { ...RUIN, r: HILL[plan.hill] })
   houses(promenade)
   litter()
+  for (const road of ROADS) for (let i = 1; i < road.length; i++) {
+    const a = road[i - 1], b = road[i]
+    for (let t = 0; t <= 1; t += 0.01) {
+      const x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t
+      if (Math.abs(x - streamX(z)) > (Math.abs(b.x - a.x) * 0.006 + 0.03)) continue
+      BRIDGES.push({ x, z, turn: Math.atan2(-(b.z - a.z), b.x - a.x), h: height(x - 6, z) })
+      break
+    }
+  }
+}
+/** The height people stand at: the ground, or the planks of a bridge. */
+export function floorAt(x: number, z: number) {
+  let h = Math.max(0, height(x, z))
+  for (const b of BRIDGES) {
+    const dx = x - b.x, dz = z - b.z
+    if (Math.abs(dx) > 6 || Math.abs(dz) > 6) continue
+    const cs = Math.cos(b.turn), sn = Math.sin(b.turn), along = Math.abs(dx * cs - dz * sn), across = Math.abs(dx * sn + dz * cs)
+    if (along < 4.9 && across < 1.9) h = Math.max(h, b.h + 0.17 - Math.max(0, along - 4.5) * 0.4)
+  }
+  return h
 }
 function marisol(promenade: Spot[]) {
   Object.assign(PLAZA, { x: 6, z: -10 }); Object.assign(FACTORY, { x: 66, z: -42 }); Object.assign(RUIN, { x: -40, z: -72 }); Object.assign(CHURCH, { x: -3, z: -41 }); Object.assign(GIFT, { x: 2, z: 1 })

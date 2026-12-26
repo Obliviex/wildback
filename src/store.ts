@@ -11,6 +11,8 @@ export type Data = {
   bay: { ms: number; cleared: number[]; at?: { x: number; z: number } }
   /** Cities healed before the one you are in now. */
   planet: { healed: number }
+  /** Small litter picked up by hand: how much in all, and which bits in the city you are in. */
+  litter: { city: number; ids: number[]; total: number }
   days: Record<string, number>
   sessions: Session[]
   pads: Pad[]
@@ -20,7 +22,7 @@ export type Data = {
 const KEY = 'wildback'
 const fresh = (): Data => ({
   version: 1, focus: 25, rest: 5, task: '', pad: '', music: 0.6, sounds: true, calm: null, autoBreak: false,
-  bay: { ms: 0, cleared: [] }, planet: { healed: 0 }, days: {}, sessions: [], timer: idle(), seen: false,
+  bay: { ms: 0, cleared: [] }, planet: { healed: 0 }, litter: { city: 0, ids: [], total: 0 }, days: {}, sessions: [], timer: idle(), seen: false,
   pads: [
     { id: 'school', name: 'School', color: '#ffc93c', sites: [{ name: 'Google Docs', url: 'https://docs.google.com' }, { name: 'Wikipedia', url: 'https://www.wikipedia.org' }], apps: [] },
     { id: 'editing', name: 'Editing', color: '#ff7e67', sites: [{ name: 'YouTube', url: 'https://www.youtube.com' }], apps: [] },

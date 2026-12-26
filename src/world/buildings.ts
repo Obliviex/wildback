@@ -2,7 +2,7 @@
 import { BufferAttribute, BufferGeometry, CylinderGeometry, Group, IcosahedronGeometry, Matrix4, Mesh } from 'three'
 import { coast, height, rng, stand, streamX } from './globe.ts'
 import { material } from './heal.ts'
-import { CHURCH, FACTORY, HOUSES, LIGHTHOUSE, OBSTACLES, PIERS, PLAZA, RIG, ROADS, RUIN, TOWERS, TURBINES, blocked, GIFT, nearPier, roadDistance, type Spot } from './layout.ts'
+import { BRIDGES, CHURCH, FACTORY, HOUSES, LIGHTHOUSE, OBSTACLES, PIERS, PLAZA, RIG, ROADS, RUIN, TOWERS, TURBINES, blocked, GIFT, nearPier, roadDistance, type Spot } from './layout.ts'
 import { plan } from './plan.ts'
 import { Shape } from './shape.ts'
 import { Builder, darker, flats, house, lantern, pane, round, steps, tiled, type Pot } from './houses.ts'
@@ -182,18 +182,12 @@ export function makeTown() {
   }
 
   // bridges where the roads cross the stream
-  for (const road of ROADS) for (let i = 1; i < road.length; i++) {
-    const a = road[i - 1], b = road[i]
-    for (let t = 0; t <= 1; t += 0.01) {
-      const x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t
-      if (Math.abs(x - streamX(z)) > (Math.abs(b.x - a.x) * 0.006 + 0.03)) continue
-      town.at(stand(x, z, height(x - 6, z), Math.atan2(-(b.z - a.z), b.x - a.x)))
-      s.as('wood').box('#b98a5e', [0, -0.12, 0], [9, 0.22, 3])
-      for (let k = 0; k < 24; k++) s.box(['#dcb27c', '#cfa36c', '#e6c08c'][(k * 7) % 3], [-4.35 + k * 0.378, 0.1 + ((k * 5) % 3) * 0.008, 0], [0.35, 0.12, 3.4 + ((k * 3) % 4) * 0.05])
-      for (const side of [-1.6, 1.6]) { s.box('#a97650', [0, 0.82, side], [9.2, 0.1, 0.15]).box('#a97650', [0, 0.48, side], [9, 0.07, 0.07]); for (let k = -4; k <= 4; k += 2) { s.box('#8f6444', [k, 0.25, side], [0.17, 1.3, 0.17]); f.box('#e8d6b6', [k, 0.92, side], [0.22, 0.07, 0.22]) } }
-      s.as('stone'); for (const e of [-4.5, 4.5]) s.box('#d9c3a0', [e, -0.7, 0], [0.9, 1.5, 3.7]); s.as('plain')
-      break
-    }
+  for (const b of BRIDGES) {
+    town.at(stand(b.x, b.z, b.h, b.turn))
+    s.as('wood').box('#b98a5e', [0, -0.12, 0], [9, 0.22, 3])
+    for (let k = 0; k < 24; k++) s.box(['#dcb27c', '#cfa36c', '#e6c08c'][(k * 7) % 3], [-4.35 + k * 0.378, 0.1 + ((k * 5) % 3) * 0.008, 0], [0.35, 0.12, 3.4 + ((k * 3) % 4) * 0.05])
+    for (const side of [-1.6, 1.6]) { s.box('#a97650', [0, 0.82, side], [9.2, 0.1, 0.15]).box('#a97650', [0, 0.48, side], [9, 0.07, 0.07]); for (let k = -4; k <= 4; k += 2) { s.box('#8f6444', [k, 0.25, side], [0.17, 1.3, 0.17]); f.box('#e8d6b6', [k, 0.92, side], [0.22, 0.07, 0.22]) } }
+    s.as('stone'); for (const e of [-4.5, 4.5]) s.box('#d9c3a0', [e, -0.7, 0], [0.9, 1.5, 3.7]); s.as('plain')
   }
 
   // piers, boats' home
