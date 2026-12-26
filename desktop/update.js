@@ -1,5 +1,5 @@
 // Keeps the app up to date by itself: looks at the public GitHub releases, fetches and checks a new version in the background,
-// and trades places with it when you press "Restart to update", or else the next time the app opens.
+// and trades places with it when you press "Click to update", or else the next time the app opens.
 import { app, ipcMain, net, powerMonitor, shell } from 'electron'
 import { execFile, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'

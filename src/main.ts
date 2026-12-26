@@ -115,15 +115,9 @@ function stepper(label: string, value: number, low: number, high: number, set: (
 function setup() {
   const task = h('input', { class: 'task', type: 'text', maxlength: 80, placeholder: 'What are you working on?', 'aria-label': 'What are you working on?', value: data.task, autocomplete: 'off' })
   task.addEventListener('input', () => { data.task = task.value; save(data) })
-  const pads = h('div', { class: 'pads', role: 'group', 'aria-label': 'Launch pad to open when you start' })
-  if (window.desktop) pads.append(...data.pads.map((p) => h('button', { type: 'button', class: 'pad', style: `--c:${p.color}`, 'aria-pressed': String(data.pad === p.id), onclick: (e: Event) => {
-    data.pad = data.pad === p.id ? '' : p.id; save(data); sound.click()
-    pads.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === e.currentTarget && data.pad === p.id)))
-  } }, h('i'), p.name)))
   return h('form', { class: 'card setup', 'data-tab': whole() ? `${here()} thanks you` : `${here()} needs you`, onsubmit: (e: Event) => { e.preventDefault(); (document.activeElement as HTMLElement)?.blur(); begin() } },
     task,
     h('div', { class: 'times' }, stepper('Focus', data.focus, 1, 180, (v) => { data.focus = v; save(data) }), stepper('Break', data.rest, 1, 60, (v) => { data.rest = v; save(data) }), h('button', { class: 'big', type: 'submit' }, svg(Play), 'Start')),
-    pads.childElementCount ? pads : null,
     more() ? h('button', { type: 'button', class: 'plain onward', onclick: onward }, `Go to ${cityName(data.planet.healed + 1)}`) : null)
 }
 function running() {
@@ -343,10 +337,11 @@ function openPads() {
     return h('section', { class: 'padcard', style: `--c:${p.color}` },
       h('div', { class: 'padhead' }, name, window.desktop ? h('button', { class: 'plain', onclick: () => { shut(); void launch(p).then((bad) => { if (bad.length) toast(`Could not open ${bad.join(', ')}`) }) } }, 'Open now') : null, h('button', { class: 'round small', 'aria-label': `Delete ${p.name}`, onclick: () => { data.pads = data.pads.filter((o) => o !== p); if (data.pad === p.id) data.pad = ''; fresh() } }, svg(Trash2))),
       h('div', { class: 'chips' }, ...p.sites.map((s) => chip(s.name, () => { p.sites = p.sites.filter((o) => o !== s) })), ...p.apps.map((a) => chip(`${a.name} (Mac app)`, () => { p.apps = p.apps.filter((o) => o !== a) }))),
-      h('form', { onsubmit: (e: Event) => { e.preventDefault(); const url = toUrl(site.value); if (!url) { oops.textContent = 'That doesn’t look like a website address.'; return } p.sites.push({ name: new URL(url).hostname.replace(/^www\./, ''), url }); fresh() } }, site, h('button', { class: 'plain' }, 'Add')), oops)
+      h('form', { onsubmit: (e: Event) => { e.preventDefault(); const url = toUrl(site.value); if (!url) { oops.textContent = 'That doesn’t look like a website address.'; return } p.sites.push({ name: new URL(url).hostname.replace(/^www\./, ''), url }); fresh() } }, site, h('button', { class: 'plain' }, 'Add')), oops,
+      window.desktop ? h('label', { class: 'auto' }, 'Open when I press Start', h('input', { type: 'checkbox', role: 'switch', checked: data.pad === p.id, onchange: (e: Event) => { data.pad = (e.target as HTMLInputElement).checked ? p.id : ''; sound.click(); fresh() } })) : null)
   }
   const show = () => list.replaceChildren(...data.pads.map(one), h('button', { class: 'plain wide', onclick: () => { data.pads.push({ id: crypto.randomUUID(), name: 'New pad', color: colors[data.pads.length % 6], sites: [], apps: [] }); fresh(); const all = list.querySelectorAll<HTMLInputElement>('.padname'); all[all.length - 1].select() } }, svg(Plus), 'New launch pad'))
-  const { shut } = panel('Launch pads', h('p', { class: 'lead' }, 'Pick a pad before you start and everything in it opens for you. Websites float over the bay.'), window.desktop ? null : h('p', { class: 'lead' }, 'Floating windows only work in the Mac app.'), list)
+  const { shut } = panel('Launch pads', h('p', { class: 'lead' }, 'Open a pad’s websites over the bay now, or have one pad open by itself each time you press Start.'), window.desktop ? null : h('p', { class: 'lead' }, 'Floating windows only work in the Mac app.'), list)
   show()
 }
 function compare() {

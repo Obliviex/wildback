@@ -21,11 +21,11 @@ export function makeUpdates(o: { toast(words: string): void; click(): void; befo
   function draw() {
     const ready = news?.state === 'ready'
     button.hidden = !ready
-    button.querySelector('span')!.textContent = busy ? 'Updating…' : news?.manual ? `Get version ${news.version}` : 'Restart to update'
+    button.querySelector('span')!.textContent = busy ? 'Updating…' : news?.manual ? `Get version ${news.version}` : 'Click to update'
     if (row?.isConnected) row.replaceChildren(...inside())
   }
   const inside = () => [h('span', {}, `Wildback ${news?.current ?? ''}`, h('small', { 'aria-live': 'polite' }, words())),
-    news?.state === 'ready' ? h('button', { class: 'plain', onclick: () => void go() }, news.manual ? 'Get it' : 'Restart to update')
+    news?.state === 'ready' ? h('button', { class: 'plain', onclick: () => void go() }, news.manual ? 'Get it' : 'Click to update')
     : h('button', { class: 'plain', disabled: news?.state === 'loading', onclick: async () => { o.click(); news = news && { ...news, state: 'none' }; news = await desk!.check(); draw() } }, 'Check now')]
   if (desk) {
     $('#top .tools').before(button)
