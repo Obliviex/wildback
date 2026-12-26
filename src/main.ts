@@ -51,7 +51,7 @@ const makeWorld = () => createWorld($<HTMLCanvasElement>('#world'), {
   aim: (t, x, y) => stroll.aim(t, x, y),
   met: (w) => stroll.talk(w),
   picked: (id, name) => stroll.picked(id, name),
-  full: () => stroll.full(), emptied: () => stroll.emptied(),
+  full: () => stroll.full(), emptied: () => stroll.emptied(), can: (what) => sound.can(what),
   stepped: () => sound.step(), jumped: () => sound.jump(),
   placed(place) { data.bay.at = place; save(data); if (data.timer.phase !== 'break') toast('Cleaning here next', 'spot') },
 }, still)
@@ -290,7 +290,7 @@ function openSound() {
   const mark = () => songs.forEach((b, i) => { const on = SONGS[i].id === sound.song.id; b.setAttribute('aria-pressed', String(on)); b.classList.toggle('silent', !data.music) })
   songChanged = () => { if (list.isConnected) mark() }
   mark(); setTimeout(() => { list.scrollTop = Math.max(0, songs[SONGS.indexOf(sound.song)].offsetTop - list.offsetTop - 80) })
-  panel('Music and sound', h('label', { class: 'row' }, h('span', {}, 'Music', h('small', {}, `${SONGS.length} songs, all written for Wildback`)), range),
+  panel('Music and sound', h('label', { class: 'row' }, h('span', {}, 'Music', h('small', {}, `${SONGS.length} songs to pick from`)), range),
     list, h('button', { class: 'plain wide', type: 'button', onclick: () => { pick(() => sound.skip(1)); list.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' }) } }, svg(SkipForward), 'Next song'),
     toggleRow('Repeat this song', 'Otherwise the next one follows', data.repeat, (v) => { data.repeat = sound.repeat = v }),
     toggleRow('Sounds', 'Waves, birds, pops and the finish', data.sounds, (v) => { data.sounds = v; sound.set({ sounds: v }) }))

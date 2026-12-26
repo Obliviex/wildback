@@ -214,12 +214,20 @@ export function playBar(k: Desk, bar: number, t: number, heal: number, mood: Moo
 export function makeSound() {
   let ctx: AudioContext | undefined, desk!: Desk, sfx!: Desk, tuneGain!: GainNode, muffle!: BiquadFilterNode, sfxGain!: GainNode, sea!: GainNode, seaTone!: BiquadFilterNode
   let volume = 0.6, sounds = true, mood: Mood = 'idle', heal = 0, bar = 0, next = 0, song = SONGS[0], repeat = false, told: (s: Song) => void = () => {}, room!: Desk, bus: GainNode[] = [], away = false, nextBird = 0, lastPop = 0
+  /** The recording that is loaded, and the one that is playing and when it ends. */
+  let reel: { id: string; sound?: AudioBuffer; bad?: boolean } | undefined, tape: { src: AudioBufferSourceNode; ends: number } | undefined
+  function thread(s: Song) {
+    if (reel?.id === s.id) return reel
+    const r: NonNullable<typeof reel> = (reel = { id: s.id })
+    void fetch(s.file!).then((a) => a.arrayBuffer()).then((b) => ctx!.decodeAudioData(b)).then((b) => { r.sound = b }, () => { r.bad = true })
+    return r
+  }
   const level = () => (away && (mood === 'idle' || mood === 'paused') || mood === 'film' ? 0 : volume * volume * (mood === 'focus' ? 0.75 : 1))
   const glide = (p: AudioParam, v: number, time = 0.8) => { p.cancelScheduledValues(ctx!.currentTime); p.setTargetAtTime(v, ctx!.currentTime, time / 3) }
   function mixdown() {
     if (!ctx) return
     glide(tuneGain.gain, level(), 1.4)
-    glide(muffle.frequency, mood === 'paused' ? 420 : 3200 + heal * 14000, 1)
+    glide(muffle.frequency, mood === 'paused' ? 420 : song.file ? 18000 : 3200 + heal * 14000, 1) // a recording is never dulled by the state of the bay
     glide(sfxGain.gain, sounds ? 0.8 : 0, 0.1)
     glide(sea.gain, sounds && !(away && mood !== 'focus' && mood !== 'break') ? 0.05 + heal * 0.05 : 0, 2)
     glide(seaTone.frequency, 260 + heal * 700, 2)
@@ -257,15 +265,27 @@ export function makeSound() {
   function choose(id: string, now = true) {
     const s = SONGS.find((o) => o.id === id)
     if (!s) return
+    if (tape && now) { const { src } = tape; tape = undefined; setTimeout(() => src.stop(), 2500) }
     song = s; bar = 0
+    if (!s.file) reel = undefined
     if (ctx) { if (now) { stage(); next = ctx.currentTime + 0.45 } else { const g = ctx.createGain(), w = ctx.createGain(); g.gain.value = w.gain.value = s.gain; g.connect(room.dry); w.connect(room.wet); const old = bus; setTimeout(() => old.forEach((o) => o.disconnect()), 12000); bus = [g, w]; desk = { ctx, dry: g, wet: w } } }
+    if (ctx) mixdown()
     told(s)
   }
   const after = (by: number) => SONGS[(SONGS.indexOf(song) + by + SONGS.length) % SONGS.length].id
   function conduct() {
     if (!ctx || ctx.state !== 'running') return
+    if (tape && tape.ends < ctx.currentTime + 2.6) { next = tape.ends + 3.5; tape = undefined; choose(repeat ? song.id : after(1), false) }
     if (next < ctx.currentTime) next = ctx.currentTime + 0.15 // woke from sleep
-    while (next < ctx.currentTime + 2.6) { // far enough ahead to survive a hidden window's slow timers
+    while (!tape && next < ctx.currentTime + 2.6) { // far enough ahead to survive a hidden window's slow timers
+      if (song.file) {
+        if (level() === 0) { next += 1; continue }
+        const { sound: b, bad } = thread(song)
+        if (bad) { choose(after(1), false); continue }
+        if (!b) break // still loading
+        const src = ctx.createBufferSource()
+        src.buffer = b; src.connect(desk.dry); src.start(next); tape = { src, ends: next + b.duration }; break
+      }
       if (level() > 0) { playSong(desk, song, bar, next, heal, mood); bar++ }
       next += barTime(song)
       if (bar >= barsOf(song)) { next += 3.5; choose(repeat ? song.id : after(1), false) } // a breath between songs
@@ -324,6 +344,12 @@ export function makeSound() {
     /** Somebody's voice, without words: `seed` sets how high it is. */
     speak: (seed: number, kid: boolean, long: number) => play((t) => { for (let i = 0; i < Math.min(16, long); i++) tone(sfx, t + i * 0.13 + Math.random() * 0.03, (kid ? 400 : 175 + seed * 130) * (0.9 + Math.random() * 0.28), 'triangle', 0.034, 0.012, 0.03, 0.06, 0.12, 0, 0.92 + Math.random() * 0.2) }),
     click: () => play((t) => { tone(sfx, t, 620, 'sine', 0.07, 0.002, 0, 0.06, 0.05, 0, 1.4) }),
+    /** A trash can: the lid creaks up, something lands inside, the lid bangs shut. */
+    can: (what: 'open' | 'drop' | 'shut') => play((t) => {
+      if (what === 'open') { tone(sfx, t, 210, 'triangle', 0.05, 0.05, 0.12, 0.16, 0.2, 0, 2.1); tone(sfx, t + 0.3, 340, 'square', 0.012, 0.003, 0, 0.09, 0.2) }
+      else if (what === 'drop') { const f = 0.8 + Math.random() * 0.6; tone(sfx, t, 150 * f, 'sine', 0.09, 0.003, 0, 0.09, 0.15, 0, 0.6); tone(sfx, t, (Math.random() < 0.4 ? 2300 : 900) * f, 'triangle', 0.02, 0.001, 0, 0.06, 0.25) }
+      else { tone(sfx, t, 105, 'sine', 0.24, 0.003, 0.01, 0.2, 0.2, 0, 0.5); for (const f of [310, 720, 1330]) tone(sfx, t, f, 'square', 0.014, 0.002, 0, 0.12, 0.25); marimba(sfx, t + 0.28, 81, 0.09); marimba(sfx, t + 0.38, 86, 0.09) }
+    }),
     clank: () => play((t) => { for (const f of [523, 1240, 2110]) tone(sfx, t, f * (0.9 + Math.random() * 0.2), 'square', 0.014, 0.002, 0, 0.14, 0.2) }),
     bounce: (hard: number) => play((t) => { tone(sfx, t, 150 + hard * 60, 'sine', 0.05 + hard * 0.2, 0.003, 0, 0.16, 0.1, 0, 1.7) }),
     hello: (big: boolean) => play((t) => { const f = big ? 420 : 900 + Math.random() * 400; tone(sfx, t, f, 'triangle', 0.09, 0.01, 0.02, 0.12, 0.4, 0, 1.5); tone(sfx, t + 0.15, f * 1.25, 'triangle', 0.09, 0.01, 0.02, 0.15, 0.4, 0, 1.4) }),

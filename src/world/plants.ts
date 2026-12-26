@@ -83,8 +83,8 @@ export function makePlants() {
   const leafy = material({ grows: 'plant', sway: 0.012, leaves: true })
   const leafyShadow = shadowMaterial({ grows: 'plant', sway: 0.012, leaves: true })
   const barky = material({ grows: 'plant', sway: 0.012, bark: true }), barkyShadow = shadowMaterial({ grows: 'plant', sway: 0.012 })
-  const grassy = material({ grows: 'plant', sway: 0.16 }, { side: DoubleSide }), fronds = material({ grows: 'plant', sway: 0.012 }, { side: DoubleSide }), frondShadow = shadowMaterial({ grows: 'plant', sway: 0.012 })
-  const CLOSE = 24, dainty = material({ grows: 'plant', sway: 0.012, leaves: true, fine: CLOSE }, { side: DoubleSide }), LEAFY = 62, loose = material({ grows: 'plant', sway: 0.012, leaves: true, fine: LEAFY }, { side: DoubleSide }), stiff = material({ grows: 'plant', sway: 0.03 }, { side: DoubleSide })
+  const grassy = material({ own: 'leaf', grows: 'plant', sway: 0.16 }, { side: DoubleSide }), fronds = material({ own: 'leaf', grows: 'plant', sway: 0.012 }, { side: DoubleSide }), frondShadow = shadowMaterial({ grows: 'plant', sway: 0.012 })
+  const CLOSE = 24, dainty = material({ own: 'leaf', grows: 'plant', sway: 0.012, leaves: true, fine: CLOSE }, { side: DoubleSide }), LEAFY = 62, loose = material({ grows: 'plant', sway: 0.012, leaves: true, fine: LEAFY }, { side: DoubleSide }), stiff = material({ grows: 'plant', sway: 0.03 }, { side: DoubleSide })
   const spawn = (g: BufferGeometry, mat: typeof leafy, list: Put[], shadow?: ReturnType<typeof shadowMaterial>, reach?: number, from = 0, sharp = from > 0) => {
     if (!list.length) return
     const mesh = new InstancedMesh(g.clone(), mat, list.length), start = new Float32Array(list.length)

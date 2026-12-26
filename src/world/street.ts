@@ -36,7 +36,12 @@ export function makeStreets() {
     const fruit = pick(['#c9803a', '#b4513c', '#c7a84a', '#7d8c46'])
     if (y > 0.2 || x > 0.3) for (let i = 0; i < 12; i++) fine.as('plain').ball(fruit, [x + ((i % 4) - 1.5) * 0.085, y + 0.12, z + (Math.floor(i / 4) - 1) * 0.085], [0.047, 0.047, 0.047])
   } }
-  const bins = () => { for (const [x, c] of [[-0.3, '#5f7a55'], [0.3, '#b59a4c']] as const) { fine.as('plain').box(c, [x, 0.42, 0], [0.42, 0.78, 0.46]).box('#4a4f47', [x, 0.84, 0.01], [0.46, 0.07, 0.52], [0.06, 0, 0]).box('#ece5d4', [x, 0.5, 0.235], [0.18, 0.18, 0.01]); for (const k of [-0.16, 0.16]) fine.tube('#33302e', [x + k, 0.06, -0.2], 0.06, 0.05, 0.06, 8, [0, 0, 1.571]) } }
+  /** Two open cans; their lids move, so bins.ts makes those. */
+  const bins = () => { for (const [x, c] of [[-0.3, '#5f7a55'], [0.3, '#b59a4c']] as const) {
+    fine.as('plain')
+    for (const k of [-1, 1]) fine.box(c, [x, 0.42, 0.215 * k], [0.42, 0.78, 0.03]).box(c, [x + 0.195 * k, 0.42, 0], [0.03, 0.78, 0.4]).box('#2c302a', [x, 0.43, 0.197 * k], [0.36, 0.74, 0.006]).box('#2c302a', [x + 0.177 * k, 0.43, 0], [0.006, 0.74, 0.39]).box('#4a4f47', [x, 0.8, 0.222 * k], [0.46, 0.035, 0.035]).box('#4a4f47', [x + 0.212 * k, 0.8, 0], [0.035, 0.035, 0.42]).tube('#33302e', [x + 0.16 * k, 0.06, -0.2], 0.06, 0.05, 0.06, 8, [0, 0, 1.571])
+    fine.box('#1c1f1b', [x, 0.2, 0], [0.38, 0.02, 0.42]).ball('#3a3d3f', [x - 0.07, 0.21, 0.06], [0.11, 0.06, 0.1]).ball('#4d4a42', [x + 0.08, 0.2, -0.07], [0.1, 0.06, 0.11]).box('#ece5d4', [x, 0.5, 0.235], [0.18, 0.18, 0.01])
+  } }
   const sign = () => { big.as('wood').tube(WOOD, [0, 0.75, 0], 0.045, 1.6, 0.04, 6); for (const [y, t, w] of [[1.35, 0.25, 0.8], [1.12, -2.2, 0.66]] as const) fine.as('wood').box(PALE, [Math.cos(t) * w * 0.34, y, -Math.sin(t) * w * 0.34], [w, 0.17, 0.035], [0, t, 0]).box('#6b5a48', [Math.cos(t) * w * 0.34, y, -Math.sin(t) * w * 0.34], [w * 0.6, 0.03, 0.045], [0, t, 0]) }
   const barrel = () => { fine.as('wood').tube(WOOD, [0, 0.18, 0], 0.2, 0.36, 0.255, 12).tube(WOOD, [0, 0.52, 0], 0.255, 0.32, 0.2, 12).as('plain'); for (const y of [0.12, 0.35, 0.58]) fine.tube('#5b534b', [0, y, 0], y === 0.35 ? 0.262 : 0.235, 0.035, y === 0.35 ? 0.262 : 0.235, 12) }
   const table = (cover: boolean) => {
@@ -93,7 +98,7 @@ export function makeStreets() {
         at(x, z, face + (side > 0 ? Math.PI : 0) + (rand() - 0.5) * 0.3)
         const w = rand()
         if (w < 0.4) { const many = 1 + Math.floor(rand() * 3); for (let k = 0; k < many; k++) { const px = (k - (many - 1) / 2) * 0.46, size = 0.8 + rand() * 0.6, p = new Vector3(px, 0, 0).applyMatrix4(big.base); pot(px, 0, size); BEDS.push({ x: x + (p.x - x), z: z + (p.z - z), h: height(x, z) + 0.33 * size, size: 0.26 * size, kind: rand() < 0.5 ? 'flowers' : 'bush', start: 0.25 + rand() * 0.35 }) } solid(x, z, 0.28 + many * 0.16) }
-        else if (w < 0.55) { bicycle(); solid(x, z, 0.5) } else if (w < 0.68) { crates(); solid(x, z, 0.5) } else if (w < 0.78) { bins(); solid(x, z, 0.5); BINS.push({ x, z }) } else if (w < 0.9) { barrel(); solid(x, z, 0.3) } else { sign(); solid(x, z, 0.15) }
+        else if (w < 0.55) { bicycle(); solid(x, z, 0.5) } else if (w < 0.68) { crates(); solid(x, z, 0.5) } else if (w < 0.78) { bins(); solid(x, z, 0.5); BINS.push({ x, z, base: big.base.clone() }) } else if (w < 0.9) { barrel(); solid(x, z, 0.3) } else { sign(); solid(x, z, 0.15) }
       }
     }
     if (line.length > 1) poles.push(line)
@@ -124,7 +129,7 @@ export function makeStreets() {
     for (let s = 0.4; s < len; s += 0.8) for (const side of [1, -1]) {
       const x = a.x + dx * s - dz * side * 1.95, z = a.z + dz * s + dx * side * 1.95
       if (coast(x) - z < 9.2 || Math.hypot(x, z) > 90 || BINS.some((o) => Math.hypot(o.x - x, o.z - z) < 20) || roadDistance(x, z) < 1.7 || !free(x, z, 0.5)) continue
-      at(x, z, Math.atan2(-dz, dx) + (side > 0 ? Math.PI : 0)); bins(); solid(x, z, 0.5); BINS.push({ x, z })
+      at(x, z, Math.atan2(-dz, dx) + (side > 0 ? Math.PI : 0)); bins(); solid(x, z, 0.5); BINS.push({ x, z, base: big.base.clone() })
     }
   }
   function boat(c: string) {

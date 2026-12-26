@@ -1,4 +1,5 @@
 // Where everything in a city stands. It is worked out from fixed seeds, so it is the same every time.
+import type { Matrix4 } from 'three'
 import { clamp, coast, height, rng, streamX } from './globe.ts'
 import { plan, usePlan, type Hall, type Hill } from './plan.ts'
 export { CITIES, cityName } from './plan.ts'
@@ -16,7 +17,7 @@ export const TOWERS: (Spot & { floors: number; r: number; style: 'round' | 'slab
 /** Small things that people and animals have to walk around. */
 export const OBSTACLES: (Spot & { r: number })[] = []
 /** Trash cans, where a full bag can be emptied. */
-export const BINS: Spot[] = []
+export const BINS: (Spot & { /** Where the pair stands and which way it faces. */ base: Matrix4 })[] = []
 export type Junk = Spot & { id: number; kind: number; h: number; turn: number; tilt: number; size: number }
 export const JUNK: Junk[] = []
 // ---- Rubbish: one piece for each minute of focus ----

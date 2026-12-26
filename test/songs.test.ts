@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { barsOf, degree, FIRST, settle, SONGS, voicing } from '../src/songs.ts'
 test('every song is written out in full', () => {
   assert.equal(new Set(SONGS.map((s) => s.id)).size, SONGS.length)
-  for (const s of SONGS.filter((s) => s.id !== FIRST)) {
+  for (const s of SONGS.filter((s) => s.id !== FIRST && !s.file)) {
     const steps = s.beats * 2
     for (const c of s.chords) { assert.equal(c.split(' ').length, 8, s.name); for (const n of c.split(' ')) { const v = voicing(n); assert.equal(v.length, 5, n); assert.ok(v[0] >= 40 && v[0] < 52 && v[1] >= 55 && v[4] < 72, `${n} ${v}`) } }
     for (const t of s.tunes) { const bars = t.split('|'); assert.equal(bars.length, 8, s.name); for (const b of bars) assert.equal(b.trim().split(/\s+/).length, steps, `${s.name}: ${b}`) }
@@ -13,7 +13,7 @@ test('every song is written out in full', () => {
   }
 })
 test('no long note grates against its chord, and no tune jumps wildly', () => {
-  for (const s of SONGS.filter((s) => s.id !== FIRST)) s.tunes.forEach((tune, part) => {
+  for (const s of SONGS.filter((s) => s.id !== FIRST && !s.file)) s.tunes.forEach((tune, part) => {
     let last = 0
     tune.split('|').forEach((b, bar) => {
       const line = b.trim().split(/\s+/), chord = voicing(s.chords[part].split(' ')[bar])

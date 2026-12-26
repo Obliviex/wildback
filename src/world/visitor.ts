@@ -29,6 +29,8 @@ export function makeVisitor(canvas: HTMLCanvasElement, hooks: Hooks) {
   /** How high off the ground you are, how fast you rise, how far you duck (0 to 1) and how much the landing bends your knees.
    *  Your eyes follow all that softly: `lift` is where they are and `sway` how fast they move, so no landing or leap jerks the view. */
   const body = { air: 0, rise: 0, duck: 0, dip: 0, lift: 0, sway: 0 }
+  /** Something to stand still and look down into, and how far you are up on your toes. */
+  let stare: (Spot & { h: number }) | null = null, toes = 0
   let tapped = -9, running = false, leap = false
   const pace = { x: 0, z: 0, now: 0, stride: 0 }, P = new Vector3(), N = new Vector3(), E = new Vector3(), S = new Vector3(), dir = new Vector3(), q = new Quaternion(), turned = new Quaternion(), m = new Matrix4(), to = new Vector3()
   let on = false, busy: (Spot & { size: number; sit: number }) | null = null, target: Target | null = null, goal: (Spot & { left: number; then?: Target }) | null = null, pointer: { x: number; y: number } | null = null, moved = 0, since = 0, canLock = true
@@ -40,7 +42,7 @@ export function makeVisitor(canvas: HTMLCanvasElement, hooks: Hooks) {
     return at
   }
   function look(dx: number, dy: number) {
-    if (busy) return
+    if (busy || stare) return
     me.yaw += dx; me.pitch = clamp(me.pitch + dy, -1.25, 1.1)
   }
   function lock() {
@@ -48,7 +50,7 @@ export function makeVisitor(canvas: HTMLCanvasElement, hooks: Hooks) {
     try { void Promise.resolve(canvas.requestPointerLock()).catch(() => { canLock = false }) } catch { canLock = false }
   }
   const free = () => { if (locked()) document.exitPointerLock(); held.clear() }
-  function act(t = target) { if (t && !busy) hooks.act(t) }
+  function act(t = target) { if (t && !busy && !stare) hooks.act(t) }
 
   const keydown = (e: KeyboardEvent) => {
     if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest?.('input, dialog, webview')) return
@@ -77,7 +79,7 @@ export function makeVisitor(canvas: HTMLCanvasElement, hooks: Hooks) {
       if (d < near || goal.left < 0) { const t = goal.then; goal = null; if (t && d < 2.6) act(t) }
       else { const h = { x: dx / d, z: dz / d }; solid.steer(me, h, SLIM, 1.1); wx = h.x; wz = h.z }
     }
-    if (busy) wx = wz = 0
+    if (busy || stare) wx = wz = 0
     const l = Math.hypot(wx, wz), fast = l ? (held.has('sneak') ? SNEAK : running ? RUN : WALK) / Math.max(1, l) : 0, k = 1 - Math.exp(-dt * (body.air ? 3 : 11))
     pace.x += (wx * fast - pace.x) * k; pace.z += (wz * fast - pace.z) * k
     const wasX = me.x, wasZ = me.z
@@ -95,7 +97,7 @@ export function makeVisitor(canvas: HTMLCanvasElement, hooks: Hooks) {
     const went = Math.hypot(me.x - wasX, me.z - wasZ), was = Math.floor(pace.stride / Math.PI)
     const sneaking = held.has('sneak') && !busy
     if (!body.air) { pace.stride += (went / STRIDE) * Math.PI * 2; if (Math.floor(pace.stride / Math.PI) !== was && !sneaking) hooks.stepped() }
-    if ((leap || (held.has('jump') && body.dip < 0.7)) && !body.air && !busy) { leap = false; body.rise = SPRING; hooks.jumped() } // even a tap too short to see counts
+    if ((leap || (held.has('jump') && body.dip < 0.7)) && !body.air && !busy && !stare) { leap = false; body.rise = SPRING; hooks.jumped() } // even a tap too short to see counts
     if (body.rise || body.air) {
       body.air += body.rise * dt - 0.5 * PULL * dt * dt; body.rise -= PULL * dt
       if (body.air <= 0) { body.dip = 1; body.air = body.rise = 0; hooks.stepped() }
@@ -105,6 +107,12 @@ export function makeVisitor(canvas: HTMLCanvasElement, hooks: Hooks) {
     body.dip *= Math.exp(-dt * 9); body.duck += ((sneaking ? 1 : 0) - body.duck) * (1 - Math.exp(-dt * 12))
     pace.now += (clamp(went / Math.max(dt, 0.001) / WALK, 0, 1.4) - pace.now) * Math.min(1, dt * 9)
     me.up += (floorAt(me.x, me.z) - me.up) * (1 - Math.exp(-dt * 13))
+    toes += ((stare ? 0.3 : 0) - toes) * (1 - Math.exp(-dt * 7))
+    if (stare) { // step up to it and lean over
+      const dx = stare.x - me.x, dz = stare.z - me.z, d = Math.max(0.3, Math.hypot(dx, dz)), a = Math.atan2(-dx, -dz) - me.yaw, e = 1 - Math.exp(-dt * 8), go = clamp((d - 0.85) * 5, -1.2, 2) * dt
+      me.yaw += Math.atan2(Math.sin(a), Math.cos(a)) * e; me.pitch += (clamp(Math.atan2(stare.h - me.up - EYE - toes, d) + 0.12, -1.1, 0.2) - me.pitch) * e
+      solid.move(me, (dx / d) * go, (dz / d) * go, SLIM)
+    }
     if (busy) { // turn to face whoever you are talking to
       const a = Math.atan2(me.x - busy.x, me.z - busy.z) - me.yaw, e = 1 - Math.exp(-dt * 6)
       const d = Math.max(0.6, Math.hypot(me.x - busy.x, me.z - busy.z)), face = floorAt(busy.x, busy.z) + busy.size * (busy.sit ? 1.2 : 1.6) - me.up - EYE - body.air
@@ -131,7 +139,7 @@ export function makeVisitor(canvas: HTMLCanvasElement, hooks: Hooks) {
     q.setFromUnitVectors(to.set(0, 1, 0), N)
     E.set(1, 0, 0).applyQuaternion(q); S.set(0, 0, 1).applyQuaternion(q)
     const calm = hooks.still() ? 0 : Math.min(1, pace.now), c = Math.cos(me.pitch), sn = Math.sin(me.yaw), cs = Math.cos(me.yaw)
-    toWorld(me.x, me.z, me.up + EYE + body.lift - body.duck * CROUCH + Math.cos(pace.stride * 2) * 0.02 * calm, at)
+    toWorld(me.x, me.z, me.up + EYE + toes + body.lift - body.duck * CROUCH + Math.cos(pace.stride * 2) * 0.02 * calm, at)
     at.addScaledVector(E, cs * Math.sin(pace.stride) * 0.012 * calm).addScaledVector(S, -sn * Math.sin(pace.stride) * 0.012 * calm)
     dir.copy(E).multiplyScalar(-sn * c).addScaledVector(S, -cs * c).addScaledVector(N, Math.sin(me.pitch))
     turn.setFromRotationMatrix(m.lookAt(at, to.copy(at).add(dir), N))
@@ -145,15 +153,17 @@ export function makeVisitor(canvas: HTMLCanvasElement, hooks: Hooks) {
     get centred() { return locked() || !pointer },
     enter(at: Spot, yaw: number) {
       Object.assign(me, open(at), { yaw, pitch: -0.08 }); me.up = floorAt(me.x, me.z)
-      on = true; busy = goal = pointer = null; pace.x = pace.z = pace.now = 0; held.clear(); since = 0; tapped = -9; running = leap = false; Object.assign(body, { air: 0, rise: 0, duck: 0, dip: 0, lift: 0, sway: 0 })
+      on = true; busy = goal = pointer = stare = null; toes = 0; pace.x = pace.z = pace.now = 0; held.clear(); since = 0; tapped = -9; running = leap = false; Object.assign(body, { air: 0, rise: 0, duck: 0, dip: 0, lift: 0, sway: 0 })
       addEventListener('keydown', keydown); addEventListener('keyup', keyup); addEventListener('blur', drop)
       lock()
     },
     leave() {
-      on = false; busy = goal = target = null; free(); fingers.clear()
+      on = false; busy = goal = target = stare = null; free(); fingers.clear()
       removeEventListener('keydown', keydown); removeEventListener('keyup', keyup); removeEventListener('blur', drop)
       hooks.aim(null, 0, 0)
     },
+    /** Stands still and looks down into something at height `h`; null lets you go again. */
+    peer(at: typeof stare) { stare = at; goal = null; if (at) leap = false },
     /** Stands still and faces someone; null lets you go again. */
     face(at: typeof busy) { busy = at; goal = null; held.clear(); if (at) free() },
     down(e: PointerEvent) { if (!locked()) canvas.setPointerCapture(e.pointerId); /* a held mouse refuses this, and the click would be lost */ fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); moved = 0 },

@@ -106,7 +106,7 @@ export function makeLawn() {
     for (let k = 0; k < 3; k++) clover.leaf(x, y, z, b + k * 2.094, 0.07, 0.034, 0.015, -0.35 + r() * 0.3)
   }
 
-  const group = new Group(), skin = material({ lawn: true }, { side: DoubleSide })
+  const group = new Group(), skin = material({ lawn: true, own: 'leaf' }, { side: DoubleSide })
   /** Most tufts gather round a few middles, so the grass grows in drifts with thinner places between. */
   const sow = (t: Tuft, count: number, middles: number, wide: number, loose: number, low: number, high: number) => {
     const g = new InstancedBufferGeometry(), seed = new Float32Array(count * 4), up = new Float32Array(t.pos.length)

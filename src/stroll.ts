@@ -3,7 +3,7 @@ import { ArrowUp, Footprints, Trash2, X } from 'lucide'
 import { $, h, svg } from './dom.ts'
 import type { Sound } from './music.ts'
 import type { Data } from './store.ts'
-import { chat, who, type Line, type Place } from './talk.ts'
+import { chat, feelOf, who, type Line, type Place } from './talk.ts'
 import { RETURNS } from './world/creatures.ts'
 import type { Someone, World } from './world/world.ts'
 import type { Target } from './world/visitor.ts'
@@ -71,7 +71,7 @@ export function makeStroll(o: Needs) {
       shown = key
       const w = t.thing as Someone, running = o.data.timer.phase === 'focus'
       reach.querySelector('span')!.replaceChildren(...(
-        t.kind === 'person' ? ['Talk to ', h('b', {}, who(w.seed, w.skip).name)]
+        t.kind === 'person' ? ['Talk to ', h('b', {}, who(w.id, w.skip, o.place().city).name)]
         : t.kind === 'animal' ? ['Say hello to the ', h('b', {}, t.name === 'songbird' ? 'bird' : t.name)]
         : t.kind === 'bit' ? ['Pick up the ', h('b', {}, t.name)]
         : t.kind === 'bin' ? [h('b', {}, 'Empty your trash'), ' here']
@@ -86,21 +86,21 @@ export function makeStroll(o: Needs) {
   function talk(w: Someone) {
     if (talking) return
     talking = w
-    const id = `${o.data.planet.healed}:${w.seed}`, times = met.get(id) ?? 0
+    const id = `${o.data.planet.healed}:${w.id}`, times = met.get(id) ?? 0
     met.set(id, times + 1)
-    say(chat(w.seed, w.skip, o.place(), times))
+    say(chat(w.id, w.skip, o.place(), times))
   }
   function say(line: Line) {
-    const w = talking!, me = who(w.seed, w.skip), text = h('p', { 'aria-live': 'polite' }), replies = h('div', { class: 'replies' })
+    const w = talking!, me = who(w.id, w.skip, o.place().city), text = h('p', { 'aria-live': 'polite' }), replies = h('div', { class: `replies${line.replies.length > 3 ? ' many' : ''}` })
     const choices = line.replies.length ? line.replies : [{ say: 'Goodbye', then: null }]
-    choices.forEach((r, i) => replies.append(h('button', { class: 'plain', onclick: () => { o.sound.click(); if (r.then) say(r.then); else { end(); o.world().walk.debug.lock() } } }, h('kbd', {}, String(i + 1)), r.say)))
+    choices.forEach((r, i) => replies.append(h('button', { class: 'plain', onclick: () => { o.sound.click(); if (r.then) say(r.then()); else { end(); o.world().walk.debug.lock() } } }, h('kbd', {}, String(i + 1)), r.say)))
     box.querySelector('.speech')?.remove()
     box.append(h('section', { class: 'card speech', role: 'dialog', 'aria-label': `Talking to ${me.name}` }, h('header', {}, h('b', {}, me.name), h('span', {}, me.job)), text, replies))
     const words = line.text.split(' ')
-    o.world().walk.say(w, words.length * 0.24 + 0.4); o.sound.speak(w.seed, w.skip, Math.round(words.length * 1.4))
+    o.world().walk.say(w, words.length * 0.24 + 0.4, feelOf(line.text)); o.sound.speak(w.seed, w.skip, Math.round(words.length * 1.4))
     // the words arrive as they are spoken
     if (o.still()) text.textContent = line.text
-    else { text.setAttribute('aria-label', line.text); text.append(...words.map((v, i) => h('span', { style: `animation-delay:${i * 60}ms`, 'aria-hidden': 'true' }, v + ' '))) }
+    else { text.setAttribute('aria-label', line.text); text.append(...words.map((v, i) => h('span', { style: `animation-delay:${Math.min(i * 60, 1500)}ms`, 'aria-hidden': 'true' }, v + ' '))) }
     replies.querySelector('button')!.focus({ preventScroll: true })
   }
   function end() {
@@ -123,7 +123,7 @@ export function makeStroll(o: Needs) {
     },
     /** There is no room for another piece. */
     full() { o.sound.clank(); warn.animate?.([{ transform: 'none' }, { transform: 'translateX(-9px)' }, { transform: 'translateX(9px)' }, { transform: 'none' }], o.still() ? 0 : 260) },
-    emptied() { o.data.litter.bag = 0; o.sound.clank(); o.sound.pop(1); o.save(); count() },
+    emptied() { o.data.litter.bag = 0; o.save(); count() },
     /** The animals that have come back so far. */
     home: (cleared: number) => RETURNS.filter((r) => cleared >= r.at).map((r) => r.name),
   }

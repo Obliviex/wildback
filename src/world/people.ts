@@ -7,6 +7,11 @@ import { healAt, inView, material } from './heal.ts'
 import { JUNK, MEET, OBSTACLES, PLAZA, ROADS, type Spot } from './layout.ts'
 import { bend, ground, obstacles } from './walk.ts'
 import { Shape } from './shape.ts'
+import type { Feel } from '../talk.ts'
+
+/** Gestures, by the numbers body.ts knows them by. */
+const ACT: Record<Feel | 'stretch' | 'scratch' | 'watch' | 'bend', number> = { talk: 0, think: 1, hips: 2, shrug: 3, heart: 4, point: 5, stretch: 6, scratch: 7, watch: 8, laugh: 9, cross: 10, clap: 11, bend: 12 }
+const IDLE = [ACT.hips, ACT.scratch, ACT.watch, ACT.stretch, ACT.cross, ACT.think, ACT.hips, ACT.cross], SEATED = [ACT.think, ACT.scratch, ACT.watch, ACT.stretch], TELLING = [ACT.shrug, ACT.point, ACT.heart, ACT.hips, ACT.laugh, ACT.think], HEARING = [ACT.cross, ACT.hips, ACT.think, ACT.laugh], GLAD = [ACT.clap, ACT.laugh, ACT.hips]
 
 const SHIRTS = ['#e2574c', '#f3b63f', '#3f8fa8', '#f0855d', '#7b6bb0', '#5d8a5a', '#f4ead6', '#d9688a', '#4f6fa8'], SKIN = ['#e3a67c', '#b9744c', '#8a5539', '#f0bf98', '#6b4230', '#cf8f63'], HAIR = ['#33262a', '#6d4230', '#c98d45', '#cfc7c0', '#4a2f28', '#a5502f'], LOWER = ['#3f5f9a', '#c9a878', '#5b4a5c', '#e8dcc4', '#4f6b58']
 const shade = (color: string, k: number) => '#' + new Color(color).multiplyScalar(k).getHexString()
@@ -76,6 +81,12 @@ export function person(i: number) {
 }
 
 type Who = {
+  /** Their number among the people of the city. */
+  id: number
+  /** The gesture they are making, how far into it they are (0 to 1), and how long until they let go of it. */
+  act: number; into: number; hold: number; rest: number; feel: Feel
+  /** How fast they are turning on the spot, how much they lean into a bend, and how much they nod along. */
+  pivot: number; lean: number; nod: number
   /** How high they stand: it follows the ground smoothly over kerbs and ramps. */
   y: number
   x: number; z: number; turn: number; face: number; road: Spot[]; leg: number; dir: number; tx: number; tz: number; speed: number; size: number; seed: number
@@ -87,20 +98,20 @@ type Who = {
 export function makePeople() {
   const group = new Group(), rand = rng(88), KINDS = 12, EACH = 7, everyone: Who[] = [], solid = obstacles(), head = { x: 0, z: 0 }, way = { x: 0, z: 0 }, ROOM = 0.2, APART = 0.42
   const meshes = Array.from({ length: KINDS }, (_, i) => {
-    const mesh = new InstancedMesh(person(i).build(), personSkin(), EACH), step = new InstancedBufferAttribute(new Float32Array(EACH * 4), 4), mood = new InstancedBufferAttribute(new Float32Array(EACH * 4), 4)
-    mesh.geometry.setAttribute('aStep', step); mesh.geometry.setAttribute('aMood', mood)
+    const mesh = new InstancedMesh(person(i).build(), personSkin(), EACH), step = new InstancedBufferAttribute(new Float32Array(EACH * 4), 4), mood = new InstancedBufferAttribute(new Float32Array(EACH * 4), 4), way = new InstancedBufferAttribute(new Float32Array(EACH * 4), 4)
+    mesh.geometry.setAttribute('aStep', step); mesh.geometry.setAttribute('aMood', mood); mesh.geometry.setAttribute('aWay', way)
     mesh.castShadow = mesh.receiveShadow = true
     mesh.customDepthMaterial = personShadow()
     mesh.frustumCulled = false
     group.add(mesh)
-    return { mesh, step, mood }
+    return { mesh, step, mood, way }
   })
   /** Animals on the ground, put here by creatures.ts: people walk round them. `long` is half of one's length. */
   const animals: { at: Spot & { shown: number }; long: number }[] = []
   let guest: Spot | null = null // whoever is walking about in first person
   for (let n = 0; n < KINDS * EACH; n++) {
     const road = ROADS[Math.floor(rand() * ROADS.length)], leg = Math.floor(rand() * (road.length - 1)), t = rand(), kid = n % 7 === 3
-    const w: Who = {
+    const w: Who = { id: n, act: 0, into: 0, hold: 0, rest: 1 + ((n * 0.618) % 1) * 9, feel: 'talk', pivot: 0, lean: 0, nod: 0,
       x: mix(road[leg].x, road[leg + 1].x, t), z: mix(road[leg].z, road[leg + 1].z, t), turn: 0, face: 0, road, leg, dir: 1, tx: 0, tz: 0, speed: kid ? 0.68 : 0.75 + rand() * 0.25, size: kid ? 0.47 : 0.69 + rand() * 0.05, seed: rand(),
       phase: rand() * 6, walk: 0, talk: 0, sit: 0, wave: 0, hop: 0, shown: 1, state: 'walk', left: 0, friends: [], voice: 0, shy: rand() * 20, skip: kid, lane: (0.2 + rand() * 0.75) * (rand() < 0.5 ? -1 : 1), stuck: 0, goal: 1e9, via: 0, host: null, speech: 0, quiet: false, look: 0, held: 0, bye: null, y: 0, skips: 0, spell: rand() * 6 - 2,
     }
@@ -189,7 +200,7 @@ export function makePeople() {
   /** Stops someone for a word: they finish their step, face you and wave. */
   function hail(w: Who, eye: Spot) { w.host = eye; w.bye = null; w.wave = 1.5; w.speech = 0; w.quiet = true; if (w.voice > 0) pass(w) }
   /** They talk to you for this long. */
-  function speak(w: Who, seconds: number) { w.speech = seconds; w.quiet = true }
+  function speak(w: Who, seconds: number, feel: Feel = 'talk') { w.speech = seconds; w.quiet = true; w.feel = feel; w.hold = 0; w.rest = 0.25 }
   /** A small wave, and back to what they were doing. */
   function bye(w: Who) { if (w.host) { w.bye = { x: w.host.x, z: w.host.z }; w.wave = 1 } w.host = null; w.speech = 0; w.shy = Math.max(w.shy, 12); w.stuck = 0 }
   /** Somebody else in the group takes over the talking, if there is anybody free to. */
@@ -220,12 +231,35 @@ export function makePeople() {
 
   const m = new Matrix4(), p = new Vector3(), q = new Quaternion() , one = new Vector3()
   const turnTo = (w: Who, to: number, rate: number) => { const d = to - w.turn; w.turn += Math.atan2(Math.sin(d), Math.cos(d)) * Math.min(1, rate) }
+  const by = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a))
+  /** What they do with themselves: small habits while waiting, hands that go with the words, nodding along, and stepping round when they turn. */
+  function gesture(w: Who, dt: number, you: boolean, heal: number, turned: number) {
+    const rate = dt > 0 ? turned / dt : 0, still = w.state !== 'sit' && w.walk < 0.12
+    w.pivot += ((still && Math.abs(rate) > 0.5 ? 1 : 0) - w.pivot) * Math.min(1, dt * 7)
+    if (still && w.pivot > 0.05) w.phase += dt * 7.5 * w.pivot // little steps on the spot
+    w.lean += ((w.walk > 0.3 ? clamp(rate * 0.09, -0.16, 0.16) : 0) - w.lean) * Math.min(1, dt * 4)
+    const talking = w.speech > 0 || (w.state === 'talk' && w.voice > 0), hearing = !talking && (w.state === 'talk' || (you && !!w.host))
+    w.nod += ((hearing ? 1 : 0) - w.nod) * Math.min(1, dt * 3)
+    const calm = w.walk < 0.15 && w.wave < 0.2
+    if (w.hold > 0 && calm) { w.hold -= dt; w.into += (1 - w.into) * Math.min(1, dt * 5.5) }
+    else {
+      w.hold = 0; w.into = Math.max(0, w.into - dt * 3.2); w.rest -= dt
+      if (w.into === 0 && w.rest <= 0 && calm) {
+        const from = talking ? TELLING : hearing ? HEARING : w.state === 'sit' ? SEATED : IDLE
+        w.act = talking && w.feel !== 'talk' ? ACT[w.feel] : w.skip && !talking && Math.random() < 0.4 ? GLAD[Math.floor(Math.random() * 3)] : from[Math.floor(Math.random() * from.length)]
+        w.feel = 'talk'
+        w.hold = talking ? 0.9 + Math.random() * 1.3 : w.act === ACT.watch || w.act === ACT.laugh ? 1.6 : 2.5 + Math.random() * 4
+        w.rest = talking ? 0.5 + Math.random() * 1.4 : hearing ? 2 + Math.random() * 5 : 3 + Math.random() * (9 - heal * 3)
+      }
+    }
+  }
   function step(dt: number, eye: { position: Vector3; quaternion: Quaternion }, visitor: Spot | null = null) {
     guest = visitor
     let said = 0
     const used = new Array(KINDS).fill(0)
     everyone.forEach((w, n) => {
       let go = 0
+      const was = w.turn
       w.hop = Math.max(0, w.hop - dt * 1.7)
       if (w.hop > 0.9) { w.wave = 2.4; w.hop = 0.89; w.bye = null }
       w.wave = Math.max(0, w.wave - dt)
@@ -317,11 +351,13 @@ export function makePeople() {
       w.talk += ((w.speech > 0 || (w.state === 'talk' && w.voice > 0) ? 1 : 0) - w.talk) * Math.min(1, dt * 7)
       w.held += ((you ? 1 : 0) - w.held) * Math.min(1, dt * 5)
       if (w.quiet && !w.host && !w.speech && w.talk < 0.1) w.quiet = false
-      const { mesh, step, mood } = meshes[n % KINDS], y = (w.y += clamp(ground(w.x, w.z) - w.y, -dt * 2.6, dt * 2.6)) + 0.02
+      gesture(w, dt, !!you, heal, by(was, w.turn))
+      const { mesh, step, mood, way: ways } = meshes[n % KINDS], y = (w.y += clamp(ground(w.x, w.z) - w.y, -dt * 2.6, dt * 2.6)) + 0.02
       if (!inView(toWorld(w.x, w.z, y, p), 2)) return
       const i = used[n % KINDS]++
       mesh.setMatrixAt(i, stand(w.x, w.z, y, w.turn, w.size, w.size, w.size, m))
-      step.setXYZW(i, w.phase, w.walk + w.skips * w.walk, w.talk, w.seed * 0.999 + (w.skip ? 1 : 0))
+      step.setXYZW(i, w.phase, Math.max(w.walk + w.skips * w.walk, w.pivot * 0.42), w.talk, w.seed * 0.999 + (w.skip ? 1 : 0))
+      ways.setXYZW(i, w.act, w.into, w.lean, w.nod)
       mood.setXYZW(i, w.sit, clamp(w.wave * 3), w.look, w.held)
       const far = w.talk > 0.3 && !w.quiet && said < 14 ? toWorld(w.x, w.z, y + (guest ? 2.12 : 2.35) * w.size, p).distanceTo(eye.position) : 99
       if (far < 95 && !(guest && far < 5 && everyone.some((o) => o.host))) bubbles.setMatrixAt(said++, m.compose(p, q.copy(eye.quaternion), one.setScalar(clamp(w.talk * 1.2 - 0.2) * 0.52 * (guest ? clamp(far / 12, 0.34, 1) : 1))))
@@ -338,7 +374,7 @@ export function makePeople() {
     bubbles.count = said
     bubbles.visible = said > 0
     bubbles.instanceMatrix.needsUpdate = true
-    for (const [k, o] of meshes.entries()) { o.mesh.count = used[k]; o.mesh.instanceMatrix.needsUpdate = true; o.step.needsUpdate = true; o.mood.needsUpdate = true }
+    for (const [k, o] of meshes.entries()) { o.mesh.count = used[k]; o.mesh.instanceMatrix.needsUpdate = true; o.step.needsUpdate = true; o.mood.needsUpdate = true; o.way.needsUpdate = true }
   }
   return { group, step, everyone, animals, hail, speak, bye, meshes: meshes.map((o) => o.mesh), kinds: KINDS }
 }

@@ -190,7 +190,7 @@ export function makeCreatures() {
   const group = new Group(), flocks: Flock[] = [], rand = rng(61)
   const make = (kind: Species, s: Beast, n: number, size: number, scale: number, at: number, being: (i: number) => Partial<Being> & Spot) => {
     const k = { limbs: 'beast', clean: true } as const
-    const mesh = new InstancedMesh(s.build(scale), material(k), n), step = new InstancedBufferAttribute(new Float32Array(n * 4), 4), going = new InstancedBufferAttribute(new Float32Array(n * 3), 3)
+    const mesh = new InstancedMesh(s.build(scale), material({ own: 'fur', ...k }), n), step = new InstancedBufferAttribute(new Float32Array(n * 4), 4), going = new InstancedBufferAttribute(new Float32Array(n * 3), 3)
     const leaning = new InstancedBufferAttribute(new Float32Array(n * 3), 3)
     mesh.geometry.setAttribute('aLean', leaning); mesh.geometry.setAttribute('aStep', step); mesh.geometry.setAttribute('aGoing', going)
     mesh.castShadow = true

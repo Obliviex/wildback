@@ -475,6 +475,8 @@ export function makeJunk() {
       }
       return found.sort((a, b) => a[0] - b[0]).map((f) => f[1])
     },
+    /** The bits picked up most recently, at most `n`. */
+    last: (n: number) => [...taken].slice(-n).reverse(),
     /** Picks one up: it leaves the ground at once, and comes back as a thing of its own for a hand to hold. Dispose of its geometry afterwards. */
     take(id: number): Object3D {
       const b = bits[id], [n, i] = setOf.get(id)!

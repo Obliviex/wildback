@@ -1,5 +1,7 @@
 // Puts the planet together, moves the camera, and turns minutes of focus into a cleaner bay.
+import type { Feel } from '../talk.ts'
 import { Color, ConeGeometry, DirectionalLight, Group, HemisphereLight, type InstancedMesh, Mesh, MeshBasicMaterial, PCFShadowMap, PerspectiveCamera, Quaternion, Raycaster, Scene, Vector2, Vector3, WebGLRenderer } from 'three'
+import { makeBins } from './bins.ts'
 import { makeTown } from './buildings.ts'
 import { makeCreatures, RETURNS, type Species } from './creatures.ts'
 import { LEAF, makeClouds, PUFF_HIDES, makeEffects, PARTY } from './effects.ts'
@@ -35,6 +37,8 @@ type Events = {
   picked?(id: number, name: string): void
   /** On foot: the sack is too full for another bit, or was just emptied into a trash can. */
   full?(): void; emptied?(): void
+  /** On foot: a trash can opens, something lands in it, or it falls shut. */
+  can?(what: 'open' | 'drop' | 'shut'): void
   stepped?(): void; jumped?(): void
 }
 
@@ -226,7 +230,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     hand.group.visible = visit.on && !shift.moving
     if (visit.on) {
       visit.step(dt); point(clock)
-      hand.step(dt, { pace: visit.pace.now, stride: visit.pace.stride, aim: reachable?.kind === 'bit' ? 1 : 0 })
+      hand.step(dt, { pace: visit.pace.now, stride: visit.pace.stride, aim: reachable?.kind === 'bit' ? 1 : 0 }); pour(dt)
       // the view from above waits right behind you, for when you step out again
       Object.assign(cam, { x: visit.me.x, z: visit.me.z, yaw: visit.me.yaw, pitch: 0.24, dist: 15 }); Object.assign(goal, cam)
       spin.yaw = spin.pitch = roam = 0; lastTouch = clock
@@ -365,11 +369,19 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   const signs = new Group(), pointer = new ConeGeometry(0.17, 0.34, 4), gold = new MeshBasicMaterial({ color: '#ffc21f' })
   for (const _ of BINS) signs.add(new Mesh(pointer, gold))
   signs.visible = false; scene.add(signs)
+  const cans = makeBins((what) => { on.can?.(what); if (what === 'shut') visit.peer(null) }), spout = new Vector3()
+  let load: number[] = [], fallen = 0
+  scene.add(cans.group)
+  /** Drops what was picked up last into the open can, a piece at a time. */
+  const pour = (dt: number) => {
+    if (!cans.busy) return
+    for (const want = Math.ceil(hand.poured * load.length); fallen < want; fallen++) cans.drop(junk.loose.take(load[fallen]), hand.mouth(spout))
+    cans.step(dt)
+  }
   const point = (t: number) => {
-    signs.visible = visit.on && hand.full >= 0.999
+    signs.visible = visit.on && hand.full >= 0.999 && !hand.tipping
     if (signs.visible) BINS.forEach((b, i) => { const m = signs.children[i]; stand(b.x, b.z, height(b.x, b.z) + 1.75 + (still() ? 0 : Math.sin(t * 3.2 + i) * 0.09), still() ? 0 : t * 1.4).decompose(m.position, m.quaternion, m.scale); m.rotateX(Math.PI) })
   }
-  const CRUMBS = ['#c9b48f', '#8a9a7a', '#b8694f', '#d9d2c0'].map((c) => new Color(c))
   let reachable: Target | null = null
   // drawn in the nearest slice of depth, so your arm never pokes into a wall
   hand.group.traverse((o) => { if (!(o instanceof Mesh)) return; o.onBeforeRender = () => renderer.getContext().depthRange(0, 0.05); o.onAfterRender = () => renderer.getContext().depthRange(0, 1) })
@@ -378,6 +390,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     still, ground, others: life.people.everyone, stepped: () => on.stepped?.(), jumped: () => on.jumped?.(),
     aim(t, x, y) { reachable = t; on.aim?.(t, x, y) },
     seek(eye, dir) {
+      if (cans.busy) return null
       let best: Target | null = null, least = 1
       const { x: mx, z: mz } = visit.me
       const consider = (kind: Target['kind'], id: number, name: string, x: number, z: number, h: number, reach: number, loose: number, thing: unknown) => {
@@ -400,9 +413,12 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
       else if (t.kind === 'animal') { const b = t.thing as Someone; b.hop = 1; on.touched(t.name as Species); if (!still()) fx.burst(t.at.clone(), 7, 2.2, [PARTY[1], PARTY[0]], 0.12) }
       else if (t.kind === 'junk') { choose(t.thing as Junk); on.placed(work); on.touched('junk') }
       else if (t.kind === 'bin') {
-        if (hand.tipping) return
-        const top = t.at.clone()
-        hand.tip(() => { on.emptied?.(); if (!still()) fx.burst(top, 16, 1.6, CRUMBS, 0.09) })
+        if (hand.tipping || cans.busy) return
+        if (still()) { on.can?.('shut'); on.emptied?.(); return }
+        const top = cans.open(t.id, camera.position), [x, z] = fromWorld(top)
+        load = junk.loose.last(16); fallen = 0
+        visit.peer({ x, z, h: height(x, z) + 0.8 })
+        hand.tip(() => on.emptied?.())
       }
       else if (hand.tipping) return
       else if (hand.full >= 0.999) on.full?.()
@@ -525,13 +541,13 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
         shift.from(still() || far)
         visit.enter(start, to ? Math.atan2(start.x - to.x, start.z - to.z) : cam.yaw)
       },
-      leave() { if (!visit.on) return; signs.visible = false; shift.from(still()); visit.leave() },
+      leave() { if (!visit.on) return; if (cans.busy) { hand.settle(); cans.shut() } signs.visible = false; shift.from(still()); visit.leave() },
       act: visit.act,
       get centred() { return visit.centred },
       /** Lets the mouse go, so buttons can be used. */
       free: visit.free,
       /** Somebody talks for this long. */
-      say(w: Someone, seconds: number) { life.people.speak(w, seconds) },
+      say(w: Someone, seconds: number, feel?: Feel) { life.people.speak(w, seconds, feel) },
       bye(w: Someone) { if (!still()) joy.heart(toWorld(w.x, w.z, floorAt(w.x, w.z) + w.size * 2, new Vector3()), 0.3, 0.4); life.people.bye(w); hand.wave(); visit.face(null) },
       set sack(v: number) { hand.full = v },
       /** The nearest trash can: how far, and how much to turn right to face it. */

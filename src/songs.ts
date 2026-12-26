@@ -7,6 +7,7 @@ export type Song = {
   chords: [string, string]; /** Two tunes, a step of the scale for each half beat; a dot lets the last note ring. */ tunes: [string, string]
   comp: Voice; pattern: string; lead: Voice; second: Voice; pad: number; bass: number
   kick?: string; brush?: string; shake?: string; gain: number
+  /** Set when the song is a recording, not notes: where to find it. */ file?: string
 }
 const major = [0, 2, 4, 5, 7, 9, 11], minor = [0, 2, 3, 5, 7, 8, 10], dorian = [0, 2, 3, 5, 7, 9, 10], lydian = [0, 2, 4, 6, 7, 9, 11], five = [0, 2, 4, 7, 9]
 const song = (s: Partial<Song> & Pick<Song, 'id' | 'name' | 'feel' | 'bpm' | 'key' | 'chords' | 'tunes'>): Song => ({ beats: 4, swing: 0.08, mode: major, comp: 'guitar', pattern: '0 2 3 4 1 3 2 4', lead: 'marimba', second: 'flute', pad: 1, bass: 1, gain: 1, ...s })
@@ -15,6 +16,7 @@ const song = (s: Partial<Song> & Pick<Song, 'id' | 'name' | 'feel' | 'bpm' | 'ke
 export const FIRST = 'marisol'
 export const SONGS: Song[] = [
   song({ id: FIRST, name: 'Marisol Bay', feel: 'Grows as the bay heals', bpm: 82, key: 62, chords: ['', ''], tunes: ['', ''] }),
+  song({ id: 'pranksters', gain: 0.44, name: 'The Pranksters’ Plot', feel: 'Made with Suno', bpm: 100, key: 60, chords: ['', ''], tunes: ['', ''], file: new URL('./tunes/pranksters-plot.mp3', import.meta.url).href }),
   song({ id: 'cafe', gain: 1.17, name: 'Café by the Sea', feel: 'Mediterranean café, with mandolin and accordion', bpm: 100, key: 69, mode: minor, swing: 0.06, comp: 'guitar', lead: 'mandolin', second: 'accordion', pattern: '0 2 34 2 1 34 2 3', pad: 0.4, kick: 'x . . x . . x .', brush: '. . x . . . x .',
     chords: ['Am Dm E7 Am F Dm E7 Am', 'C G Am Em F C Dm E7'],
     tunes: ['4 . 4 5 4 . 2 . | 3 . . . . 2 3 . | -1 . 1 . 3 . 1 . | 2 . . . 0 . . . | 5 . 5 7 5 . 4 . | 5 . . 3 . . 2 . | 1 . 3 1 -1 . 1 . | 0 . . . . . . .',

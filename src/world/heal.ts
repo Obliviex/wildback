@@ -13,6 +13,14 @@ const map = () => {
   t.needsUpdate = true
   return t
 }
+/** 256 by 256 cells of chance, each holding its own number and those of the next cells across, down and both. */
+function grain() {
+  const S = 256, one = Array.from({ length: S * S }, (_, i) => { const v = Math.sin((i % S) * 12.99 + Math.floor(i / S) * 78.23) * 43758.5; return Math.floor((v - Math.floor(v)) * 255.99) }), px = new Uint8Array(S * S * 4), at = (x: number, y: number) => one[(y % S) * S + (x % S)]
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) px.set([at(x, y), at(x + 1, y), at(x, y + 1), at(x + 1, y + 1)], (y * S + x) * 4)
+  const t = new DataTexture(px, S, S)
+  t.needsUpdate = true
+  return t
+}
 export const uniforms = {
   uHeal: { value: map() as Texture },
   uTime: { value: 0 },
@@ -28,6 +36,7 @@ export const uniforms = {
   uLay: { value: null as Texture | null }, // ground height
   uWide: { value: null as Texture | null }, // which parts of the rest of the planet have healed
   uTall: { value: null as Texture | null }, // what stands there, and how tall, for reflections
+  uGrain: { value: grain() }, // chance, worked out ahead of time
   uLawn: { value: new Vector4(0, 0, 30, 1) }, // middle x, z, reach, how tall
 }
 export const healed = uniforms.uHeal.value as DataTexture
@@ -179,6 +188,8 @@ float wideOf(vec3 p){ p = normalize(p + vec3(0., ${R.toFixed(1)}, 0.)); return t
 float speck(vec2 p){ return fract(sin(dot(p, vec2(12.99,78.23))) * 43758.5); }
 float soft(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(speck(i),speck(i+vec2(1,0)),f.x),mix(speck(i+vec2(0,1)),speck(i+vec2(1,1)),f.x),f.y); }
 float pulseAt(vec2 q){ float d = distance(q, uPulse.xy) - uPulse.z; return exp(-d * d * .035) * uPulseSize; }`
+/** The same soft noise with its four corners read from a table in one go. Nearly every surface is painted with it, many times over. */
+const QUICK = GLSL.replace(/float soft\(vec2 p\)\{.*\}\n/, 'uniform sampler2D uGrain; float soft(vec2 p){ vec2 i = floor(p), f = p - i; f = f * f * (3. - 2. * f); vec4 v = texelFetch(uGrain, ivec2(i) & 255, 0); return mix(mix(v.x, v.y, f.x), mix(v.z, v.w, f.x), f.y); }\n')
 export const HAZE_GLSL = /* glsl */ `
 uniform vec3 uHaze; uniform float uHazeAmount;
 // Soft, sun-faded light: colours calm down a little, deep shade takes on the colour of the sky, and far things sink into the haze layer by layer.
@@ -206,6 +217,8 @@ type Kind = {
   skin?: boolean
   /** Thrown away: rusty, scratched and stained. */
   worn?: boolean
+  /** Painted finely on the thing itself. */
+  own?: keyof typeof OWN
   /** Bare rock. */
   rock?: boolean
   /** Billows, bright on top and blue underneath. */
@@ -299,6 +312,7 @@ const SKIN = /* glsl */ `
         float foot = smoothstep(1.25, .1, p.y + (b - .5) * 1.1), run = soft(vec2(p.x * 3.6, p.y * .3));
         vec3 w = base * (1. + (a - .5) * .17 + (b - .5) * .10 + (g - .5) * .07 * det) * (1. - smoothstep(.55, .82, run) * .13);
         w = mix(w, w * vec3(.77, .73, .66), foot * .8);
+        w *= 1. - .16 * smoothstep(.14, .03, fw) * smoothstep(.56, .70, soft(vec2(p.x * 5.2, p.y * .42)) * .75 + soft(vec2(p.x * 17., p.y * 1.3)) * .25); // where rain has run down
         float cd = smoothstep(.035, .01, fw); if (cd > 0.) { // brush strokes, layers of old paint, hairline cracks and small chips
           w *= 1. + cd * ((soft(p * vec2(6., 31.) + b * 4.) - .5) * .13 + (soft(p * vec2(37., 9.)) - .5) * .09 + (soft(p * 52.) - .5) * .1);
           float old = smoothstep(.60, .615, soft(p * 1.7 + 70.) * .7 + g * .3); w = mix(w, w * vec3(.93, .97, 1.03) * .95, old * cd);
@@ -332,11 +346,36 @@ const SKIN = /* glsl */ `
         float det = smoothstep(.05, .012, fw), f = fract(p.y / .088); diffuseColor.rgb = base * mix(.9, mix(.62, 1.12, f) * (1. + (speck(vec2(floor(p.y / .088), 4.)) - .5) * .1), det);
         float cf = smoothstep(.014, .004, fw); if (cf > 0.) { diffuseColor.rgb *= 1. + cf * (soft(p * vec2(9., 70.)) - .5) * .2; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.52, .44, .35), cf * .75 * smoothstep(.70, .73, soft(p * 7. + 4.) * .6 + soft(p * 27.) * .4)); } } // paint flaking off old wood
       else if (id == 8) diffuseColor.rgb = rocky(base, vAt, length(vAt + vec3(0., PLANET, 0.)) - PLANET - texture2D(uLay, townXZ(vAt) / SPAN + .5).r);
-      else { diffuseColor.rgb = base * (1. + (soft(p * 2.3) - .5) * .09); float cf = smoothstep(.02, .005, fw); if (cf > 0.) diffuseColor.rgb *= 1. + cf * ((soft(p * 19.) - .5) * .13 + (soft(p * vec2(14., 57.)) - .5) * .11); }
+      else { diffuseColor.rgb = base * (1. + (soft(p * 2.3) - .5) * .09); float cf = smoothstep(.02, .005, fw); if (cf > 0.) { diffuseColor.rgb *= 1. + cf * ((soft(p * 19.) - .5) * .2 + (soft(p * vec2(14., 57.)) - .5) * .15 + (soft(p * 88.) - .5) * .12); float nick = abs(soft(p * vec2(9., 41.) + 3.) - .5); diffuseColor.rgb *= 1. + cf * .22 * smoothstep(.02, .005, nick) * step(.55, soft(p * 6. + 12.)); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.68, .62, .56), cf * .6 * smoothstep(.62, .72, soft(p * vec2(8., 2.2) + 40.))); } }
       WORN
       // everything settles into the ground with a soft shadow
       vec2 aq = townXZ(vAt); float off = length(vAt + vec3(0., PLANET, 0.)) - PLANET - texture2D(uLay, aq / SPAN + .5).r; diffuseColor.rgb *= mix(vec3(.70, .68, .70), vec3(1.), smoothstep(-.05, .75, off)); }`
   .replaceAll('PLANET', R.toFixed(1)).replaceAll('SPAN', (PATCH * 2).toFixed(1))
+
+/** Finer things on whatever moves about, painted on the thing itself so that it moves along. */
+const OWN = {
+  cloth: /* glsl */ `
+      { vec3 o = vOwn; float fw = length(fwidth(o)), det = smoothstep(.034, .009, fw), fine = smoothstep(.0032, .0010, fw); if (det > 0.) { // clothes fold and show their weave; skin is mottled; hair falls in strands
+        vec3 b = diffuseColor.rgb; float rb = b.r / max(b.b, .004), flesh = smoothstep(1.7, 2.4, rb) * smoothstep(1.15, 1.35, b.r / max(b.g, .004)) * smoothstep(9., 6., rb), head = smoothstep(1.46, 1.52, o.y), dark = head * (1. - flesh); vec2 p = vec2(o.x + o.z * .83, o.y);
+        float fold = soft(vec2(p.x * 13. + soft(p * 5.) * 3., p.y * 4.6)) * .6 + soft(vec2(p.x * 29., p.y * 11.)) * .4; b *= 1. + det * (1. - head) * (1. - flesh) * (smoothstep(.38, .62, fold) - .5) * .30;
+        b *= 1. + det * flesh * ((soft(p * 21.) - .5) * .12 + (soft(p * 60.) - .5) * .08); b *= 1. + det * dark * (soft(vec2((o.x + o.z) * 74., o.y * 9.)) - .5) * .5;
+        if (fine > 0.) { vec2 w = p * 170., wi = floor(w), wf = abs(fract(w) - .5); b *= 1. + fine * (1. - flesh) * (1. - head) * ((mod(wi.x + wi.y, 2.) > .5 ? .045 : -.045) - .13 * smoothstep(.36, .5, max(wf.x, wf.y)) + (speck(wi) - .5) * .1); b *= 1. + fine * flesh * (speck(floor(p * 210.)) - .5) * .07; }
+        diffuseColor.rgb = b; } }`,
+  fur: /* glsl */ `
+      { vec3 o = vOwn; float fw = length(fwidth(o)), s1 = smoothstep(.030, .008, fw), s2 = smoothstep(.010, .0028, fw); if (s1 > 0.) { // short strands that lie along the body, in clumps
+        vec2 p = vec2(o.y * 1.1 + o.x * .9, o.z - o.y * .35); p.x += (soft(p * 6.) - .5) * .09; float clump = soft(vec2(p.x * 34., p.y * 9.)), hair = soft(vec2(p.x * 120., p.y * 21.));
+        diffuseColor.rgb *= 1. + s1 * ((clump - .5) * .42 + (soft(o.xz * 5. + o.y * 4.) - .5) * .16) + s2 * (hair - .5) * .46; } }`,
+  hand: /* glsl */ `
+      { vec3 o = vOwn; vec2 p = vec2(o.x + o.y * .7, o.z - o.y * .5); vec3 b = diffuseColor.rgb; float rb = b.r / max(b.b, .004), flesh = smoothstep(1.7, 2.4, rb) * smoothstep(1.15, 1.35, b.r / max(b.g, .004));
+        float pore = soft(p * 420.), crease = abs(soft(p * vec2(85., 190.)) - .5); b *= 1. + flesh * ((soft(p * 46.) - .5) * .16 + (pore - .5) * .13 - .13 * smoothstep(.05, .01, crease)); // skin: blotches, pores and fine creases
+        float nick = abs(soft(p * vec2(60., 330.) + 7.) - .5); b *= 1. + (1. - flesh) * ((soft(p * 70. + 5.) - .5) * .24 + (pore - .5) * .14 + .3 * smoothstep(.02, .004, nick) * step(.5, soft(p * 38.))); diffuseColor.rgb = b; }`,
+  sack: /* glsl */ `
+      { vec3 o = vOwn; vec2 p = vec2(atan(o.x, o.z) * .16, o.y); vec2 w = p * 210. + (vec2(soft(p * 40.), soft(p * 40. + 9.)) - .5) * .9, wi = floor(w), wf = abs(fract(w) - .5); // coarse sackcloth, stained near the bottom
+        diffuseColor.rgb *= 1. + (mod(wi.x + wi.y, 2.) > .5 ? .09 : -.09) + (speck(wi) - .5) * .16 - .3 * smoothstep(.34, .5, max(wf.x, wf.y)); diffuseColor.rgb *= 1. + (soft(p * 24.) - .5) * .34; diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.66, .58, .48), smoothstep(.5, .66, soft(p * 15. + 3.) - o.y * .5) * .7); }`,
+  leaf: /* glsl */ `
+      { vec3 o = vOwn; float fw = length(fwidth(o)), s1 = smoothstep(.06, .015, fw), s2 = smoothstep(.014, .004, fw); if (s1 > 0.) { // veins, spots and a leaf that has begun to dry
+        vec2 p = vec2(o.x + o.z * .8, o.y); float spot = soft(p * 11.); diffuseColor.rgb *= 1. + s1 * (spot - .5) * .36 + s2 * ((soft(vec2(p.x * 90., p.y * 17.)) - .5) * .4 - .3 * step(.9, speck(floor(p * 60.)))); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.55, 1.2, .7), s1 * .5 * smoothstep(.64, .74, soft(o.xz * 5. + o.y * 6.))); } }`,
+}
 
 /** The shady middle of a tree reads as leaves too: overlapping sprigs, lit at their tips, with dark gaps between them. */
 const LEAFAGE = /* glsl */ `
@@ -351,6 +390,7 @@ function patch(m: Material, k: Kind) {
     const attrs = (k.skin ? 'attribute vec3 aSurf; varying vec3 vSurf;\n' : '') + (k.lawn ? 'attribute vec4 aSeed;\n' : '') + (k.grows === 'plant' ? 'attribute float aStart;\n' : '') + (k.limbs ? (k.limbs === 'person' ? BODY : BEAST) : '')
     let body = '#include <begin_vertex>\n#ifdef USE_INSTANCING\nvec2 rootXZ = townXZ((modelMatrix * instanceMatrix * vec4(0.,0.,0.,1.)).xyz);\n#else\nvec2 rootXZ = townXZ((modelMatrix * vec4(position,1.)).xyz);\n#endif\n'
     if (k.skin) body += 'vSurf = aSurf;\n'
+    if (k.own) body += 'vOwn = position;\n'
     if (k.limbs === 'beast') body += 'transformed = beast(transformed);\n'
     if (k.limbs === 'person') body += 'transformed = pose(transformed);\n'
     if (k.grows === 'plant') body += `float g = clamp((healOf(rootXZ) - aStart) / .22, 0., 1.); float gb = g - 1.; g = g <= 0. ? 0. : 1. + 2.9 * gb * gb * gb + 1.9 * gb * gb;
@@ -374,11 +414,11 @@ function patch(m: Material, k: Kind) {
         vec3 transformed = vec3(lq.x / lr * sin(la), cos(la), lq.y / lr * sin(la)) * (${R.toFixed(1)} + texture2D(uLay, luv).r - .04 + lv.y); transformed.y -= ${R.toFixed(1)};
         vColor.rgb = lp.rgb * (1. + color.r * vec3(.2, .24, .3) + (aSeed.w - .5) * .1);\n`
     }
-    s.vertexShader = s.vertexShader.replace('void main() {', `${GLSL}\n${attrs}varying vec3 vAt;\nvoid main() {`)
+    s.vertexShader = s.vertexShader.replace('void main() {', `${QUICK}\n${attrs}varying vec3 vAt;${k.own ? ' varying vec3 vOwn;' : ''}\nvoid main() {`)
       .replace('#include <begin_vertex>', body)
       .replace('#include <project_vertex>', '#include <project_vertex>\nvec4 atW = vec4(transformed, 1.);\n#ifdef USE_INSTANCING\natW = instanceMatrix * atW;\n#endif\nvAt = (modelMatrix * atW).xyz;')
     if (m instanceof MeshDepthMaterial) return
-    s.fragmentShader = s.fragmentShader.replace('void main() {', `${GLSL}\n${HAZE_GLSL}\n${k.skin || k.rock ? CLOSE : ''}\nvarying vec3 vAt;\nvoid main() {`)
+    s.fragmentShader = s.fragmentShader.replace('void main() {', `${QUICK}\n${HAZE_GLSL}\n${k.skin || k.rock ? CLOSE : ''}\nvarying vec3 vAt;\nvoid main() {`)
       .replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb = hazed(gl_FragColor.rgb, length(vViewPosition));\n#include <tonemapping_fragment>')
     if (k.skin) s.fragmentShader = s.fragmentShader.replace('void main() {', 'varying vec3 vSurf;\nvoid main() {')
     // light falls in two clear tones, and shade leans cool, like gouache
@@ -398,6 +438,7 @@ function patch(m: Material, k: Kind) {
       vec3 grim = mix(diffuseColor.rgb, vec3(lum) * vec3(1.04, .9, .74), .74) * mix(.42, .68, stain);
       diffuseColor.rgb = mix(grim, diffuseColor.rgb, hl); }`)
     if (k.skin) s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>\n${SKIN.replace('WORN', k.worn ? 'if (id != 5) diffuseColor.rgb = worn(diffuseColor.rgb, p, id == 0);' : '')}`)
+    if (k.own) s.fragmentShader = s.fragmentShader.replace('void main() {', 'varying vec3 vOwn;\nvoid main() {').replace('#include <color_fragment>', `#include <color_fragment>\n${OWN[k.own]}`)
     if (k.rock) s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>\ndiffuseColor.rgb = rocky(diffuseColor.rgb, vAt, length(vAt + vec3(0., ${R.toFixed(1)}, 0.)) - ${R.toFixed(1)} - texture2D(uLay, townXZ(vAt) / ${(PATCH * 2).toFixed(1)} + .5).r);`)
     if (k.leaves && !k.fine) s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>\n${LEAFAGE}`)
     if (k.bark) s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>\n
@@ -462,6 +503,24 @@ function patch(m: Material, k: Kind) {
           sl = mix(mix(sl * mix(.58, 1., smoothstep(.008, .035, e)), sl, fine), seam, fine * smoothstep(.017, .011, ed));
         } else sl *= mix(.58, 1., smoothstep(.008, .035, e)); sl *= 1. - .14 * smoothstep(.62, .7, soft(gq * 2.1 + t * 9.));
         vec3 plain = vec3(.74, .58, .43) * (.93 + .14 * soft(gq * 1.1)); diffuseColor.rgb = mix(diffuseColor.rgb, mix(plain, sl, stones), smoothstep(.4, .6, ly.b)); }
+      float mid = smoothstep(.34, .07, gw), foul = mid > 0. ? 1. - smoothstep(.12, .55, healOf(gq) + (soft(gq * 1.3) - .5) * .16) : 0.; if (foul > .01) { // land nobody has looked after: dried mud, spilt oil, rubble and scraps, until it heals
+        float paved = max(ly.g, ly.b), soil = foul * (1. - smoothstep(.2, .6, paved)), dry = smoothstep(.75, 1.3, ly.r), big = soft(gq * .42 + 80.), grime = soft(gq * 1.15 + 61.) * .62 + soft(gq * 4.3 + 3.) * .38; vec3 g = diffuseColor.rgb;
+        g *= 1. + foul * mid * ((big - .5) * .42 + (grime - .5) * .5); g = mix(g, g * vec3(.70, .64, .60), foul * mid * smoothstep(.54, .62, grime) * .7);
+        float od = soft(gq * .62 + 140.) * .7 + soft(gq * 2.6 + 9.) * .3, oil = smoothstep(.645, .67, od), rim = smoothstep(.615, .645, od) * (1. - oil); g = mix(g, g * .34 + vec3(.012, .013, .02) * (1. + 2. * soft(gq * 3.)), oil * foul * mid * .85); g *= 1. - rim * foul * mid * .26; // spilt oil soaking in
+        if (close > 0.) {
+          float mud = soil * dry * smoothstep(.43, .55, soft(gq * .36 + 24.)) * (1. - oil); if (mud > 0.) { // mud that dried, cracked into plates and curled up at the edges
+            vec2 q = gq * 3.1 + (vec2(soft(gq * 2.3), soft(gq * 2.3 + 11.)) - .5) * 1.1, i = floor(q), f = fract(q), way = vec2(0.); float d1 = 9., d2 = 9., tone = 0.;
+            for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) { vec2 o = vec2(float(x), float(y)), w = o + .1 + .8 * vec2(speck(i + o + 51.), speck(i + o + 57.)) - f; float d = dot(w, w); if (d < d1) { d2 = d1; d1 = d; way = w; tone = speck(i + o + 3.3); } else if (d < d2) d2 = d; }
+            float gap = sqrt(d2) - sqrt(d1) + (soft(gq * 23.) - .5) * .07, deep = smoothstep(.085, .03, gap), edge = smoothstep(.24, .09, gap) * (1. - deep); g *= 1. + mud * close * ((tone - .5) * .26 + edge * (.12 + .5 * dot(normalize(way + 1e-4), vec2(-.5, -.86)) * .5)); g = mix(g, g * .32, deep * mud * close); }
+          for (int n = 0; n < 2; n++) { // rubble in two sizes: lit on one side, with a shadow on the other
+            float z = n > 0 ? 9.5 : 3.6, few = n > 0 ? .62 : .72; vec2 c = floor(gq * z), f = fract(gq * z) - .5 - (vec2(speck(c + 71.), speck(c + 73.)) - .5) * .42; float k = speck(c + 77.), a = speck(c + 79.) * 6.283, r = .13 + .17 * speck(c + 83.); vec2 s = vec2(cos(a) * f.x + sin(a) * f.y, (cos(a) * f.y - sin(a) * f.x) * (1.2 + .5 * k)); float edge = max(length(s), max(abs(s.x) * 1.05, abs(s.y + s.x * .4) * 1.12)), here = step(few, k) * (n > 0 ? fine : close) * foul * mix(1., .5, paved) * smoothstep(.36, .5, soft(gq * .8 + 31.));
+            g *= 1. - .5 * here * smoothstep(r * 1.45, r * .8, length(f - vec2(.05, .08))); vec3 rock = mix(vec3(.36, .31, .27), vec3(.60, .53, .45), speck(c + 89.)); if (speck(c + 97.) > .8) rock = vec3(.46, .22, .14); g = mix(g, rock * (.78 + .6 * smoothstep(.12, -.14, f.y + f.x * .6)) * (.86 + .28 * soft(gq * 60.)), here * smoothstep(r, r * .84, edge)); }
+          { vec2 c = floor(gq * 2.7), f = (fract(gq * 2.7) - .5 - (vec2(speck(c + 101.), speck(c + 103.)) - .5) * .5) / 2.7; float k = speck(c + 107.), a = speck(c + 109.) * 6.283, kind = speck(c + 113.); vec2 s = vec2(cos(a) * f.x + sin(a) * f.y, cos(a) * f.y - sin(a) * f.x), h = kind < .4 ? vec2(.05, .034) : kind < .7 ? vec2(.026, .007) : vec2(.032, .026); s += (soft(gq * 26.) - .5) * .016; if (kind >= .7) s.x += s.y * .8; // trodden paper, cigarette ends and bits of plastic
+            float in_ = smoothstep(.004, -.002, max(abs(s.x) - h.x, abs(s.y) - h.y)), here = step(.66, k) * close * foul; vec3 bit = kind < .4 ? vec3(.66, .62, .54) * (.8 + .34 * smoothstep(.45, .55, soft(s * 60. + k * 40.))) : kind < .7 ? (s.x > .008 ? vec3(.62, .37, .16) : vec3(.72, .69, .62)) : mix(vec3(.20, .36, .40), vec3(.56, .20, .16), step(.5, speck(c + 127.)));
+            g *= 1. - .34 * here * smoothstep(.012, -.004, max(abs(s.x - .004) - h.x, abs(s.y - .006) - h.y)); g = mix(g, bit, in_ * here * .9); }
+          g *= 1. + foul * fine * ((soft(gq * 31.) - .5) * .34 + (speck(floor(gq * 95.)) - .5) * .2);
+        }
+        diffuseColor.rgb = g; }
       diffuseColor.rgb *= mix(vec3(1.), vec3(.60, .60, .66), smoothstep(0., 1., ly.a) * .75);`)
     if (k.cloud) s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_end>', '').replace('#include <opaque_fragment>', `
       { vec3 cu = normalize(vAt + vec3(0., ${R.toFixed(1)}, 0.)), cn = normalize((vec4(normalize(vNormal), 0.) * viewMatrix).xyz); float high = dot(cn, cu), sun = 0.;

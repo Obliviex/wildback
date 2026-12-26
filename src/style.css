@@ -208,7 +208,7 @@ kbd { font: 600 14px/1 var(--round); background: #eef3f5; border-radius: 8px; pa
 .speech header { display: flex; align-items: baseline; gap: 10px } .speech header b { font: 600 22px/1 var(--round) } .speech header span { font-size: 14px; color: var(--soft) }
 .speech p { margin: 0; font-size: 19px; line-height: 1.4; min-height: 2.8em; user-select: text } .speech p span { animation: word .25s backwards }
 @keyframes word { from { opacity: 0; transform: translateY(5px) } }
-.replies { display: grid; gap: 8px } .replies .plain { justify-content: flex-start; font-size: 16px; line-height: 1.25; text-align: left } .replies kbd { min-width: 0; padding: 4px 8px; background: #fff }
+.replies { display: grid; gap: 8px } .replies.many { grid-template-columns: 1fr 1fr } @media (max-width: 560px) { .replies.many { grid-template-columns: 1fr } } .replies .plain { justify-content: flex-start; font-size: 16px; line-height: 1.25; text-align: left; white-space: normal } .replies kbd { min-width: 0; padding: 4px 8px; background: #fff }
 .walking:has(.speech) #dock, .walking:has(.speech) .strollbar, .walking:has(.speech) .fullbag, .walking:has(.speech) .dot { visibility: hidden }
 .calm .reach i, .calm .speech p span { animation: none }
 #toasts { transition: top .3s } .walking #toasts { top: 104px }
@@ -221,6 +221,8 @@ kbd { font: 600 14px/1 var(--round); background: #eef3f5; border-radius: 8px; pa
 @media (hover: none) { .replies kbd { display: none } }
 
 /* a new version is ready */
+.fresh:hover, .fresh:active { background: var(--sun) } .fresh:not(:disabled) { animation: nudge 2.6s ease-in-out infinite } .fresh:hover { animation-play-state: paused } .calm .fresh { animation: none }
+@keyframes nudge { 0%, 52%, 100% { transform: none } 58% { transform: rotate(-4deg) scale(1.05) } 64% { transform: rotate(4deg) scale(1.05) } 70% { transform: rotate(-3.4deg) scale(1.05) } 76% { transform: rotate(3deg) scale(1.04) } 82% { transform: rotate(-1.8deg) scale(1.02) } 88% { transform: rotate(1deg) } }
 .fresh { margin-left: auto; min-height: 46px; border-radius: 99px; background: var(--sun); box-shadow: 0 4px 0 var(--sun-deep), 0 10px 20px #0002; display: flex; align-items: center; gap: 8px; white-space: nowrap }
 
 /* a few choices side by side */

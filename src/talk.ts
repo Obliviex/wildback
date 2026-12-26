@@ -1,16 +1,22 @@
 // What the people of a city have to say. It depends on how far their city has healed, what you have done, and whether you have met.
-export type Place = { city: string; next: string | null; heal: number /* 0..1 */; cleared: number; left: number; litter: number /* bits you picked up here */; mode: 'idle' | 'focus' | 'paused' | 'break'; home: string[] /* animals that came back */ }
-export type Line = { text: string; replies: { say: string; then: Line | null }[] }
+import { ASK, DREAMS, KID_DREAMS, KID_NATURES, KID_STORIES, KID_TOPICS, MORE_NAMES, NATURES, STORIES, TOPICS, WORK, type Topic } from './lives.ts'
 
-const NAMES = ['Remy', 'Noor', 'Sasha', 'Ari', 'Kai', 'Marlow', 'Indra', 'Robin', 'Jun', 'Nico', 'Amari', 'Billie', 'Charlie', 'Dara', 'Ellis', 'Frankie', 'Gabi', 'Harper', 'Imani', 'Jules', 'Kiran', 'Lou', 'Mika', 'Nima', 'Ollie', 'Paz', 'Quinn', 'Rio', 'Sam', 'Toni', 'Uma', 'Vale', 'Wren', 'Yael', 'Zuri', 'Bo', 'Cleo', 'Dev', 'Emery', 'Lupe', 'Teo']
+export type Place = { city: string; next: string | null; heal: number /* 0..1 */; cleared: number; left: number; litter: number /* bits you picked up here */; mode: 'idle' | 'focus' | 'paused' | 'break'; home: string[] /* animals that came back */ }
+/** `then` works out what they answer once you have said it, so a talk can go anywhere. */
+export type Line = { text: string; replies: { say: string; then: (() => Line) | null }[] }
+
+const NAMES = ['Remy', 'Noor', 'Sasha', 'Ari', 'Kai', 'Marlow', 'Indra', 'Robin', 'Jun', 'Nico', 'Amari', 'Billie', 'Charlie', 'Dara', 'Ellis', 'Frankie', 'Gabi', 'Harper', 'Imani', 'Jules', 'Kiran', 'Lou', 'Mika', 'Nima', 'Ollie', 'Paz', 'Quinn', 'Rio', 'Sam', 'Toni', 'Uma', 'Vale', 'Wren', 'Yael', 'Zuri', 'Bo', 'Cleo', 'Dev', 'Emery', 'Lupe', 'Teo', ...MORE_NAMES]
 const JOBS = ['baker', 'fisher', 'gardener', 'teacher', 'boat builder', 'postal worker', 'beekeeper', 'potter', 'bookseller', 'nurse', 'painter', 'clock mender', 'cook', 'tailor', 'bird watcher', 'lighthouse keeper', 'carpenter', 'music teacher', 'florist', 'ferry pilot']
 const KID_JOBS = ['shell collector', 'kite flyer', 'tree climber', 'frog finder', 'puddle jumper', 'bug expert', 'future vet', 'map maker', 'skateboarder', 'football captain']
 
 /** Steady shuffling: the same numbers always give the same answer. */
-const mixed = (a: number, b: number) => { let h = Math.imul(Math.floor(a * 1e6) ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 1, 0xc2b2ae35); h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d); h = Math.imul(h ^ (h >>> 12), 0x297a2d39); return (h ^ (h >>> 15)) >>> 0 }
-export function who(seed: number, kid: boolean): { name: string; job: string } {
-  const jobs = kid ? KID_JOBS : JOBS
-  return { name: NAMES[mixed(seed, 1) % NAMES.length], job: jobs[mixed(seed, 2) % jobs.length] }
+const mixed = (a: number, b: number) => { let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 1, 0xc2b2ae35); h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d); h = Math.imul(h ^ (h >>> 12), 0x297a2d39); return (h ^ (h >>> 15)) >>> 0 }
+const townOf = (city: string) => { let h = 7; for (const c of city) h = (h * 31 + c.charCodeAt(0)) % 100003; return h }
+const KID_EVERY = 7, nth = (id: number, kid: boolean) => (kid ? Math.floor(id / KID_EVERY) : id - Math.floor((id + KID_EVERY - 4) / KID_EVERY)) // counting grown-ups and children apart
+/** Everybody in a city has a name of their own, and nobody shares a life story until the stories run out. `id` is their number among the people of the city. */
+export function who(id: number, kid: boolean, city: string): { name: string; job: string } {
+  const h = townOf(city), n = nth(id, kid), jobs = kid ? KID_JOBS : JOBS
+  return { name: NAMES[(id * 29 + h) % NAMES.length], job: jobs[(n * 7 + h) % jobs.length] }
 }
 
 /** A reply, what they answer, and perhaps one more exchange. */
@@ -104,7 +110,7 @@ add(0, 1, 'adult', 'Back again? It is good to see a face I know.', [['How are yo
 add(0, 1, 'kid', "It's you again! I knew you'd come back. I told my shoe.", [['Your shoe?', "It's a good listener. It has a tongue, though."], BYE])
 
 const fill = (text: string, seed: number, kid: boolean, p: Place, met: number) => {
-  const { name, job } = who(seed, kid), animals = p.home.length ? p.home[mixed(seed, met + 40) % p.home.length].toLowerCase() : ''
+  const { name, job } = who(seed, kid, p.city), animals = p.home.length ? p.home[mixed(seed, met + 40) % p.home.length].toLowerCase() : ''
   return text.replaceAll('{name}', name).replaceAll('{job}', job).replaceAll('{city}', p.city).replaceAll('{next}', p.next ?? '').replaceAll('{cleared}', `${p.cleared}`).replaceAll('{left}', `${p.left}`).replaceAll('{litter}', `${p.litter}`).replaceAll('{animals}', animals)
 }
 const words = (o: Opening) => o.text + JSON.stringify(o.replies)
@@ -113,21 +119,83 @@ const fits = (o: Opening, p: Place) => { const t = words(o); return p.heal >= o.
 
 /** What each person said last, and what was heard lately from anybody, so nothing comes twice in a row. */
 const last = new Map<string, { met: number; o: Opening }>(), heard: Opening[] = []
-export function chat(seed: number, kid: boolean, place: Place, met: number): Line {
-  const key = `${place.city}|${seed}`, before = last.get(key), mine = list.filter((o) => (o.who === 'kid') === kid && fits(o, place))
+/** What each person has told you already, and at which meeting, so they pick up where you left off. */
+const told = new Map<string, Map<string, number>>()
+/** The last person who gave you a view on something, so you can bring it up with the next. */
+const views = new Map<string, { view: number; name: string; key: string }>()
+
+export function chat(id: number, kid: boolean, place: Place, met: number): Line {
+  const key = `${place.city}|${id}`, before = last.get(key), mine = list.filter((o) => (o.who === 'kid') === kid && fits(o, place)), me = townOf(place.city) + id * 131
   let o = before?.met === met && mine.includes(before.o) ? before.o : undefined
   if (!o) {
     // strangers introduce themselves; if you are in the middle of something they usually mention that
     let some = mine.filter((o) => !!o.first === (met === 0) && o !== before?.o)
     const now = some.filter((o) => o.mode)
-    if (now.length && mixed(seed, met + 7) % 2) some = now
+    if (now.length && mixed(me, met + 7) % 2) some = now
     if (!some.length) some = mine.filter((o) => o !== before?.o)
     const fresh = some.filter((o) => !heard.includes(o)), from = fresh.length ? fresh : some
-    o = from[mixed(seed, met + 100) % from.length]
+    o = from[mixed(me, met + 100) % from.length]
     last.set(key, { met, o })
     heard.push(o); if (heard.length > 5) heard.shift()
   }
-  const say = (t: string) => fill(t, seed, kid, place, met)
-  const replies = (r: Reply[]): Line['replies'] => r.map(([s, answer, more]) => ({ say: say(s), then: answer ? { text: say(answer), replies: more ? replies(more) : [{ say: 'Bye for now', then: null }] } : null }))
-  return { text: say(o.text), replies: replies(o.replies) }
+  const say = (t: string) => fill(t, id, kid, place, met), n = nth(id, kid), h = townOf(place.city), { name, job } = who(id, kid, place.city)
+  const pick = <T,>(from: T[], salt: number) => from[mixed(me, salt + met * 31) % from.length]
+  const nature = kid ? KID_NATURES[(n * 2 + h) % KID_NATURES.length] : NATURES[(n * 5 + h + Math.floor(n / 6)) % NATURES.length], story = kid ? KID_STORIES[(n * 5 + h) % KID_STORIES.length] : STORIES[(n * 13 + h) % STORIES.length]
+  const dream = (kid ? KID_DREAMS : DREAMS)[(n * 5 + h) % (kid ? KID_DREAMS : DREAMS).length], topics = kid ? KID_TOPICS : TOPICS
+  const known = told.get(key) ?? new Map<string, number>(); told.set(key, known)
+  const patience = nature.long[0] + (mixed(me, met + 900) % (nature.long[1] - nature.long[0] + 1))
+
+  type Choice = Line['replies'][number]
+  const line = (text: string, replies: Choice[]): Line => ({ text: say(text), replies })
+  const goodbye = (salt: number): Choice => ({ say: pick(ASK.bye, salt), then: null })
+  /** Where the talk can go from here. `left` is how many more things they have time for, and `done` is what has come up already. */
+  function next(left: number, done: string[], most = 4): Choice[] {
+    const at = done.length * 17
+    if (left <= 0) return [{ say: pick(ASK.nice, at), then: () => line(pick(nature.bye, at + 1), [goodbye(at + 2)]) }, { say: 'One more question?', then: () => line(pick(nature.last, at + 3), [goodbye(at + 4)]) }, goodbye(at + 2)]
+    const old = (k: string) => (known.get(k) ?? met) < met, open = ['story', 'work', 'dream', 'how', ...topics.map((_, i) => `t${i}`)].filter((k) => !done.includes(k) && !old(k))
+    // their story early on, and never more than two questions about what they think
+    const rank = (k: string) => (mixed(me, at + 50 + [...k].reduce((s, c) => s * 7 + c.charCodeAt(0), 0)) % 1000) - (k === 'story' ? 550 : 0)
+    let asked = 0
+    const some = open.sort((a, b) => rank(a) - rank(b)).filter((k) => k[0] !== 't' || asked++ < 2).slice(0, most)
+    return [...some.map((k) => about(k, left - 1, [...done, k])), goodbye(at + 2)]
+  }
+  function about(k: string, left: number, done: string[]): Choice {
+    const at = done.length * 17 + 5, on = (say: string, then: () => Line): Choice => ({ say, then: () => { known.set(k, met); return then() } })
+    if (k === 'how') return on(pick(ASK.how, at), () => line(pick(nature.how, at), next(left, done)))
+    if (k === 'work') return on(pick(ASK.work, at), () => line(WORK[job][0], [{ say: pick(ASK.secret, at), then: () => line(WORK[job][1], next(left, done)) }, ...next(left, done, 2)]))
+    if (k === 'dream') return on(pick(ASK.dream, at), () => line(dream[0], [{ say: pick(ASK.more, at), then: () => line(dream[1], next(left, done)) }, ...next(left, done, 2)]))
+    if (k === 'story') {
+      const [open, a, b, end] = story, after = (): Choice[] => (end ? [{ say: pick(ASK.end, at), then: () => line(end, next(left, done)) }, ...next(left, done, 2)] : next(left, done))
+      return on(pick(kid ? ASK.story.slice(0, 2) : ASK.story, at), () => line(open, [a, b].map(([ask, answer]) => ({ say: ask, then: () => line(answer, after()) }))))
+    }
+    const topic: Topic = topics[Number(k.slice(1))], v = mixed(me, 300 + Number(k.slice(1))) % topic.views.length, [view, why] = topic.views[v], id2 = `${kid}${k}`
+    return on(topic.ask, () => {
+      const was = views.get(id2), other = was && was.view !== v && was.key !== key ? was.name : null
+      if (!was || was.key !== key) views.set(id2, other || !was ? { view: v, name, key } : was)
+      const answer = (from: string[], salt: number) => () => line(pick(from, at + salt).replaceAll('{other}', other ?? ''), next(left, done))
+      return line(view, [
+        { say: pick(ASK.why, at), then: () => line(why, [{ say: pick(ASK.yes, at), then: answer(nature.yes, 1) }, { say: pick(ASK.no, at), then: answer(nature.no, 2) }, ...next(left, done, 1)]) },
+        { say: pick(ASK.yes, at + 3), then: answer(nature.yes, 1) }, { say: pick(ASK.no, at + 3), then: answer(nature.no, 2) },
+        ...(other ? [{ say: `${other} sees it differently`, then: answer(nature.other, 4) }] : []), goodbye(at)])
+    })
+  }
+  const busy = o.mode === 'focus'
+  const replies = (r: Reply[], top = false): Choice[] => {
+    const own: Choice[] = r.map(([s, answer, more]) => ({ say: say(s), then: answer ? () => line(answer, more ? replies(more) : next(busy ? 1 : patience, [])) : null }))
+    return top && !busy ? [...own, ...next(patience, [], 2).slice(0, -1)] : own // or go straight to what you want to know
+  }
+  return line(o.text, replies(o.replies, true))
+}
+
+/** How somebody holds themselves while they say this. The numbers are the gestures in people.ts. */
+export type Feel = 'think' | 'hips' | 'shrug' | 'heart' | 'point' | 'laugh' | 'cross' | 'clap' | 'talk'
+export function feelOf(text: string): Feel {
+  if (/\bHa!|High five|Hooray|Wonderful|YES|KNEW/.test(text)) return /YES|Hooray|High five/.test(text) ? 'clap' : 'laugh'
+  if (/^(Hmph|Wrong|Right\.|Fine\.)/.test(text)) return 'cross'
+  if (/^(Hm|Mm|Perhaps|Maybe|Interesting|Honestly)|^\.\.\./.test(text)) return 'think'
+  if (/nobody|Who knew|No idea|don't know|Why choose|either\b|who knows/i.test(text)) return 'shrug'
+  if (/over there|that way|up there|Look at|Look for|two streets|across the/i.test(text)) return 'point'
+  if (/thank|love|miss(ed)? |mother|grand|heart|cry|sorry|kind/i.test(text)) return 'heart'
+  if (/^(Well|Good|I trust|I need|I fixed)/.test(text)) return 'hips'
+  return 'talk'
 }
