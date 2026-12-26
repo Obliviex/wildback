@@ -1,5 +1,6 @@
 // Original music, played live by the app rather than from a recording. It starts sparse and dusty,
 // and more of the band joins in as the bay heals. Everything here is made from scratch in Web Audio.
+import { barsOf, degree, FIRST, partOf, settle, SONGS, voicing, type Song, type Voice } from './songs.ts'
 export type Mood = 'idle' | 'focus' | 'paused' | 'break' | 'film'
 const hz = (m: number) => 440 * 2 ** ((m - 69) / 12)
 
@@ -94,6 +95,68 @@ function shaker(k: Desk, t: number, vol: number) {
   s.connect(f).connect(g); send(k, g, 0.15, 0.35); s.start(t, Math.random() * 3, 0.12)
 }
 
+const waves = new WeakMap<BaseAudioContext, PeriodicWave>()
+function piano(k: Desk, t: number, midi: number, vol: number, pan = 0) {
+  let wave = waves.get(k.ctx)
+  if (!wave) waves.set(k.ctx, (wave = k.ctx.createPeriodicWave(new Float32Array(9), new Float32Array([0, 1, 0.42, 0.2, 0.13, 0.06, 0.04, 0.02, 0.015]))))
+  const f = k.ctx.createBiquadFilter(), g = k.ctx.createGain(), long = 3.4 - (midi - 48) * 0.035
+  f.type = 'lowpass'; f.frequency.setValueAtTime(900 + vol * 14000, t); f.frequency.exponentialRampToValueAtTime(500 + hz(midi), t + 0.9)
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + 0.006); g.gain.exponentialRampToValueAtTime(vol * 0.35, t + 0.5); g.gain.exponentialRampToValueAtTime(0.0001, t + long)
+  for (const cents of [-2.5, 2.5]) { const o = k.ctx.createOscillator(); o.setPeriodicWave(wave); o.frequency.value = hz(midi) * 2 ** (cents / 1200); o.connect(f); o.start(t); o.stop(t + long + 0.05) }
+  f.connect(g); send(k, g, 0.5, pan + (midi - 64) / 60)
+}
+function thump(k: Desk, t: number, vol: number) { tone(k, t, 120, 'sine', vol, 0.004, 0.02, 0.22, 0.04, 0, 0.38) }
+function brush(k: Desk, t: number, vol: number) {
+  const s = k.ctx.createBufferSource(), f = k.ctx.createBiquadFilter(), g = k.ctx.createGain()
+  s.buffer = noise(k.ctx); f.type = 'bandpass'; f.frequency.value = 2400; f.Q.value = 0.6
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2)
+  s.connect(f).connect(g); send(k, g, 0.35, -0.1); s.start(t, Math.random() * 3, 0.24)
+}
+/** One note on any of the band's instruments, at about the same loudness on each. */
+function sing(k: Desk, voice: Voice, t: number, midi: number, len: number, vol: number, pan = 0) {
+  if (voice === 'guitar') guitar(k, t, midi, vol * 1.5, pan)
+  else if (voice === 'harp') { guitar(k, t, midi, vol * 1.1, pan); tone(k, t, hz(midi), 'sine', vol * 0.4, 0.005, 0, 1.6, 0.8, pan) }
+  else if (voice === 'piano') piano(k, t, midi, vol, pan)
+  else if (voice === 'keys') { tone(k, t, hz(midi), 'sine', vol * 0.9, 0.006, 0.02, 1.9, 0.45, pan); tone(k, t, hz(midi) * 2, 'sine', vol * 0.16, 0.006, 0, 1, 0.4, -pan); tone(k, t, hz(midi) * 7, 'sine', vol * 0.05, 0.002, 0, 0.18, 0.4, pan) }
+  else if (voice === 'marimba') marimba(k, t, midi, vol, pan)
+  else if (voice === 'kalimba') { tone(k, t, hz(midi), 'sine', vol, 0.003, 0, 1.1, 0.5, pan); tone(k, t, hz(midi) * 5.4, 'sine', vol * 0.12, 0.001, 0, 0.1, 0.3, pan) }
+  else if (voice === 'box') { tone(k, t, hz(midi + 12), 'sine', vol * 0.7, 0.002, 0, 1.9, 1, pan); tone(k, t, hz(midi + 12) * 3.01, 'sine', vol * 0.14, 0.001, 0, 0.5, 0.8, pan) }
+  else if (voice === 'flute') flute(k, t, midi, Math.min(len, 3.2), vol * 0.5)
+  else for (const cents of [-7, 6]) tone(k, t, hz(midi) * 2 ** (cents / 1200), 'triangle', vol * 0.36, 0.22, Math.max(0.1, len - 0.3), 0.9, 0.9, pan + cents / 40)
+}
+const score = new Map<string, string[][]>()
+/** The tokens of a line of music, bar by bar. */
+const read = (line: string) => { let r = score.get(line); if (!r) score.set(line, (r = line.split('|').map((b) => b.trim().split(/\s+/)))); return r }
+
+export const barTime = (s: Song) => (60 / s.bpm) * s.beats
+/** Plays one bar of any song. */
+export function playSong(k: Desk, s: Song, bar: number, t: number, heal: number, mood: Mood) {
+  if (s.id === FIRST) return playBar(k, bar, t, heal, mood)
+  const step = 30 / s.bpm, quiet = mood === 'focus' || mood === 'paused', steps = s.beats * 2, part = partOf(s, bar), b = part === 'B' || part === 'o' ? 1 : 0, last = bar === barsOf(s) - 1
+  const at = (i: number) => t + i * step + (i % 2 ? step * s.swing : 0) + Math.random() * 0.01, human = () => 0.88 + Math.random() * 0.24
+  const names = s.chords[b].split(' '), notes = voicing(last ? s.chords[1].split(' ').at(-2)! : names[bar % 8]), opening = bar < 4
+  const home = last ? voicing(names[0]) : notes
+  for (const [i, n] of home.slice(1, 5).entries()) for (const cents of [-5, 6]) tone(k, t, hz(n) * 2 ** (cents / 1200), 'triangle', 0.011 * s.pad, Math.min(1.1, step * 2), step * (steps - 3), 1.9, 0.8, (i - 1.5) * 0.4)
+  if (last) { home.forEach((n, i) => sing(k, s.comp, t + i * 0.09, n, 4, 0.13)); sing(k, s.lead, t + 0.55, degree(s, s.mode.length), 4, 0.12, 0.2); return step * steps }
+  if (!opening || bar % 2 === 0) tone(k, t, hz(notes[0]), 'sine', 0.12 * s.bass, 0.02, step * 1.4, 1, 0.08)
+  if (!opening && s.beats === 4) tone(k, at(4), hz(notes[0] + (bar % 4 === 3 ? 7 : 0)), 'sine', 0.075 * s.bass, 0.02, step, 0.8, 0.08)
+  s.pattern.split(' ').forEach((token, i) => { if (token !== '.') [...token].forEach((n, j) => sing(k, s.comp, at(i) + j * 0.012, notes[Number(n)], step * 2, (i === 0 ? 0.12 : 0.08) / Math.sqrt(token.length) * human(), -0.2 + Number(n) * 0.08)) })
+  if (part === 'A' || part === 'B') {
+    const line = read(s.tunes[b])[bar % 8], n = Math.floor(bar / 8), lead = n > 3 && n % 2 ? s.second : s.lead
+    line.forEach((token, i) => {
+      if (token === '.') return
+      const next = line.findIndex((x, j) => j > i && x !== '.'), long = (next < 0 ? steps : next) - i, strong = i % (s.beats === 3 ? 6 : 4) === 0
+      const note = settle(degree(s, Number(token)), notes, strong, long)
+      sing(k, lead, at(i), note, long * step, 0.15 * (quiet ? 0.62 : 1) * human(), 0.18)
+    })
+  }
+  if (!opening) {
+    const hit = (line: string | undefined, f: (i: number) => void) => line?.split(' ').forEach((x, i) => { if (x === 'x') f(i) })
+    hit(s.kick, (i) => thump(k, at(i), quiet ? 0.13 : 0.19)); hit(s.brush, (i) => brush(k, at(i), (quiet ? 0.03 : 0.05) * human())); hit(s.shake, (i) => shaker(k, at(i), (i % 2 ? 0.012 : 0.02) * (quiet ? 0.7 : 1)))
+  }
+  return step * steps
+}
+
 /** Writes and plays one bar. `heal` runs from 0 to 1. Returns how long the bar lasts. */
 export function playBar(k: Desk, bar: number, t: number, heal: number, mood: Mood) {
   const verse = Math.floor(bar / 8), name = SONG[verse % SONG.length][bar % 8], notes = CHORDS[name], quiet = mood === 'focus' || mood === 'paused', step = BEAT / 2
@@ -125,7 +188,7 @@ export function playBar(k: Desk, bar: number, t: number, heal: number, mood: Moo
 
 export function makeSound() {
   let ctx: AudioContext | undefined, desk!: Desk, sfx!: Desk, tuneGain!: GainNode, muffle!: BiquadFilterNode, sfxGain!: GainNode, sea!: GainNode, seaTone!: BiquadFilterNode
-  let volume = 0.6, sounds = true, mood: Mood = 'idle', heal = 0, bar = 0, next = 0, away = false, nextBird = 0, lastPop = 0
+  let volume = 0.6, sounds = true, mood: Mood = 'idle', heal = 0, bar = 0, next = 0, song = SONGS[0], repeat = false, told: (s: Song) => void = () => {}, room!: Desk, bus: GainNode[] = [], away = false, nextBird = 0, lastPop = 0
   const level = () => (away && (mood === 'idle' || mood === 'paused') || mood === 'film' ? 0 : volume * volume * (mood === 'focus' ? 0.75 : 1))
   const glide = (p: AudioParam, v: number, time = 0.8) => { p.cancelScheduledValues(ctx!.currentTime); p.setTargetAtTime(v, ctx!.currentTime, time / 3) }
   function mixdown() {
@@ -145,7 +208,7 @@ export function makeSound() {
     limit.connect(ctx.destination)
     tuneGain = ctx.createGain(); tuneGain.gain.value = 0; muffle = ctx.createBiquadFilter(); muffle.type = 'lowpass'; muffle.connect(tuneGain).connect(limit)
     sfxGain = ctx.createGain(); sfxGain.connect(limit)
-    desk = makeDesk(ctx, muffle); sfx = makeDesk(ctx, sfxGain)
+    room = makeDesk(ctx, muffle); stage(); sfx = makeDesk(ctx, sfxGain)
     // waves on the beach
     const s = ctx.createBufferSource(), lfo = ctx.createOscillator(), depth = ctx.createGain(), swell = ctx.createGain()
     s.buffer = noise(ctx); s.loop = true
@@ -157,12 +220,30 @@ export function makeSound() {
     mixdown()
     setInterval(conduct, 400)
   }
+  /** Each song plays into a bus of its own, so that it can be faded out when you pick another. */
+  function stage() {
+    const old = bus
+    old.forEach((g) => glide(g.gain, 0, 0.5)); setTimeout(() => old.forEach((g) => g.disconnect()), 2500)
+    const dry = ctx!.createGain(), wet = ctx!.createGain()
+    dry.gain.value = wet.gain.value = song.gain
+    dry.connect(room.dry); wet.connect(room.wet)
+    bus = [dry, wet]; desk = { ctx: ctx!, dry, wet }
+  }
+  function choose(id: string, now = true) {
+    const s = SONGS.find((o) => o.id === id)
+    if (!s) return
+    song = s; bar = 0
+    if (ctx) { if (now) { stage(); next = ctx.currentTime + 0.45 } else { const g = ctx.createGain(), w = ctx.createGain(); g.gain.value = w.gain.value = s.gain; g.connect(room.dry); w.connect(room.wet); const old = bus; setTimeout(() => old.forEach((o) => o.disconnect()), 12000); bus = [g, w]; desk = { ctx, dry: g, wet: w } } }
+    told(s)
+  }
+  const after = (by: number) => SONGS[(SONGS.indexOf(song) + by + SONGS.length) % SONGS.length].id
   function conduct() {
     if (!ctx || ctx.state !== 'running') return
     if (next < ctx.currentTime) next = ctx.currentTime + 0.15 // woke from sleep
     while (next < ctx.currentTime + 2.6) { // far enough ahead to survive a hidden window's slow timers
-      if (level() > 0) playBar(desk, bar, next, heal, mood)
-      bar++; next += BEAT * 4
+      if (level() > 0) { playSong(desk, song, bar, next, heal, mood); bar++ }
+      next += barTime(song)
+      if (bar >= barsOf(song)) { next += 3.5; choose(repeat ? song.id : after(1), false) } // a breath between songs
     }
     if (sounds && !away && heal > 0.2 && ctx.currentTime > nextBird) {
       nextBird = ctx.currentTime + 4 + Math.random() * (mood === 'focus' ? 26 : 9)
@@ -192,6 +273,9 @@ export function makeSound() {
   const play = (f: (t: number) => void) => { if (sounds && ctx?.state === 'running') f(ctx.currentTime + 0.01) }
   return {
     wake, drone,
+    /** Picks a song by its id and starts it from the top. */
+    choose: (id: string) => choose(id), skip: (by: number) => choose(after(by)),
+    get song() { return song }, set repeat(v: boolean) { repeat = v }, set onSong(f: (s: Song) => void) { told = f },
     boom: () => play((t) => { tone(sfx, t, 72, 'sine', 0.42, 0.01, 0.05, 1.8, 0.7, 0, 0.55) }),
     set(o: { volume?: number; sounds?: boolean; mood?: Mood; heal?: number; away?: boolean }) {
       volume = o.volume ?? volume; sounds = o.sounds ?? sounds; mood = o.mood ?? mood; heal = o.heal ?? heal; away = o.away ?? away

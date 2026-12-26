@@ -1,10 +1,11 @@
 import '@fontsource-variable/fredoka'
 import '@fontsource-variable/nunito'
 import './style.css'
-import { BookOpen, Check, ChevronsLeftRight, Globe, Layers, Minus, Music, Pause, Play, Plus, Settings, Square, Trash2, X } from 'lucide'
+import { BookOpen, Check, ChevronsLeftRight, Globe, Layers, Minus, Music, Pause, Play, Plus, Settings, SkipForward, Square, Trash2, X } from 'lucide'
 import { $, duration, h, plural, svg } from './dom.ts'
 import { playFilm, SHOTS } from './film.ts'
 import { makeSound } from './music.ts'
+import { SONGS } from './songs.ts'
 import { LITTER, dayKey, lastWeek, load, save, streak, travel, type Pad } from './store.ts'
 import { makeStroll } from './stroll.ts'
 import { makeUpdates } from './update.ts'
@@ -283,11 +284,20 @@ function toggleRow(label: string, note: string, on: boolean, set: (v: boolean) =
   box.addEventListener('change', () => { set(box.checked); save(data); sound.click() })
   return h('label', { class: 'row' }, h('span', {}, label, h('small', {}, note)), box)
 }
+let songChanged = () => {}
 function openSound() {
   sound.wake()
   const range = h('input', { type: 'range', min: 0, max: 100, value: Math.round(data.music * 100), 'aria-label': 'Music volume' })
-  range.addEventListener('input', () => { data.music = Number(range.value) / 100; sound.set({ volume: data.music }); save(data) })
-  panel('Music and sound', h('label', { class: 'row' }, h('span', {}, 'Music', h('small', {}, 'It grows fuller as the bay heals')), range),
+  range.addEventListener('input', () => { data.music = Number(range.value) / 100; sound.set({ volume: data.music }); save(data); mark() })
+  const pick = (go: () => void) => { if (!data.music) { data.music = 0.6; range.value = '60'; sound.set({ volume: data.music }) } go(); save(data); mark() }
+  const songs = SONGS.map((s) => h('button', { type: 'button', class: 'song', onclick: () => pick(() => sound.choose(s.id)) }, h('i', { class: 'bars', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), h('span', {}, s.name, h('small', {}, s.feel))))
+  const list = h('div', { class: 'songs', role: 'group', 'aria-label': 'Songs' }, ...songs)
+  const mark = () => songs.forEach((b, i) => { const on = SONGS[i].id === sound.song.id; b.setAttribute('aria-pressed', String(on)); b.classList.toggle('silent', !data.music) })
+  songChanged = () => { if (list.isConnected) mark() }
+  mark(); setTimeout(() => { list.scrollTop = Math.max(0, songs[SONGS.indexOf(sound.song)].offsetTop - list.offsetTop - 80) })
+  panel('Music and sound', h('label', { class: 'row' }, h('span', {}, 'Music', h('small', {}, `${SONGS.length} songs, all written for Wildback`)), range),
+    list, h('button', { class: 'plain wide', type: 'button', onclick: () => { pick(() => sound.skip(1)); list.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' }) } }, svg(SkipForward), 'Next song'),
+    toggleRow('Repeat this song', 'Otherwise the next one follows', data.repeat, (v) => { data.repeat = sound.repeat = v }),
     toggleRow('Sounds', 'Waves, birds, pops and the finish', data.sounds, (v) => { data.sounds = v; sound.set({ sounds: v }) }))
 }
 /** How many pictures a second to draw, with what it reaches right now. */
@@ -401,6 +411,8 @@ if (query.has('minutes')) { world.load([]); while (data.bay.cleared.length < Mat
 startWindows()
 if (data.planet.healed) world.healedCities = data.planet.healed
 sound.set({ volume: data.music, sounds: data.sounds, heal: heal() })
+sound.choose(data.song); sound.repeat = data.repeat
+sound.onSong = (s) => { data.song = s.id; save(data); songChanged() }
 if (window.desktop) sound.wake()
 if (data.seen) settleIn(true)
 else { refreshTop(); void film() }

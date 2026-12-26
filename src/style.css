@@ -232,3 +232,15 @@ kbd { font: 600 14px/1 var(--round); background: #eef3f5; border-radius: 8px; pa
 .notice { display: flex; align-items: center; gap: 12px; margin: 0 6px 8px; padding: 10px 10px 10px 14px; border-radius: 14px; background: #fff0c9; font: 600 15px/1.35 var(--text) }
 .notice[hidden] { display: none }
 .notice span { flex: 1 } .notice .plain { background: #fff }
+
+/* the song list */
+.songs { display: grid; gap: 4px; max-height: 292px; overflow-y: auto; margin: 12px 0; padding: 6px; border-radius: 20px; background: #eef3f5 }
+.song { display: flex; align-items: center; gap: 12px; flex: none; min-height: 54px; padding: 8px 14px; border: 0; border-radius: 15px; background: none; color: var(--ink); text-align: left; font: 500 17px/1.2 var(--round); cursor: pointer }
+.song small { display: block; margin-top: 2px; font: 600 14px/1.3 var(--text); color: var(--soft) }
+.song:hover { background: #ffffffa0 } .song[aria-pressed='true'] { background: #fff }
+.bars { display: flex; align-items: flex-end; gap: 3px; width: 18px; height: 18px } .bars i { flex: 1; height: 4px; border-radius: 2px; background: #b9c8d0 }
+.song[aria-pressed='true'] .bars i { background: #3a86a8; height: 100%; transform-origin: bottom; animation: bars .9s ease-in-out infinite alternate }
+.song[aria-pressed='true'] .bars i:nth-child(2) { animation-delay: -.5s } .song[aria-pressed='true'] .bars i:nth-child(3) { animation-delay: -.25s }
+.song.silent .bars i, .calm .song .bars i { animation-play-state: paused !important }
+@keyframes bars { from { transform: scaleY(.3) } to { transform: scaleY(1) } }
+.panel .wide { width: 100% }
