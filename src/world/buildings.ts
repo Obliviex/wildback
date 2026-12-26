@@ -5,7 +5,7 @@ import { material } from './heal.ts'
 import { BRIDGES, CHURCH, FACTORY, HOUSES, LIGHTHOUSE, OBSTACLES, PIERS, PLAZA, RIG, RUIN, TOWERS, TURBINES, blocked, GIFT, nearPier, roadDistance, type Spot } from './layout.ts'
 import { plan } from './plan.ts'
 import { Shape } from './shape.ts'
-import { Builder, darker, flats, house, lantern, pane, round, steps, tiled, type Pot } from './houses.ts'
+import { Builder, DROP, banner, darker, flats, house, lantern, pane, round, steps, tiled, type Pot } from './houses.ts'
 
 export type Bed = Spot & { h: number; size: number; kind: 'bush' | 'tree' | 'flowers' | 'ivy'; start: number }
 export const BEDS: Bed[] = []
@@ -72,7 +72,7 @@ export function makeTown() {
       f.box('#4a3d3c', [0, 10.6, 0.03], [1.1, 1.3, 0.06]); for (let k = 0; k < 6; k++) f.box(TRIM[0], [0, 10.05 + k * 0.22, 0.09], [1.1, 0.06, 0.16], [0.5, 0, 0])
       s.add(circle(), '#fffdf4', [0, 15, 0.18], [1.6, 1.6, 0.12]).ring(TRIM[0], [0, 15, 0.22], 1.62, 0.13, [0, 0, 0], 6, 28)
       for (let k = 0; k < 12; k++) f.box('#3a4152', [Math.sin(k * 0.5236) * 1.32, 15 + Math.cos(k * 0.5236) * 1.32, 0.25], [k % 3 ? 0.06 : 0.11, k % 3 ? 0.17 : 0.3, 0.04], [0, 0, -k * 0.5236])
-      s.box('#3a4152', [0, 15.45, 0.28], [0.13, 1.1, 0.05]).box('#3a4152', [0.32, 15.12, 0.28], [0.8, 0.13, 0.05], [0, 0, 0.35]).ball('#e8c25a', [0, 15, 0.3], [0.12, 0.12, 0.06])
+      s.ball('#e8c25a', [0, 15, 0.3], [0.12, 0.12, 0.06])
       town.wall(i * Math.PI / 2, 3.5); s.as('wood').box(TRIM[0], [0, 0.6, 0.05], [1.4, 1.5, 0.12]).as('plain').box(look.ledge, [0, 1.4, 0.12], [1.9, 0.18, 0.4])
       for (const x of [-1, 1]) f.ball(look.ledge, [x * 3.2, 1.78, -0.3], [0.26, 0.26, 0.26])
     }
@@ -102,6 +102,7 @@ export function makeTown() {
     for (let i = 0; i < 7; i++) s.box(stone[i % 3], [1 + i * 1.05, 0.8 + (5.2 - i * 0.66) * 0.4, 1.5 - i * 0.16], [1.12, 5.4 - i * 0.66 + r() * 0.9, 1])
     for (let i = 0; i < 5; i++) s.box(stone[(i + 2) % 3], [-1.4 + i * 1.1, 1.2, -5.4], [1.15, 4.6 - i * 0.5 + r(), 0.9])
     s.box(stone[1], [-4, 1.4, -3.6], [1, 4.4, 3.6])
+    banner(town, -2, 10.4, 0, 4, ['#a85a4a', '#cda65c'], 2.1); s.as('stone')
     // a long broken curtain wall runs along the hilltop to a stump of a second tower
     for (let i = 0; i < 15; i++) { const top = 4.6 + (i > 5 && i < 9 ? -2.2 : 0) + r() * 0.5; s.box(stone[i % 3], [-5 - i * 0.98, top / 2 - 2.4, -5.2 + Math.sin(i * 0.3) * 0.6], [1.02, top + 5, 1.1]); if (i % 2) s.box(stone[(i + 1) % 3], [-5 - i * 0.98, top + 0.5, -5.2 + Math.sin(i * 0.3) * 0.6], [0.66, 0.9, 1.1]) }
     s.box(stone[2], [-20.5, 1.4, -5], [3.6, 13, 3.6]).box('#7d5a57', [-20.5, 5.2, -3.18], [0.8, 1.6, 0.1])
@@ -148,11 +149,14 @@ export function makeTown() {
   for (const y of [11.75, 12.1]) f.ring('#fffaf0', [0, y, 0], 1.47, 0.03, [Math.PI / 2, 0, 0], 4, 24)
   town.wall(0.5, 1.68); arch(town, 0, 1.5, 0.8, 1.7, '#3b7dbd'); town.wall(0.5, 1.3); pane(town, 0, 5.6, 0.5, 0.8, '#fff', 'none'); town.wall(0.5, 1.12); pane(town, 0, 8.4, 0.45, 0.7, '#fff', 'none'); town.wall(2.6, 1.3); pane(town, 0, 5.9, 0.5, 0.8, '#fff', 'none')
 
+  town.front(); banner(town, 0, 14.05, 0, 2.3, ['#a85a4a', '#efe6d2', '#a85a4a'], 1.35)
+
   // plaza fountain, benches and lamps
   town.at(stand(PLAZA.x, PLAZA.z, height(PLAZA.x, PLAZA.z), 0))
   s.as('stone').tube('#ecdcbd', [0, 0.08, 0], 2.45, 0.3, 2.4, 24).tube('#f3e4c6', [0, 0.42, 0], 1.95, 0.7, 1.9, 24).as('plain').ring('#fff3dd', [0, 0.8, 0], 1.92, 0.13, [Math.PI / 2, 0, 0], 6, 28)
   s.tube('#62c9d6', [0, 0.7, 0], 1.8, 0.12, 1.8, 24).tube('#fff3dd', [0, 0.95, 0], 0.42, 0.5, 0.3, 12).tube('#fff3dd', [0, 1.5, 0], 0.2, 0.8, 0.26, 12).ball('#fff3dd', [0, 1.35, 0], [0.3, 0.18, 0.3]).tube('#fff3dd', [0, 1.98, 0], 0.3, 0.3, 1, 20).ring('#fff3dd', [0, 2.13, 0], 0.98, 0.07, [Math.PI / 2, 0, 0], 6, 24).tube('#62c9d6', [0, 2.12, 0], 0.93, 0.06, 0.93, 20).tube('#fff3dd', [0, 2.4, 0], 0.13, 0.6, 0.08, 10).ball('#fff3dd', [0, 2.76, 0], [0.16, 0.2, 0.16])
-  for (let i = 0; i < 6; i++) { const a = i * 1.047, c = Math.cos(a), n = Math.sin(a); f.tube('#c9f0f2', [c * 1.13, 1.5, n * 1.13], 0.05, 1.3, 0.03, 6).tube('#eafcfb', [c * 1.13, 0.79, n * 1.13], 0.24, 0.03, 0.24, 10).ball('#e0c9a0', [c * 1.98, 0.42, n * 1.98], [0.14, 0.14, 0.14]) }
+  for (let i = 0; i < 6; i++) { const a = i * 1.047, c = Math.cos(a), n = Math.sin(a); for (let k = 0; k < 6; k++) town.breeze.solid(new IcosahedronGeometry(1, 0).scale(0.034, 0.085, 0.034).translate(c * 0.98, 2.1, n * 0.98), k % 2 ? '#e4f8f8' : '#a9dfe6', () => [c * 0.34, 0.15, n * 0.34, DROP + k / 6 + i * 0.09]); f.tube('#eafcfb', [c * 1.13, 0.79, n * 1.13], 0.24, 0.03, 0.24, 10).ball('#e0c9a0', [c * 1.98, 0.42, n * 1.98], [0.14, 0.14, 0.14]) }
+  for (let i = 0; i < 15; i++) { const a = i * 2.4; town.breeze.solid(new IcosahedronGeometry(1, 0).scale(0.035, 0.05, 0.035).translate(0, 2.9, 0), i % 3 ? '#e4f8f8' : '#a9dfe6', () => [Math.cos(a) * 0.62, 1.62, Math.sin(a) * 0.62, DROP + i / 15]) }
   for (let i = 0; i < 4; i++) { const a = i * 1.571 + 0.78; bench(s, Math.cos(a) * 4.4, Math.sin(a) * 4.4, -a - Math.PI / 2); BENCHES.push({ x: PLAZA.x + Math.cos(a) * 4.4, z: PLAZA.z + Math.sin(a) * 4.4, turn: -a - Math.PI / 2 }) }
   for (let x = -70; x < 64; x += 8) {
     const z = coast(x) - 10.3
@@ -177,7 +181,7 @@ export function makeTown() {
     post.forEach(([x, z], i) => {
       s.tube('#3d5f5a', [x, 2.2, z], 0.05, 4.8, 0.03, 7).tube('#3d5f5a', [x, 0.2, z], 0.1, 0.5, 0.06, 7).ball('#e8c25a', [x, 4.65, z], [0.06, 0.06, 0.06])
       const [u, w] = post[(i + 2) % 6], n = 20, face = Math.atan2(-(w - z), u - x)
-      for (let k = 0; k <= n; k++) { const t = k / n, sag = 4.5 - Math.sin(t * Math.PI) * 0.9; s.add(flag(), flags[(k + i) % 5], [x + (u - x) * t, sag, z + (w - z) * t], [1, 1, 1], [0, face, 0]); if (k) { const q = (k - 0.5) / n, s0 = 4.5 - Math.sin(((k - 1) / n) * Math.PI) * 0.9, len = Math.hypot(u - x, w - z) / n; f.box('#fff6e6', [x + (u - x) * q, (sag + s0) / 2, z + (w - z) * q], [len, 0.014, 0.014], [0, face, Math.atan2(sag - s0, len)]) } }
+      for (let k = 0; k <= n; k++) { const t = k / n, sag = 4.5 - Math.sin(t * Math.PI) * 0.9; town.breeze.solid(flag().rotateY(face).translate(x + (u - x) * t, sag, z + (w - z) * t), flags[(k + i) % 5], (_, y) => { const d = Math.max(0, sag - y); return [Math.sin(face) * d * 0.5, d * 0.12, Math.cos(face) * d * 0.5, k * 0.55 + i * 2] }); if (k) { const q = (k - 0.5) / n, s0 = 4.5 - Math.sin(((k - 1) / n) * Math.PI) * 0.9, len = Math.hypot(u - x, w - z) / n; f.box('#fff6e6', [x + (u - x) * q, (sag + s0) / 2, z + (w - z) * q], [len, 0.014, 0.014], [0, face, Math.atan2(sag - s0, len)]) } }
     })
   }
 
@@ -214,11 +218,13 @@ export function makeTown() {
     town.wall(Math.PI, 1); s.as('wood').box(paint, [0.5, 0.88, 0.05], [0.86, 1.72, 0.08]).as('plain'); pane(town, -0.62, 1.15, 0.6, 0.66, paint, 'none'); lantern(town, 0.5, 1.98)
     town.wall(Math.PI / 2, 1.3); pane(town, 0, 1.2, 0.7, 0.7, paint, 'open'); town.wall(-Math.PI / 2, 1.3)
     f.ring('#fffaf0', [0, 1.2, 0.08], 0.34, 0.1, [0, 0, 0], 7, 18); for (let q = 0; q < 4; q++) f.box('#e2574c', [Math.cos(q * 1.571) * 0.34, 1.2 + Math.sin(q * 1.571) * 0.34, 0.08], [0.23, 0.2, 0.23], [0, 0, q * 1.571])
-    town.front(); f.as('wood'); for (const [x, y, z, a] of [[-2.2, 0.26, 0.6, 0.2], [-2.3, 0.74, 0.55, 0.5], [2.3, 0.26, -0.9, -0.3]]) f.box('#c99a63', [x, y, z], [0.62, 0.48, 0.5], [0, a, 0])
+    town.front(); banner(town, -2.55, 0, -1.6, 3.4, [['#5b7f96', '#efe6d2'], ['#c9a258', '#efe6d2', '#c9a258']][n % 2], 0.9)
+    f.as('wood'); for (const [x, y, z, a] of [[-2.2, 0.26, 0.6, 0.2], [-2.3, 0.74, 0.55, 0.5], [2.3, 0.26, -0.9, -0.3]]) f.box('#c99a63', [x, y, z], [0.62, 0.48, 0.5], [0, a, 0])
     f.as('plain'); for (const x of [-0.24, 0.24]) f.box('#8f6444', [2.2 + x, -0.3, 1.72], [0.07, 2.6, 0.07]); for (let q = 0; q < 6; q++) f.box('#8f6444', [2.2, 0.6 - q * 0.36, 1.72], [0.5, 0.06, 0.07])
   }
 
   group.add(town.build())
+  if (hall === 'clock') group.add(clockHands(stand(CHURCH.x, CHURCH.z, hy)))
 
   // ---- Things that are transformed as the bay heals ----
   const fy = height(FACTORY.x, FACTORY.z)
@@ -360,9 +366,22 @@ function chimneyStack() {
   for (let i = 0; i < 24; i++) b.box('#5a5250', [0, 1.6 + i * 0.46, 1.3 - (1.6 + i * 0.46) * 0.0286], [0.4, 0.04, 0.12])
   return b
 }
-/** One flag of the bunting, seen from both sides. */
+/** Hands for all four faces of the clock tower, set to the real time of day. */
+function clockHands(m: Matrix4) {
+  const group = new Group(), dark = material({ skin: true }), hand = (long: number, wide: number, z: number) => new Shape(true).box('#3a4152', [0, long * 0.42, z], [wide, long, 0.05]).box('#3a4152', [0, long * 0.8, z], [wide * 1.7, wide * 1.7, 0.045], [0, 0, 0.785]).build()
+  const small = hand(0.92, 0.13, 0.27), big = hand(1.32, 0.09, 0.32), all: { x: Mesh; hour: boolean }[] = []
+  const set = () => { const d = new Date(), min = d.getMinutes() + d.getSeconds() / 60; for (const { x, hour } of all) x.rotation.z = -(hour ? ((d.getHours() % 12) + min / 60) / 12 : min / 60) * Math.PI * 2 }
+  for (let i = 0; i < 4; i++) {
+    const face = new Group(); face.applyMatrix4(m.clone().multiply(new Matrix4().makeRotationY((i * Math.PI) / 2)).multiply(new Matrix4().makeTranslation(0, 15, 2)))
+    for (const hour of [true, false]) { const x = new Mesh(hour ? small : big, dark); x.onBeforeRender = set; all.push({ x, hour }); face.add(x) }
+    group.add(face)
+  }
+  set()
+  return group
+}
+/** One flag of the bunting, as a single layer of cloth. */
 function flag() {
-  const p = [-0.11, 0, 0.01, 0, -0.25, 0.01, 0.11, 0, 0.01, 0.11, 0, -0.01, 0, -0.25, -0.01, -0.11, 0, -0.01]
+  const p = [-0.11, 0, 0, 0, -0.25, 0, 0.11, 0, 0]
   const g = new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(p), 3))
   g.computeVertexNormals()
   return g
