@@ -1,5 +1,5 @@
 // Short-lived things: petals and sparkles, shockwaves, chimney smoke, clouds and beach balls.
-import { AdditiveBlending, Color, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Quaternion, RingGeometry, Vector3 } from 'three'
+import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Quaternion, RingGeometry, Vector3 } from 'three'
 import { R, fromWorld, height, rng, smooth, stand, toWorld } from './globe.ts'
 import { inView, material } from './heal.ts'
 import { Shape } from './shape.ts'
@@ -7,12 +7,21 @@ import { Shape } from './shape.ts'
 const HIDE = new Matrix4().makeScale(0, 0, 0), centre = new Vector3(0, -R, 0)
 type Bit = { p: Vector3; v: Vector3; life: number; max: number; size: number; spin: number; axis: Vector3 }
 export const PARTY = ['#ffd23f', '#ff6f7d', '#6fcf5f', '#3fc1c9', '#ff9a4d', '#ffffff', '#b98cf0'].map((c) => new Color(c))
-export const LEAF = ['#8fce4e', '#c7ea6d', '#ffe27a', '#ffffff', '#ffc2d1'].map((c) => new Color(c))
+export const LEAF = ['#8a9c4e', '#a9b562', '#d3b96a', '#e9e2cf', '#d9a0a4', '#6f8448'].map((c) => new Color(c))
+
+/** A small folded leaf that comes to a point at both ends, darker along its middle. */
+function leaf() {
+  const mid = [[-0.5, 0, 0], [-0.12, 0.05, 0], [0.22, 0.04, 0], [0.5, -0.06, 0]], side = (k: number) => [[-0.5, 0, 0], [-0.16, 0.15, 0.2 * k], [0.2, 0.13, 0.15 * k], [0.5, -0.06, 0]], at: number[] = [], tone: number[] = []
+  for (const k of [-1, 1]) { const e = side(k); for (let i = 0; i < 3; i++) for (const [p, v] of [[mid[i], 0.72], [mid[i + 1], 0.72], [e[i + 1], 1], [mid[i], 0.72], [e[i + 1], 1], [e[i], 1]] as [number[], number][]) { at.push(...p); tone.push(v, v, v) } }
+  const g = new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(at), 3)).setAttribute('color', new BufferAttribute(new Float32Array(tone), 3))
+  g.computeVertexNormals()
+  return g
+}
 
 export function makeEffects() {
   const group = new Group(), N = 700
   const bits: (Bit | null)[] = Array(N).fill(null)
-  const mesh = new InstancedMesh(new Shape().ball('#ffffff', [0, 0, 0], [0.5, 0.09, 0.28]).build(), material({ clean: true }), N)
+  const mesh = new InstancedMesh(leaf(), material({ clean: true }, { side: DoubleSide }), N)
   mesh.frustumCulled = false
   for (let i = 0; i < N; i++) { mesh.setMatrixAt(i, HIDE); mesh.setColorAt(i, PARTY[0]) }
   group.add(mesh)
@@ -20,7 +29,7 @@ export function makeEffects() {
   const up = new Vector3(), q = new Quaternion(), m = new Matrix4(), s = new Vector3()
 
   const rings = Array.from({ length: 4 }, () => {
-    const r = new Mesh(new RingGeometry(0.86, 1, 72).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: '#fff6c9', transparent: true, opacity: 0, side: DoubleSide, depthWrite: false, blending: AdditiveBlending }))
+    const r = new Mesh(new RingGeometry(0.955, 1, 72).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: '#fff6c9', transparent: true, opacity: 0, side: DoubleSide, depthWrite: false, blending: AdditiveBlending }))
     r.visible = false
     group.add(r)
     return { r, t: 9, size: 1, time: 1 }
@@ -47,7 +56,7 @@ export function makeEffects() {
       for (let i = 0; i < n; i++) {
         const v = new Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(speed * (0.3 + Math.random() * 0.7)).addScaledVector(up, speed * (0.5 + Math.random() * 0.7))
         const max = 1 + Math.random() * 1.6
-        bits[next] = { p: at.clone(), v, life: 0, max, size: size * (0.6 + Math.random() * 0.8), spin: Math.random() * 9, axis: new Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize() }
+        bits[next] = { p: at.clone(), v, life: 0, max, size: size * (0.45 + Math.random() * 0.75), spin: Math.random() * 9, axis: new Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize() }
         mesh.setColorAt(next, colors[Math.floor(Math.random() * colors.length)])
         next = (next + 1) % N
       }
@@ -88,7 +97,7 @@ export function makeEffects() {
         const f = Math.min(1, o.t / o.time)
         o.r.visible = f < 1
         o.r.scale.setScalar(0.1 + o.size * (1 - (1 - f) ** 3));
-        (o.r.material as MeshBasicMaterial).opacity = (1 - f) ** 1.5 * 0.75
+        (o.r.material as MeshBasicMaterial).opacity = (1 - f) ** 1.5 * 0.4
       }
       for (let i = 0; i < 14; i++) {
         const b = balls[i]

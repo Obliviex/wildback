@@ -2,6 +2,7 @@
 // so clearing a piece of junk only has to paint a soft dot and the rest grows from there.
 import { Color, DataTexture, Frustum, InstancedMesh, LinearFilter, Matrix4, MeshDepthMaterial, MeshLambertMaterial, Quaternion, RedFormat, RepeatWrapping, Sphere, UnsignedByteType, Vector3, Vector4, type Material, type PerspectiveCamera, type MeshLambertMaterialParameters, type Texture } from 'three'
 import { PATCH, R, clamp, fromWorld, smooth } from './globe.ts'
+import { BEAST } from './beast.ts'
 import { GIFT, JUNK, PIECES } from './layout.ts'
 
 const N = 176
@@ -188,7 +189,7 @@ type Kind = {
   grows?: 'plant' | 'litter'
   sway?: number
   /** Legs, wings and tails swing around their own joint. */
-  limbs?: 'legs' | 'wings' | 'person'
+  limbs?: 'beast' | 'person'
   leaves?: boolean
   /** Loose leaves that draw back into the plant as they near this distance, where they stop being drawn. */
   fine?: number
@@ -291,12 +292,11 @@ function patch(m: Material, k: Kind) {
   m.customProgramCacheKey = () => JSON.stringify(k)
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, uniforms)
-    const attrs = (k.skin ? 'attribute vec3 aSurf; varying vec3 vSurf;\n' : '') + (k.lawn ? 'attribute vec4 aSeed;\n' : '') + (k.grows === 'plant' ? 'attribute float aStart;\n' : '') + (k.limbs ? (k.limbs === 'person' ? BODY : 'attribute vec4 aLimb; attribute vec2 aStep;\n') : '')
+    const attrs = (k.skin ? 'attribute vec3 aSurf; varying vec3 vSurf;\n' : '') + (k.lawn ? 'attribute vec4 aSeed;\n' : '') + (k.grows === 'plant' ? 'attribute float aStart;\n' : '') + (k.limbs ? (k.limbs === 'person' ? BODY : BEAST) : '')
     let body = '#include <begin_vertex>\n#ifdef USE_INSTANCING\nvec2 rootXZ = townXZ((modelMatrix * instanceMatrix * vec4(0.,0.,0.,1.)).xyz);\n#else\nvec2 rootXZ = townXZ((modelMatrix * vec4(position,1.)).xyz);\n#endif\n'
     if (k.skin) body += 'vSurf = aSurf;\n'
-    if (k.limbs === 'legs') body += 'float la = sin(aStep.x + aLimb.z) * aLimb.w * aStep.y; vec2 lp = transformed.yz - aLimb.xy; transformed.yz = aLimb.xy + vec2(lp.x * cos(la) - lp.y * sin(la), lp.x * sin(la) + lp.y * cos(la));\n'
+    if (k.limbs === 'beast') body += 'transformed = beast(transformed);\n'
     if (k.limbs === 'person') body += 'transformed = pose(transformed);\n'
-    if (k.limbs === 'wings') body += 'float la = (sin(aStep.x) * .75 + .15) * aLimb.w * aStep.y * sign(position.x); vec2 lp = transformed.xy; transformed.xy = vec2(lp.x * cos(la) - lp.y * sin(la), lp.x * sin(la) + lp.y * cos(la));\n'
     if (k.grows === 'plant') body += `float g = clamp((healOf(rootXZ) - aStart) / .22, 0., 1.); float gb = g - 1.; g = g <= 0. ? 0. : 1. + 2.9 * gb * gb * gb + 1.9 * gb * gb;
       ${m instanceof MeshDepthMaterial ? '' : 'g *= smoothstep(1.4, 3., distance(cameraPosition, (modelMatrix * instanceMatrix * vec4(0., 0., 0., 1.)).xyz)); // nothing grows right in front of the lens'}
       float pu = pulseAt(rootXZ); transformed *= max(g, 0.); transformed.y *= 1. + pu * .45; transformed.xz *= 1. - pu * .14;\n`
