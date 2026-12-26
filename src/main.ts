@@ -7,6 +7,7 @@ import { playFilm, SHOTS } from './film.ts'
 import { makeSound } from './music.ts'
 import { LITTER, dayKey, lastWeek, load, save, streak, travel, type Pad } from './store.ts'
 import { makeStroll } from './stroll.ts'
+import { makeUpdates } from './update.ts'
 import { clock, finished, idle, MINUTE, pause, remaining, resume, settle, start } from './timer.ts'
 import * as layout from './world/layout.ts'
 import { streamX } from './world/globe.ts'
@@ -84,6 +85,7 @@ const round = (label: string, icon: typeof X, go: () => void, id?: string) => h(
 let inSpace = false
 const planet = round('See the planet', Globe, () => { if (stroll.on) stroll.leave(); inSpace = !inSpace; if (inSpace) world.space(); else world.home() })
 $('#top').append(sign, h('div', { class: 'tools' }, round('Walk around', stroll.icon, () => { inSpace = false; stroll.toggle() }, 'walk'), planet, round('Before and after', ChevronsLeftRight, compare), round('Launch pads', Layers, openPads), round('Journal', BookOpen, openJournal), round('Music and sound', Music, openSound), round('Settings', Settings, openSettings)))
+const updates = makeUpdates({ toast: (words) => toast(words), click: () => sound.click(), before: () => save(data) })
 function refreshTop() {
   const n = data.bay.cleared.length
   fill.style.width = `${(n / PIECES) * 100}%`
@@ -287,6 +289,7 @@ function openSound() {
 function openSettings() {
   const { shut } = panel('Settings',
     toggleRow('Less motion', 'Swaps the big swoops and bursts for gentle changes', still(), (v) => { data.calm = v; applyCalm() }),
+    updates.row(),
     h('div', { class: 'row' }, h('span', {}, 'Opening film', h('small', {}, data.timer.phase === 'idle' ? 'See how it all began' : 'You can watch it when your session ends')), h('button', { class: 'plain', disabled: data.timer.phase !== 'idle', onclick: () => { shut(); setTimeout(() => void film(), 200) } }, 'Watch again')),
     h('div', { class: 'keys' }, h('h3', {}, 'Keys'), ...[['Space', 'Start or pause'], ['F', 'Walk around'], ['W A S D', 'Walk, once you are down there'], ['Arrows', 'Look around'], ['+  −', 'Zoom'], ['G', 'See the planet'], ['M', 'Music on or off'], ['Shift + drag', 'Move across the bay']].map(([k, v]) => h('p', {}, h('kbd', {}, k), v))))
 }

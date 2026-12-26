@@ -1,4 +1,5 @@
 // Websites that float over the bay while you focus. Only the Mac app can show them.
+import type { News } from './update.ts'
 import { AppWindow, ArrowLeft, ExternalLink, Minus, RotateCw, X } from 'lucide'
 import { $, h, svg } from './dom.ts'
 import type { Pad } from './store.ts'
@@ -10,6 +11,7 @@ export type Desktop = {
   running(on: boolean): void
   onTick(f: () => void): void
   onPopup(f: (url: string) => void): void
+  update: { status(): Promise<News | null>; check(): Promise<News | null>; install(): Promise<boolean>; onNews(f: (news: News) => void): void }
 }
 declare global { interface Window { desktop?: Desktop } }
 type WebView = HTMLElement & { goBack(): void; canGoBack(): boolean; reload(): void; getURL(): string; getTitle(): string }

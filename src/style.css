@@ -217,3 +217,6 @@ kbd { font: 600 14px/1 var(--round); background: #eef3f5; border-radius: 8px; pa
   .strollbar { gap: 10px }
 }
 @media (hover: none) { .replies kbd { display: none } }
+
+/* a new version is ready */
+.fresh { margin-left: auto; min-height: 46px; border-radius: 99px; background: var(--sun); box-shadow: 0 4px 0 var(--sun-deep), 0 10px 20px #0002; display: flex; align-items: center; gap: 8px; white-space: nowrap }

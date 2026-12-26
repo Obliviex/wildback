@@ -3,6 +3,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, session, shel
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { keepUpdated, updateAtStart } from './update.js'
 
 // Your bay is stored per address, so this one must never change.
 const ORIGIN = 'app://wildback'
@@ -100,10 +101,11 @@ function registerApps() {
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
   const show = () => { const win = home?.isDestroyed() ? null : home; if (win?.isMinimized()) win.restore(); if (win) win.show(); else createWindow() }
-  app.on('second-instance', show)
-  app.whenReady().then(() => {
+  app.on('second-instance', () => { if (home) show() })
+  app.whenReady().then(async () => {
+    if (await updateAtStart()) return
     Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { label: 'View', submenu: [{ role: 'togglefullscreen' }] }, { role: 'windowMenu' }]))
-    serveFiles(); fenceWebsites(); registerApps(); createWindow()
+    serveFiles(); fenceWebsites(); registerApps(); keepUpdated((news) => { if (home && !home.isDestroyed()) home.webContents.send('update:news', news) }, ours); createWindow()
     app.on('activate', show)
   })
   app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })
