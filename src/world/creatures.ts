@@ -1,7 +1,6 @@
 // People, animals, birds and sea life. Animals come home in groups as the bay heals.
 import { Float32BufferAttribute, Group, IcosahedronGeometry, InstancedBufferAttribute, InstancedMesh, Matrix4, Vector3, type Quaternion } from 'three'
 import { clamp, coast, height, R, rng, stand, streamX, toWorld } from './globe.ts'
-import { floorAt as ground } from './layout.ts'
 import { plan } from './plan.ts'
 import { healAt, inView, material, shadowMaterial, uniforms } from './heal.ts'
 import { BENCHES } from './buildings.ts'
