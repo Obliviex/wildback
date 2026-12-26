@@ -36,10 +36,11 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   scene.add(sun, sun.target, sky)
 
   const T0 = performance.now(), took = (n: string) => { if (import.meta.env.DEV) (globalThis as { took?: string[] }).took = [...((globalThis as { took?: string[] }).took ?? []), `${n} ${Math.round(performance.now() - T0)}`] }
-  clearLand(); mixPaints(); paintGround(); took('paint')
+  clearLand(); mixPaints()
   const lawn = makeLawn()
   const town = makeTown(); took('town')
   const plants = makePlants(); took('plants')
+  paintGround(); took('paint')
   const junk = makeJunk(), water = makeWater(), air = makeSky(), life = makeCreatures(), fx = makeEffects(), clouds = makeClouds(), cities = makeFarCities()
   took('rest'); paintTall(); took('tall')
   water.sun.copy(sunDir); air.u.uSun.value.copy(sunDir)

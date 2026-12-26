@@ -347,7 +347,28 @@ function patch(m: Material, k: Kind) {
       float fleck = step(.45, pr) * smoothstep(.26, .2, length((pf - (vec2(speck(pc + 3.), speck(pc + 5.)) - .5) * .5) * vec2(1., 1.7)) + (1. - pr) * .1) * patchy * (1. - pt.a);
       diffuseColor.rgb *= 1. + fleck * vec3(.16, .2, .26) * dabs;
       float dab = soft(gq * vec2(2.6, 1.9)) * .6 + soft(gq * 5.3) * .4, broad = soft(gq * .23);
-      diffuseColor.rgb *= 1. + (smoothstep(.56, .6, dab) * .07 - smoothstep(.4, .36, dab) * .07 + smoothstep(.54, .58, broad) * .05) * dabs; }`)
+      diffuseColor.rgb *= 1. + (smoothstep(.56, .6, dab) * .07 - smoothstep(.4, .36, dab) * .07 + smoothstep(.54, .58, broad) * .05) * dabs; }
+      vec4 ly = texture2D(uLay, (gq + (vec2(soft(gq * 5.), soft(gq * 5. + 13.)) - .5) * .16) / ${(PATCH * 2).toFixed(1)} + .5); float gw = max(fwidth(gq.x), fwidth(gq.y));
+      float bare = (1. - smoothstep(.1, .5, pt.a)) * (1. - max(ly.g, ly.b)), close = smoothstep(.12, .02, gw);
+      if (close > 0. && bare > .02) { // sand and trodden earth: grit, pebbles with a little shadow, and soft ripples
+        vec2 c = floor(gq * 5.2), f = fract(gq * 5.2) - .5, o = vec2(speck(c + 1.), speck(c + 2.)) - .5; float k = speck(c + 6.), r = .10 + .22 * speck(c + 4.), dd = length((f - o * .5) * vec2(1., 1.35));
+        float on = step(.80, k) * smoothstep(.42, .62, soft(gq * .5 + 3.));
+        diffuseColor.rgb *= 1. - .30 * on * smoothstep(r + .10, r, length((f - o * .5 + vec2(.05, .09)) * vec2(1., 1.35))) * bare * close;
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * mix(vec3(.80, .76, .74), vec3(1.22, 1.2, 1.16), speck(c + 9.)), on * smoothstep(r, r - .06, dd) * bare * close);
+        float rip = sin(gq.y * 7. + soft(gq * .9) * 9. + soft(gq * .22) * 14.); diffuseColor.rgb *= 1. + (rip * .022 + (soft(gq * 19.) - .5) * .09) * bare * close; }
+      float stones = smoothstep(.16, .03, gw);
+      if (ly.g > .02) { // cobbles, each a little different, with moss and grit between them
+        vec2 q = gq / vec2(.30, .23); q += (vec2(soft(gq * 1.6), soft(gq * 1.6 + 7.)) - .5) * .9; float rw = floor(q.y); q.x += .5 * mod(rw, 2.) + speck(vec2(rw, 2.)) * .4; vec2 c = floor(q), f = fract(q) - .5;
+        float e = length(max(abs(f) - .26, 0.)) , t = speck(c); vec3 cb = mix(diffuseColor.rgb, vec3(.46, .37, .30), .55) * mix(.80, 1.16, t); cb = mix(cb, cb * vec3(1.06, .90, .80), step(.72, speck(c + 4.)));
+        cb *= 1. - .10 * smoothstep(-.1, .3, f.y) + .10 * smoothstep(.2, -.4, f.y); vec3 gap = mix(vec3(.20, .15, .11), vec3(.20, .22, .09), smoothstep(.45, .6, soft(gq * .7)));
+        cb = mix(cb, gap, smoothstep(.13, .20, e) * .85);
+        vec3 plain = mix(diffuseColor.rgb, vec3(.42, .34, .27), .5) * (.94 + .12 * soft(gq * 1.4)); diffuseColor.rgb = mix(diffuseColor.rgb, mix(plain, cb, stones), smoothstep(.35, .65, ly.g + (soft(gq * 3.) - .5) * .35)); }
+      if (ly.b > .02) { // big worn slabs along the front and in the square
+        vec2 q = gq / vec2(.92, .62); float rw = floor(q.y); q.x += .5 * mod(rw, 2.); vec2 c = floor(q), f = fract(q); float e = min(min(f.x, 1. - f.x) * .92, min(f.y, 1. - f.y) * .62), t = speck(c);
+        vec3 sl = mix(vec3(.72, .55, .40), vec3(.80, .66, .50), t); sl = mix(sl, vec3(.66, .43, .32), step(.80, speck(c + 3.)) * .75); sl *= 1. + (soft(gq * 6.) - .5) * .12 + (soft(gq * 1.1) - .5) * .12;
+        sl *= mix(.58, 1., smoothstep(.008, .035, e)); sl *= 1. - .14 * smoothstep(.62, .7, soft(gq * 2.1 + t * 9.));
+        vec3 plain = vec3(.74, .58, .43) * (.93 + .14 * soft(gq * 1.1)); diffuseColor.rgb = mix(diffuseColor.rgb, mix(plain, sl, stones), smoothstep(.4, .6, ly.b)); }
+      diffuseColor.rgb *= mix(vec3(1.), vec3(.60, .60, .66), smoothstep(0., 1., ly.a) * .75);`)
     // leaves are lit as one soft round canopy, not as hundreds of flat cards
     if (k.grows === 'plant' || k.lawn) s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;')
   }

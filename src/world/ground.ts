@@ -17,7 +17,8 @@ export function mixPaints() {
 }
 
 const c2 = new Color()
-export function groundColor(x: number, z: number, h: number, out = new Color()) {
+/** `road` can be handed in when it is already known, which saves most of the work. */
+export function groundColor(x: number, z: number, h: number, out = new Color(), road?: number) {
   const d = coast(x) - z, n = noise(x * 0.11 + 40 + plan.shift, 1, z * 0.11 + 40), fine = noise(x * 0.5, 7, z * 0.5)
   out.copy(GRASS[0]).lerp(GRASS[1], smooth(0.4, 0.75, n)).lerp(GRASS[2], smooth(0.6, 0.95, fine) * 0.5)
   // gold on the open slopes, olive green where there is water and shade
@@ -27,10 +28,10 @@ export function groundColor(x: number, z: number, h: number, out = new Color()) 
     out.lerp(SAND, smooth(10.5, 8.5, d + (n - 0.5) * 3))
     out.lerp(WET, smooth(1.6, -0.5, d))
     if (plan.islet && d < 0) out.lerp(ROCK, smooth(-0.4, 0.5, h))
-    const road = roadDistance(x, z)
+    road ??= roadDistance(x, z)
     if (road < 3) out.lerp(PATH, smooth(1.75, 1.25, road + (fine - 0.5) * 0.5))
     const p = Math.hypot(x - PLAZA.x, z - PLAZA.z)
-    if (p < 8) out.lerp(PLAZA_C, smooth(PLAZA.r + 0.3, PLAZA.r - 0.3, p)).lerp(PATH, p < PLAZA.r && Math.floor(p / 1.3) % 2 ? 0.6 : 0)
+    if (p < 8) out.lerp(PLAZA_C, smooth(PLAZA.r + 0.3, PLAZA.r - 0.3, p))
     out.lerp(BED, smooth(2.6, 1.8, Math.abs(x - streamX(z))) * smooth(-2, 4, d))
   } else out.lerp(SAND, smooth(1.6, 0.4, h))
   if (h > 2.2) { // orange clay shows where the land is steep
