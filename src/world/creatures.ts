@@ -1,10 +1,11 @@
 // People, animals, birds and sea life. Animals come home in groups as the bay heals.
-import { CatmullRomCurve3, TubeGeometry, BufferAttribute, BufferGeometry, DoubleSide, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Vector3, type Quaternion } from 'three'
+import { Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Vector3, type Quaternion } from 'three'
 import { clamp, coast, height, R, rng, stand, streamX, toWorld } from './globe.ts'
 import { plan } from './plan.ts'
-import { inView, material, shadowMaterial, uniforms } from './heal.ts'
-import { blocked, LIGHTHOUSE, nearPier, PLAZA, type Spot } from './layout.ts'
-import { Shape } from './shape.ts'
+import { healAt, inView, material, shadowMaterial, uniforms } from './heal.ts'
+import { BENCHES } from './buildings.ts'
+import { blocked, JUNK, LIGHTHOUSE, nearPier, OBSTACLES, PLAZA, type Spot } from './layout.ts'
+import { Beast, type Gait, type Ring } from './beast.ts'
 import { makePeople } from './people.ts'
 import { TREES } from './plants.ts'
 
@@ -16,154 +17,191 @@ export const RETURNS: { kind: Species; at: number; name: string }[] = [
   { kind: 'duck', at: 145, name: 'Ducks' }, { kind: 'heron', at: 155, name: 'Herons' }, { kind: 'dolphin', at: 165, name: 'Dolphins' }, { kind: 'flamingo', at: 180, name: 'Flamingos' }, { kind: 'whale', at: 200, name: 'A whale' },
 ]
 
-const leg = (s: Shape, color: string, x: number, y: number, z: number, r: number, h: number, phase: number, amp = 0.6, foot = color) => {
-  s.limb = [y, z, phase, amp]
-  s.tube(color, [x, y - h / 2, z], r * 0.75, h, r, 7).ball(foot, [x, y - h, z + r * 0.4], [r * 0.95, r * 0.6, r * 1.3])
-  s.limb = [0, 0, 0, 0]
-}
-const legs = (s: Shape, color: string, x: number, y: number, z0: number, z1: number, r: number, h: number, foot?: string, amp?: number) => {
-  leg(s, color, x, y, z0, r, h, 0, amp, foot); leg(s, color, -x, y, z0, r, h, Math.PI, amp, foot); leg(s, color, x, y, z1, r, h, Math.PI, amp, foot); leg(s, color, -x, y, z1, r, h, 0, amp, foot)
-}
-const eyes = (s: Shape, x: number, y: number, z: number, r: number) => s.ball('#2a2430', [x, y, z], [r, r * 1.15, r]).ball('#2a2430', [-x, y, z], [r, r * 1.15, r]).ball('#ffffff', [x * 1.08, y + r * 0.4, z + r * 0.7], [r * 0.32, r * 0.32, r * 0.32]).ball('#ffffff', [-x * 0.92, y + r * 0.4, z + r * 0.7], [r * 0.32, r * 0.32, r * 0.32])
-function wing(s: Shape, color: string, tip: string, span: number, chord: number) {
-  for (const k of [-1, 1]) {
-    const p = [0.08, 0, chord, span * 0.55, 0.05, chord * 0.7, span * 0.5, 0.03, -chord * 0.7, 0.08, 0, chord, span * 0.5, 0.03, -chord * 0.7, 0.08, 0, -chord * 0.7]
-    const q = [span * 0.55, 0.05, chord * 0.7, span, 0, -chord * 0.35, span * 0.5, 0.03, -chord * 0.7]
-    s.limb = [0, 0, 0, 1]
-    for (const [pts, c] of [[p, color], [q, tip]] as const) {
-      const g = new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(pts.map((v, i) => (i % 3 ? v : v * k))), 3))
-      g.setAttribute('normal', new BufferAttribute(new Float32Array(pts.map((_, i) => (i % 3 === 1 ? 1 : 0))), 3))
-      s.add(g, c)
-    }
-    s.limb = [0, 0, 0, 0]
-  }
-}
+const eyes = (b: Beast, x: number, y: number, z: number, r: number, color = '#241c20') => b.pair((s) => { b.ball(color, x * s, y, z, r * 0.7, r, r, 6); b.ball('#fff8ee', x * s + s * r * 0.45, y + r * 0.45, z + r * 0.4, r * 0.26, r * 0.26, r * 0.26, 4) })
+/** An ear like a folded leaf, from its root to its tip. */
+const ears = (b: Beast, out: string, inside: string, x: number, y: number, z: number, dx: number, dy: number, dz: number, wide: number) => b.pair((s) => { b.ear(s); const at = (t: number, w: number): Ring => [s * (x + dx * t), y + dy * t, z + dz * t, wide * w, wide * w * 0.32]; b.loft((up) => (up > 0.3 ? inside : out), [at(0, 0.55), at(0.35, 1), at(0.7, 0.72), at(1, 0.06)], 8, 2) }).head()
+const WALK = (stride: number, lift: number): Gait => ({ stride, duty: 0.63, lift }), TROT = (stride: number, lift: number): Gait => ({ stride, duty: 0.48, lift }), BOUND = (stride: number, lift: number): Gait => ({ stride, duty: 0.34, lift })
+/** When each foot lands, in turns: hind left, front left, hind right, front right. */
+const FOUR = [0, 0.75, 0.5, 0.25], PAIRS = [0, 0.5, 0.5, 0], LEAP = [0, 0.45, 0.06, 0.52]
 
-const models: Record<Species, () => Shape> = {
-  rabbit() {
-    const s = new Shape(), a = '#c99a6b', b = '#f8ead6'
-    s.ball(a, [0, 0.42, -0.08], [0.3, 0.32, 0.44]).ball(b, [0, 0.33, 0.08], [0.24, 0.22, 0.3]).ball(a, [0, 0.78, 0.36], [0.23, 0.22, 0.25]).ball(b, [0, 0.71, 0.53], [0.13, 0.1, 0.1]).ball('#e88a8f', [0, 0.76, 0.62], [0.04, 0.03, 0.03]).ball('#ffffff', [0, 0.44, -0.53], [0.14, 0.14, 0.13])
-    for (const x of [-0.1, 0.1]) s.ball(a, [x, 1.17, 0.27], [0.075, 0.3, 0.06], [-0.18, 0, -x * 1.6]).ball('#f3b3ab', [x, 1.17, 0.315], [0.04, 0.22, 0.03], [-0.18, 0, -x * 1.6])
-    eyes(s, 0.17, 0.83, 0.5, 0.05); legs(s, a, 0.16, 0.24, 0.24, -0.26, 0.09, 0.19, b)
-    return s
+export const models: Record<Species, () => Beast> = {
+  deer() {
+    const b = new Beast(), a = '#a8683f', d = '#7d4a30', w = '#efdcc0', k = '#3a2a26', g = WALK(0.8, 0.13)
+    const fur = (up: number, t: number) => (up < -0.72 ? w : t < 0.13 && Math.abs(up) < 0.75 ? w : up > 0.86 ? d : a)
+    b.loft(fur, [[0, 0.8, -0.49, 0.03, 0.05], [0, 0.8, -0.45, 0.1, 0.125], [0, 0.795, -0.34, 0.148, 0.168], [0, 0.775, -0.12, 0.142, 0.158], [0, 0.755, 0.1, 0.15, 0.18], [0, 0.775, 0.28, 0.13, 0.18], [0, 0.82, 0.4, 0.085, 0.13], [0, 0.85, 0.45, 0.04, 0.07]], 14)
+    b.feed(1.1, 0.5).neck([0.84, 0.34], [1.27, 0.55])
+    b.loft((up) => (up < -0.8 ? w : a), [[0, 0.8, 0.3, 0.09, 0.15], [0, 0.93, 0.4, 0.078, 0.12], [0, 1.09, 0.49, 0.058, 0.083], [0, 1.24, 0.545, 0.052, 0.066]], 11)
+    b.head().loft((up, t) => (t > 0.86 ? k : up < -0.45 && t > 0.35 ? w : up > 0.75 ? d : a), [[0, 1.27, 0.49, 0.03, 0.035], [0, 1.28, 0.535, 0.062, 0.066], [0, 1.268, 0.61, 0.06, 0.06], [0, 1.243, 0.69, 0.038, 0.041], [0, 1.226, 0.765, 0.034, 0.033], [0, 1.222, 0.8, 0.016, 0.018]], 11)
+    eyes(b, 0.054, 1.287, 0.612, 0.015); ears(b, a, '#d9b797', 0.045, 1.315, 0.515, 0.14, 0.075, -0.05, 0.043)
+    b.pair((s) => { b.loft('#8a6b52', [[s * 0.03, 1.33, 0.54, 0.014, 0.014], [s * 0.06, 1.42, 0.5, 0.011, 0.011], [s * 0.12, 1.52, 0.47, 0.009, 0.009], [s * 0.13, 1.63, 0.52, 0.003, 0.003]], 5, 2).loft('#8a6b52', [[s * 0.065, 1.42, 0.5, 0.009, 0.009], [s * 0.075, 1.48, 0.58, 0.003, 0.003]], 5, 2).loft('#8a6b52', [[s * 0.12, 1.52, 0.47, 0.008, 0.008], [s * 0.16, 1.58, 0.41, 0.003, 0.003]], 5, 2) })
+    b.tail([0.88, -0.47], 0.35, 1.7, 0.2).loft((up) => (up > 0.2 ? d : w), [[0, 0.88, -0.46, 0.028, 0.025], [0, 0.82, -0.53, 0.034, 0.026], [0, 0.74, -0.55, 0.01, 0.012]], 7, 2)
+    b.pair((s) => {
+      b.leg((_u, t) => (t > 0.92 ? d : a), k, s * 0.082, [0.8, -0.32], [0.38, -0.44], [0.05, -0.35], [0.085, 0.056, 0.027, 0.019], FOUR[s > 0 ? 0 : 2], g, [0.026, 0.03, 0.042])
+      b.leg((_u, t) => (t > 0.92 ? d : a), k, s * 0.078, [0.78, 0.3], [0.4, 0.335], [0.05, 0.3], [0.066, 0.042, 0.025, 0.018], FOUR[s > 0 ? 1 : 3], g, [0.025, 0.03, 0.04])
+    })
+    return b
+  },
+  fox() { // drawn with the shoulder at 1, then scaled
+    const b = new Beast(), a = '#c8602c', d = '#9c4321', w = '#f6e9d8', k = '#33262a', g = TROT(1.7, 0.3)
+    b.loft((up) => (up < -0.6 ? w : up > 0.85 ? d : a), [[0, 0.86, -0.86, 0.04, 0.05], [0, 0.86, -0.78, 0.15, 0.17], [0, 0.85, -0.55, 0.2, 0.225], [0, 0.82, -0.15, 0.185, 0.2], [0, 0.79, 0.25, 0.205, 0.245], [0, 0.82, 0.5, 0.17, 0.23], [0, 0.88, 0.66, 0.08, 0.12]], 13)
+    b.feed(1, 0.5).neck([0.86, 0.45], [1.18, 0.82], 0.03)
+    b.loft((up) => (up < 0 ? w : a), [[0, 0.86, 0.42, 0.17, 0.21], [0, 1.0, 0.62, 0.165, 0.18], [0, 1.14, 0.78, 0.14, 0.15]], 11)
+    b.head().loft((up, t) => (t > 0.93 ? k : up < -0.1 && t > 0.3 ? w : a), [[0, 1.18, 0.7, 0.08, 0.08], [0, 1.2, 0.79, 0.172, 0.145], [0, 1.17, 0.94, 0.15, 0.12], [0, 1.12, 1.07, 0.07, 0.065], [0, 1.1, 1.22, 0.045, 0.043], [0, 1.1, 1.29, 0.02, 0.022]], 12)
+    eyes(b, 0.098, 1.215, 1.0, 0.026); ears(b, k, w, 0.095, 1.27, 0.8, 0.055, 0.25, -0.02, 0.078)
+    b.tail([0.9, -0.8], 0.28, 1.6, 0.35).loft((_u, t) => (t > 0.78 ? w : t > 0.66 ? d : a), [[0, 0.9, -0.78, 0.06, 0.06], [0, 0.8, -1.0, 0.1, 0.1], [0, 0.62, -1.28, 0.155, 0.15], [0, 0.5, -1.58, 0.14, 0.135], [0, 0.48, -1.86, 0.02, 0.02]], 10)
+    b.pair((s) => {
+      b.leg((_u, t) => (t > 0.5 ? k : a), k, s * 0.115, [0.88, -0.56], [0.42, -0.79], [0.07, -0.63], [0.15, 0.1, 0.05, 0.038], PAIRS[s > 0 ? 0 : 2], g, [0.05, 0.045, 0.085])
+      b.leg((_u, t) => (t > 0.45 ? k : a), k, s * 0.115, [0.84, 0.4], [0.46, 0.27], [0.07, 0.38], [0.115, 0.07, 0.045, 0.037], PAIRS[s > 0 ? 1 : 3], g, [0.05, 0.045, 0.085])
+    })
+    return b
   },
   cat() {
-    const s = new Shape(), a = '#f0a04b', b = '#fff3e0', d = '#cf7a2c'
-    s.ball(a, [0, 0.62, 0], [0.26, 0.27, 0.56]).ball(b, [0, 0.53, 0.2], [0.2, 0.2, 0.3]).ball(a, [0, 0.98, 0.56], [0.27, 0.24, 0.24]).ball(b, [0, 0.9, 0.74], [0.13, 0.09, 0.09]).ball('#e88a8f', [0, 0.95, 0.82], [0.035, 0.025, 0.02])
-    for (const z of [-0.3, -0.08, 0.14]) s.ball(d, [0, 0.72, z], [0.25, 0.2, 0.05])
-    for (const x of [-0.16, 0.16]) s.cone(a, [x, 1.22, 0.52], 0.1, 0.2, 5)
-    s.tube(a, [0, 0.95, -0.66], 0.07, 0.75, 0.06, 8, [-0.3, 0, 0]).ball(d, [0, 1.32, -0.77], [0.08, 0.12, 0.08])
-    eyes(s, 0.13, 1.02, 0.74, 0.045); legs(s, a, 0.15, 0.48, 0.34, -0.34, 0.085, 0.42, b)
-    return s
+    const b = new Beast(), a = '#d98a43', d = '#a85c28', w = '#f8ecd9', k = '#d98d86', g = WALK(1.15, 0.2)
+    const tabby = (up: number, t: number) => (up < -0.55 ? w : up > -0.2 && Math.sin(t * 46) > 0.45 ? d : a)
+    b.loft(tabby, [[0, 0.84, -0.88, 0.04, 0.05], [0, 0.85, -0.8, 0.16, 0.18], [0, 0.85, -0.55, 0.205, 0.235], [0, 0.8, -0.1, 0.195, 0.22], [0, 0.81, 0.35, 0.18, 0.225], [0, 0.86, 0.55, 0.14, 0.18], [0, 0.92, 0.66, 0.07, 0.1]], 13, 5)
+    b.feed(0.95, 0.5).neck([0.88, 0.45], [1.18, 0.76], 0.02)
+    b.loft((up) => (up < -0.1 ? w : a), [[0, 0.88, 0.42, 0.14, 0.18], [0, 1.02, 0.6, 0.13, 0.15], [0, 1.15, 0.7, 0.13, 0.135]], 10)
+    b.head().loft((up, t) => (up < -0.05 && t > 0.45 ? w : up > 0.5 && Math.sin(t * 40) > 0.3 ? d : a), [[0, 1.2, 0.6, 0.08, 0.08], [0, 1.22, 0.69, 0.185, 0.168], [0, 1.2, 0.82, 0.178, 0.158], [0, 1.16, 0.92, 0.1, 0.09], [0, 1.145, 0.975, 0.06, 0.05], [0, 1.15, 1.0, 0.02, 0.02]], 12)
+    b.ball(k, 0, 1.17, 0.995, 0.022, 0.018, 0.018, 5); eyes(b, 0.088, 1.235, 0.905, 0.03, '#3a4a2c'); ears(b, a, '#efc3ae', 0.105, 1.31, 0.72, 0.05, 0.17, 0, 0.075)
+    b.tail([0.93, -0.84], 0.4, 1.3, -0.1).loft((_u, t) => (Math.sin(t * 40) > 0.3 ? d : a), [[0, 0.92, -0.82, 0.06, 0.06], [0, 0.97, -1.04, 0.05, 0.05], [0, 1.18, -1.24, 0.047, 0.047], [0, 1.45, -1.28, 0.045, 0.045], [0, 1.6, -1.2, 0.02, 0.02]], 8, 5)
+    b.pair((s) => {
+      b.leg((_u, t) => (t > 0.86 ? w : a), w, s * 0.11, [0.86, -0.58], [0.4, -0.83], [0.07, -0.66], [0.155, 0.105, 0.055, 0.044], FOUR[s > 0 ? 0 : 2], g, [0.055, 0.048, 0.08])
+      b.leg((_u, t) => (t > 0.86 ? w : a), w, s * 0.105, [0.86, 0.36], [0.46, 0.21], [0.07, 0.34], [0.115, 0.075, 0.052, 0.044], FOUR[s > 0 ? 1 : 3], g, [0.055, 0.048, 0.08])
+    })
+    return b
   },
-  fox() {
-    const s = new Shape(), a = '#e8743a', b = '#fff3e6', k = '#4a3434'
-    s.ball(a, [0, 0.78, 0], [0.3, 0.31, 0.68]).ball(b, [0, 0.72, 0.42], [0.23, 0.27, 0.3]).ball(a, [0, 1.16, 0.72], [0.29, 0.25, 0.27]).add(coneF(), b, [0, 1.08, 1.02], [0.15, 0.13, 0.42]).ball(k, [0, 1.09, 1.24], [0.05, 0.045, 0.045])
-    for (const x of [-0.18, 0.18]) s.cone(a, [x, 1.46, 0.66], 0.12, 0.32, 5).cone(k, [x, 1.56, 0.65], 0.07, 0.14, 5)
-    s.ball(a, [0, 0.8, -0.95], [0.19, 0.2, 0.52], [0.35, 0, 0]).ball(b, [0, 0.98, -1.4], [0.14, 0.15, 0.2])
-    eyes(s, 0.15, 1.22, 0.93, 0.045); legs(s, a, 0.17, 0.62, 0.42, -0.42, 0.09, 0.55, k)
-    return s
-  },
-  deer() {
-    const s = new Shape(), a = '#b9774a', b = '#f3dfc4', k = '#5b4033'
-    s.ball(a, [0, 1.5, 0], [0.4, 0.42, 0.86]).ball(b, [0, 1.34, 0.05], [0.33, 0.32, 0.68]).tube(a, [0, 2, 0.8], 0.24, 1, 0.16, 10, [0.45, 0, 0]).ball(a, [0, 2.52, 1.08], [0.21, 0.21, 0.27]).ball(b, [0, 2.44, 1.34], [0.13, 0.12, 0.17]).ball(k, [0, 2.49, 1.49], [0.06, 0.05, 0.04]).ball(b, [0, 1.62, -0.85], [0.14, 0.2, 0.1])
-    for (const [x, z] of [[0.3, -0.35], [0.33, 0], [0.28, -0.6], [0.26, 0.25]]) for (const k2 of [-1, 1]) s.ball(b, [x * k2, 1.74, z], [0.07, 0.07, 0.07])
-    for (const x of [-1, 1]) s.ball(a, [x * 0.28, 2.66, 1], [0.17, 0.07, 0.07], [0, 0, x * 0.45]).tube(k, [x * 0.2, 2.98, 0.95], 0.035, 0.62, 0.022, 6, [-0.25, 0, -x * 0.4]).tube(k, [x * 0.38, 3.12, 1.02], 0.025, 0.36, 0.015, 6, [0.6, 0, -x * 0.7])
-    eyes(s, 0.17, 2.57, 1.24, 0.045); legs(s, a, 0.2, 1.25, 0.55, -0.55, 0.095, 1.18, k, 0.42)
-    return s
-  },
-  turtle() {
-    const s = new Shape(), a = '#7fb56a', b = '#3f8a63'
-    s.ball(b, [0, 0.3, 0], [0.62, 0.36, 0.74]).ball('#e8dca0', [0, 0.18, 0], [0.56, 0.14, 0.68]).ball(a, [0, 0.36, 0.92], [0.2, 0.19, 0.25])
-    for (const [x, z] of [[0, 0.05], [0.28, 0.32], [-0.28, 0.32], [0.3, -0.28], [-0.3, -0.28], [0, -0.45]]) s.ball('#5fae76', [x, 0.56 - Math.hypot(x, z) * 0.28, z], [0.17, 0.09, 0.17])
-    eyes(s, 0.12, 0.43, 1.05, 0.035)
-    for (const [x, z, p] of [[0.6, 0.45, 0], [-0.6, 0.45, 3.14], [0.5, -0.5, 3.14], [-0.5, -0.5, 0]]) { s.limb = [0.2, z, p, 0.5]; s.ball(a, [x, 0.14, z], [0.36, 0.07, 0.17], [0, x > 0 ? 0.5 : -0.5, 0]) }
-    s.limb = [0, 0, 0, 0]
-    return s
-  },
-  flamingo() {
-    const s = new Shape(), a = '#ff8fa3', b = '#ffb6c1'
-    s.ball(a, [0, 1.55, 0], [0.3, 0.33, 0.52]).ball(b, [0.22, 1.6, -0.08], [0.12, 0.24, 0.42]).ball(b, [-0.22, 1.6, -0.08], [0.12, 0.24, 0.42]).cone(a, [0, 1.58, -0.52], 0.14, 0.4, 9, [-1.8, 0, 0])
-    const neck = Array.from({ length: 9 }, (_, i) => { const t = i / 8; return new Vector3(0, 1.62 + t * 1.26, 0.38 + t * 0.12 + Math.sin(t * 4.6) * 0.17 * (1 - t * 0.3)) })
-    s.add(new TubeGeometry(new CatmullRomCurve3(neck), 18, 0.092, 8), a, [0, 0, 0])
-    s.ball(a, [0, 2.9, 0.58], [0.14, 0.14, 0.18]).ball('#fff3e6', [0, 2.86, 0.77], [0.07, 0.07, 0.13]).ball('#33303a', [0, 2.77, 0.89], [0.055, 0.1, 0.06])
-    eyes(s, 0.1, 2.95, 0.66, 0.028); leg(s, '#f27a8c', 0.1, 1.3, 0, 0.04, 1.25, 0, 0.4); leg(s, '#f27a8c', -0.1, 1.3, 0, 0.04, 1.25, Math.PI, 0.4)
-    return s
+  rabbit() {
+    const b = new Beast(), a = '#9c7a58', d = '#7c5d43', w = '#f3e8d8', g = BOUND(1.8, 0.3)
+    b.loft((up) => (up < -0.6 ? w : up > 0.7 ? d : a), [[0, 0.5, -0.98, 0.05, 0.06], [0, 0.56, -0.88, 0.24, 0.27], [0, 0.66, -0.55, 0.36, 0.4], [0, 0.66, -0.12, 0.34, 0.38], [0, 0.62, 0.28, 0.27, 0.32], [0, 0.68, 0.5, 0.17, 0.22], [0, 0.74, 0.6, 0.08, 0.1]], 13)
+    b.feed(0.8, 0.5).neck([0.7, 0.38], [0.98, 0.62], 0.02)
+    b.loft((up) => (up < -0.3 ? w : a), [[0, 0.72, 0.34, 0.22, 0.25], [0, 0.86, 0.5, 0.18, 0.19], [0, 0.96, 0.58, 0.16, 0.16]], 10)
+    b.head().loft((up, t) => (up < -0.45 ? w : up > 0.8 ? d : t > 0.93 ? '#c98c84' : a), [[0, 1.0, 0.44, 0.09, 0.1], [0, 1.03, 0.55, 0.185, 0.19], [0, 1.0, 0.72, 0.175, 0.175], [0, 0.95, 0.88, 0.115, 0.115], [0, 0.93, 0.98, 0.04, 0.045]], 11)
+    eyes(b, 0.155, 1.05, 0.72, 0.038); ears(b, a, '#d9a898', 0.065, 1.16, 0.52, 0.07, 0.56, -0.16, 0.085)
+    b.tail([0.68, -0.95], 0.2, 2.6).ball(w, 0, 0.68, -1.0, 0.13, 0.14, 0.12)
+    b.pair((s) => {
+      b.leg(a, w, s * 0.24, [0.62, -0.5], [0.3, -0.78], [0.08, -0.42], [0.26, 0.17, 0.085, 0.07], LEAP[s > 0 ? 0 : 2], g, [0.075, 0.07, 0.22])
+      b.leg(a, w, s * 0.13, [0.62, 0.3], [0.33, 0.2], [0.07, 0.4], [0.13, 0.085, 0.06, 0.05], LEAP[s > 0 ? 1 : 3], g, [0.06, 0.055, 0.1])
+    })
+    return b
   },
   squirrel() {
-    const s = new Shape(), a = '#cf5638', b = '#f3e2cf'
-    s.ball(a, [0, 0.27, 0], [0.13, 0.15, 0.25]).ball(b, [0, 0.21, 0.1], [0.1, 0.1, 0.16]).ball(a, [0, 0.42, 0.26], [0.12, 0.115, 0.15]).ball('#33262a', [0, 0.4, 0.41], [0.026, 0.024, 0.024])
-    for (const x of [-0.07, 0.07]) s.cone(a, [x, 0.57, 0.23], 0.035, 0.13, 5)
-    for (let i = 0; i < 7; i++) { const t = i / 6; s.ball(a, [0, 0.27 + Math.sin(t * 2.3) * 0.36, -0.24 - t * 0.42 + t * t * 0.12], [0.07 + Math.sin(t * 3) * 0.06, 0.12, 0.13]) }
-    eyes(s, 0.09, 0.45, 0.34, 0.024); legs(s, a, 0.08, 0.16, 0.13, -0.13, 0.045, 0.13, a)
-    return s
+    const b = new Beast(), a = '#b34a28', w = '#f3e4d2', g = BOUND(1.9, 0.35)
+    b.loft((up) => (up < -0.55 ? w : a), [[0, 0.55, -0.95, 0.05, 0.06], [0, 0.6, -0.82, 0.2, 0.22], [0, 0.66, -0.48, 0.27, 0.29], [0, 0.62, -0.05, 0.23, 0.25], [0, 0.66, 0.32, 0.19, 0.22], [0, 0.74, 0.5, 0.1, 0.12]], 11)
+    b.feed(0.8, 0.5).neck([0.7, 0.35], [0.94, 0.62], 0.02)
+    b.loft((up) => (up < -0.2 ? w : a), [[0, 0.72, 0.32, 0.17, 0.19], [0, 0.9, 0.54, 0.14, 0.15]], 9)
+    b.head().loft((up, t) => (up < -0.4 ? w : t > 0.92 ? '#33262a' : a), [[0, 0.96, 0.46, 0.07, 0.07], [0, 0.98, 0.58, 0.165, 0.16], [0, 0.95, 0.74, 0.15, 0.14], [0, 0.9, 0.88, 0.08, 0.08], [0, 0.89, 0.96, 0.03, 0.03]], 10)
+    eyes(b, 0.13, 1.0, 0.72, 0.036); ears(b, a, '#d98a68', 0.09, 1.08, 0.56, 0.035, 0.24, -0.02, 0.055)
+    b.tail([0.62, -0.88], 0.14, 2.2, 0.3).loft((up) => (up < -0.4 ? '#8f3519' : a), [[0, 0.6, -0.86, 0.08, 0.08], [0, 0.66, -1.15, 0.17, 0.15], [0, 1.0, -1.4, 0.24, 0.2], [0, 1.45, -1.36, 0.26, 0.21], [0, 1.72, -1.52, 0.17, 0.15], [0, 1.7, -1.72, 0.03, 0.03]], 10)
+    b.pair((s) => {
+      b.leg(a, a, s * 0.19, [0.62, -0.45], [0.3, -0.72], [0.07, -0.4], [0.2, 0.13, 0.065, 0.055], LEAP[s > 0 ? 0 : 2], g, [0.06, 0.055, 0.17])
+      b.leg(a, a, s * 0.12, [0.62, 0.26], [0.33, 0.14], [0.06, 0.34], [0.1, 0.065, 0.05, 0.042], LEAP[s > 0 ? 1 : 3], g, [0.05, 0.045, 0.09])
+    })
+    return b
   },
-  duck() {
-    const s = new Shape()
-    s.ball('#8a4a3a', [0, 0.12, -0.02], [0.27, 0.2, 0.46]).ball('#f3ece6', [0, 0.08, -0.05], [0.29, 0.13, 0.3]).ball('#33292c', [0, 0.17, 0.3], [0.19, 0.2, 0.2]).cone('#33292c', [0, 0.2, -0.5], 0.13, 0.32, 7, [-1.35, 0, 0]).tube('#33292c', [0, 0.36, 0.34], 0.1, 0.3, 0.085, 9).ball('#e58a35', [0, 0.58, 0.37], [0.17, 0.17, 0.19]).cone('#e0503f', [0, 0.54, 0.62], 0.055, 0.24, 6, [1.57, 0, 0])
-    return eyes(s, 0.13, 0.61, 0.47, 0.028)
+  turtle() {
+    const b = new Beast(), a = '#6f7f52', d = '#4c5a3c', shell = '#5b4a34', rim = '#8a7450', w = '#d9cfa0'
+    b.loft((up, t, x) => (up < 0 ? w : Math.sin(t * 19) > 0.82 || Math.abs(Math.abs(x) - 0.55) < 0.09 ? rim : shell), [[0, 0.13, -0.46, 0.04, 0.03], [0, 0.15, -0.38, 0.17, 0.09], [0, 0.17, -0.1, 0.29, 0.16], [0, 0.17, 0.14, 0.29, 0.15], [0, 0.15, 0.32, 0.17, 0.08], [0, 0.14, 0.38, 0.05, 0.03]], 18, 5)
+    b.neck([0.13, 0.3], [0.17, 0.44], 0).loft(a, [[0, 0.13, 0.28, 0.07, 0.055], [0, 0.16, 0.42, 0.055, 0.05]], 8)
+    b.head().loft((up) => (up > 0.2 ? d : a), [[0, 0.17, 0.38, 0.03, 0.03], [0, 0.18, 0.44, 0.066, 0.058], [0, 0.17, 0.52, 0.054, 0.048], [0, 0.16, 0.57, 0.014, 0.016]], 9)
+    eyes(b, 0.05, 0.19, 0.5, 0.012)
+    b.pair((s) => {
+      b.flipper(s, 0.2, 0.26, s > 0 ? 0 : 0.5, 0.55).loft((up) => (up > 0 ? d : a), [[s * 0.16, 0.1, 0.26, 0.09, 0.03], [s * 0.34, 0.07, 0.24, 0.075, 0.02], [s * 0.5, 0.04, 0.08, 0.05, 0.014], [s * 0.58, 0.03, -0.06, 0.008, 0.006]], 8, 2)
+      b.flipper(s, 0.16, -0.3, s > 0 ? 0.5 : 0, 0.4).loft(a, [[s * 0.12, 0.09, -0.3, 0.06, 0.025], [s * 0.24, 0.05, -0.4, 0.055, 0.016], [s * 0.3, 0.03, -0.48, 0.012, 0.008]], 8, 2)
+    }).still()
+    return b
+  },
+  flamingo() {
+    const b = new Beast(), a = '#ee8f94', p = '#f7bfba', d = '#d0606c', k = '#2c2628', g = WALK(0.42, 0.13)
+    b.loft((up, t) => (t < 0.18 ? k : up > 0.2 ? p : a), [[0, 0.72, -0.32, 0.015, 0.015], [0, 0.74, -0.22, 0.06, 0.055], [0, 0.76, -0.06, 0.105, 0.115], [0, 0.755, 0.08, 0.1, 0.115], [0, 0.77, 0.17, 0.05, 0.065], [0, 0.78, 0.2, 0.025, 0.035]], 12)
+    b.pair((s) => b.loft((_u, t) => (t < 0.35 ? d : p), [[s * 0.05, 0.75, -0.26, 0.01, 0.02], [s * 0.088, 0.775, -0.1, 0.02, 0.075], [s * 0.09, 0.775, 0.04, 0.018, 0.07], [s * 0.06, 0.78, 0.13, 0.008, 0.02]], 8, 2))
+    b.feed(1.3, 0.8).neck([0.78, 0.17], [1.28, 0.22], 0.03).loft(a, [[0, 0.77, 0.14, 0.045, 0.055], [0, 0.82, 0.24, 0.031, 0.034], [0, 0.93, 0.28, 0.026, 0.028], [0, 1.05, 0.2, 0.024, 0.026], [0, 1.17, 0.13, 0.024, 0.025], [0, 1.27, 0.17, 0.026, 0.028]], 8)
+    b.head().loft((_u, t) => (t > 0.72 ? k : t > 0.48 ? '#f4d9cf' : a), [[0, 1.28, 0.15, 0.02, 0.02], [0, 1.29, 0.19, 0.037, 0.038], [0, 1.28, 0.24, 0.032, 0.033], [0, 1.262, 0.29, 0.02, 0.022], [0, 1.23, 0.325, 0.017, 0.018], [0, 1.185, 0.335, 0.006, 0.006]], 8)
+    eyes(b, 0.032, 1.298, 0.215, 0.009, '#d8b23a')
+    b.pair((s) => b.leg(d, d, s * 0.04, [0.71, 0.0], [0.38, -0.035], [0.03, 0.02], [0.03, 0.015, 0.015, 0.0095], s > 0 ? 0 : 0.5, g, [0.036, 0.008, 0.045]))
+    return b
   },
   heron() {
-    const s = new Shape(), a = '#98a7bd', b = '#eef0f2'
-    s.ball(a, [0, 1.35, -0.05], [0.22, 0.26, 0.5]).ball('#56627c', [0, 1.36, -0.32], [0.2, 0.17, 0.42], [0.25, 0, 0]).ball(b, [0, 1.3, 0.22], [0.16, 0.2, 0.24])
-    const neck = Array.from({ length: 8 }, (_, i) => { const t = i / 7; return new Vector3(0, 1.4 + t * 0.95, 0.33 + Math.sin(t * 5) * 0.13) })
-    s.add(new TubeGeometry(new CatmullRomCurve3(neck), 16, 0.07, 8), b, [0, 0, 0])
-    s.ball(b, [0, 2.38, 0.22], [0.1, 0.1, 0.17]).ball('#2f3547', [0, 2.45, 0.12], [0.075, 0.045, 0.2]).cone('#eaa93f', [0, 2.36, 0.58], 0.05, 0.5, 6, [1.57, 0, 0])
-    eyes(s, 0.075, 2.41, 0.3, 0.02); leg(s, '#d9a24a', 0.09, 1.15, 0, 0.032, 1.1, 0, 0.35); leg(s, '#d9a24a', -0.09, 1.15, 0, 0.032, 1.1, Math.PI, 0.35)
-    return s
+    const b = new Beast(), a = '#8795a8', d = '#4b5568', w = '#eceef0', k = '#262c3a', y = '#b98f3e', g = WALK(0.4, 0.12)
+    b.loft((up) => (up < -0.4 ? w : a), [[0, 0.58, -0.33, 0.012, 0.012], [0, 0.6, -0.22, 0.05, 0.045], [0, 0.63, -0.05, 0.085, 0.095], [0, 0.65, 0.08, 0.08, 0.1], [0, 0.68, 0.17, 0.035, 0.05]], 11)
+    b.pair((s) => b.loft((_u, t) => (t < 0.45 ? d : a), [[s * 0.03, 0.59, -0.31, 0.008, 0.02], [s * 0.074, 0.65, -0.12, 0.016, 0.06], [s * 0.07, 0.67, 0.06, 0.014, 0.05], [s * 0.04, 0.68, 0.13, 0.006, 0.015]], 8, 2))
+    b.feed(1.2, 0.8).neck([0.67, 0.14], [1.08, 0.2], 0.05).loft((up) => (up < -0.75 ? k : w), [[0, 0.66, 0.12, 0.04, 0.05], [0, 0.74, 0.22, 0.026, 0.03], [0, 0.85, 0.22, 0.021, 0.024], [0, 0.96, 0.12, 0.02, 0.022], [0, 1.07, 0.15, 0.022, 0.024]], 8)
+    b.head().loft((up, t) => (t > 0.45 ? y : up > 0.35 ? k : w), [[0, 1.085, 0.12, 0.014, 0.014], [0, 1.09, 0.17, 0.029, 0.03], [0, 1.085, 0.22, 0.022, 0.022], [0, 1.08, 0.3, 0.011, 0.012], [0, 1.07, 0.42, 0.003, 0.003]], 8).loft(k, [[0, 1.105, 0.15, 0.008, 0.006], [0, 1.09, 0.06, 0.005, 0.004], [0, 1.05, -0.02, 0.002, 0.002]], 5, 2)
+    eyes(b, 0.022, 1.097, 0.205, 0.008, '#c9a227')
+    b.pair((s) => b.leg(y, y, s * 0.035, [0.59, 0], [0.32, -0.03], [0.025, 0.02], [0.028, 0.014, 0.013, 0.008], s > 0 ? 0 : 0.5, g, [0.028, 0.007, 0.05]))
+    return b
+  },
+  duck() {
+    const b = new Beast(), a = '#8b7a68', d = '#4f3b30', w = '#d9d2c6', h = '#2f5b45', k = '#26262a'
+    b.loft((up, t) => (t < 0.14 ? k : t > 0.82 ? d : up < 0 ? w : a), [[0, 0.1, -0.29, 0.02, 0.012], [0, 0.085, -0.22, 0.065, 0.04], [0, 0.07, -0.08, 0.115, 0.085], [0, 0.065, 0.08, 0.11, 0.09], [0, 0.085, 0.18, 0.06, 0.065], [0, 0.1, 0.21, 0.025, 0.03]], 12)
+    b.pair((s) => b.loft((_u, t) => (t > 0.3 && t < 0.42 ? '#3f6f9c' : a), [[s * 0.045, 0.125, -0.25, 0.01, 0.012], [s * 0.098, 0.1, -0.08, 0.018, 0.05], [s * 0.095, 0.1, 0.06, 0.016, 0.045], [s * 0.06, 0.1, 0.13, 0.006, 0.012]], 8, 2))
+    b.feed(0.95, 0, -0.01).neck([0.12, 0.15], [0.27, 0.19], 0.05).loft((_u, t) => (t > 0.25 && t < 0.45 ? '#f4f1ea' : t < 0.25 ? d : h), [[0, 0.1, 0.14, 0.05, 0.055], [0, 0.18, 0.18, 0.034, 0.038], [0, 0.26, 0.18, 0.036, 0.038]], 9)
+    b.head().loft((_u, t) => (t > 0.52 ? '#c9a23c' : h), [[0, 0.275, 0.125, 0.02, 0.02], [0, 0.285, 0.17, 0.045, 0.045], [0, 0.28, 0.22, 0.036, 0.036], [0, 0.262, 0.26, 0.022, 0.014], [0, 0.257, 0.32, 0.024, 0.008], [0, 0.257, 0.335, 0.008, 0.004]], 9)
+    return eyes(b, 0.038, 0.296, 0.202, 0.009)
   },
   gull() {
-    const s = new Shape()
-    s.ball('#ffffff', [0, 0, 0], [0.2, 0.19, 0.5]).ball('#ffffff', [0, 0.1, 0.46], [0.15, 0.15, 0.17]).cone('#f7a93b', [0, 0.07, 0.7], 0.05, 0.2, 6, [1.57, 0, 0]).box('#dfe6ea', [0, 0.02, -0.55], [0.26, 0.03, 0.3])
-    eyes(s, 0.1, 0.14, 0.54, 0.025); wing(s, '#cfd9df', '#4a5058', 1.35, 0.24)
-    return s
+    const b = new Beast(), w = '#f6f6f2'
+    b.loft(w, [[0, 0, -0.36, 0.06, 0.008], [0, 0, -0.24, 0.04, 0.03], [0, 0, -0.06, 0.075, 0.075], [0, 0.005, 0.1, 0.07, 0.07], [0, 0.025, 0.2, 0.05, 0.05], [0, 0.03, 0.26, 0.042, 0.042], [0, 0.022, 0.3, 0.022, 0.02]], 11).loft('#dba23a', [[0, 0.022, 0.29, 0.016, 0.016], [0, 0.016, 0.34, 0.011, 0.012], [0, 0.006, 0.365, 0.003, 0.004]], 6, 2)
+    eyes(b, 0.036, 0.042, 0.265, 0.008)
+    b.pair((s) => b.wing(s, 0.03, 0.03, 0.68, 0.2, '#b4bfc6', '#33363c'))
+    return b
   },
   songbird() {
-    const s = new Shape()
-    s.ball('#3f9bd6', [0, 0, 0], [0.16, 0.17, 0.27]).ball('#ffb04d', [0, -0.05, 0.08], [0.13, 0.13, 0.2]).ball('#3f9bd6', [0, 0.14, 0.22], [0.13, 0.12, 0.13]).cone('#4a4048', [0, 0.13, 0.38], 0.035, 0.11, 5, [1.57, 0, 0]).box('#2f7cb0', [0, 0.02, -0.34], [0.11, 0.03, 0.28])
-    eyes(s, 0.09, 0.17, 0.29, 0.022); wing(s, '#2f7cb0', '#255f8a', 0.55, 0.14)
-    return s
+    const b = new Beast(), a = '#3f7fae', o = '#c98a4e'
+    b.loft((up, t) => (t < 0.35 ? '#2b5f88' : up < -0.1 ? o : a), [[0, 0, -0.17, 0.02, 0.005], [0, 0, -0.1, 0.018, 0.012], [0, 0, -0.03, 0.036, 0.038], [0, 0.005, 0.04, 0.038, 0.04], [0, 0.02, 0.085, 0.031, 0.032], [0, 0.02, 0.115, 0.014, 0.014]], 9).loft('#33302f', [[0, 0.018, 0.11, 0.007, 0.007], [0, 0.014, 0.14, 0.002, 0.002]], 5, 1)
+    eyes(b, 0.026, 0.028, 0.092, 0.006)
+    b.pair((s) => b.wing(s, 0.015, 0.02, 0.19, 0.085, '#2f6b96', '#24405a'))
+    return b
   },
   dolphin() {
-    const s = new Shape(), a = '#5f93b5', b = '#e6f1f4'
-    s.ball(a, [0, 0, 0], [0.42, 0.45, 1.35]).ball(b, [0, -0.13, 0.15], [0.35, 0.36, 1.05]).ball(a, [0, 0.03, 1.2], [0.28, 0.28, 0.35]).ball(a, [0, -0.04, 1.58], [0.12, 0.09, 0.3]).cone(a, [0, 0.55, -0.15], 0.18, 0.55, 5, [-0.5, 0, 0]).ball(a, [0, 0.02, -1.35], [0.15, 0.17, 0.45]).ball(a, [0, 0.04, -1.8], [0.55, 0.06, 0.2]).ball(a, [0.42, -0.2, 0.5], [0.3, 0.05, 0.14], [0, 0.5, -0.5]).ball(a, [-0.42, -0.2, 0.5], [0.3, 0.05, 0.14], [0, -0.5, 0.5])
-    return eyes(s, 0.25, 0.08, 1.3, 0.04)
+    const b = new Beast().swim(0.5, -1.2, 0.2, 5), a = '#5f7f94', d = '#46616f', w = '#dbe4e4'
+    b.loft((up) => (up < -0.45 ? w : up > 0.55 ? d : a), [[0, 0.02, -1.12, 0.03, 0.04], [0, 0.01, -0.9, 0.055, 0.09], [0, 0, -0.5, 0.15, 0.17], [0, 0, 0, 0.225, 0.235], [0, 0, 0.45, 0.205, 0.215], [0, 0.0, 0.75, 0.145, 0.15], [0, -0.02, 0.88, 0.085, 0.08], [0, -0.045, 0.97, 0.045, 0.035], [0, -0.05, 1.1, 0.032, 0.022], [0, -0.05, 1.14, 0.01, 0.008]], 14)
+    b.loft(d, [[0, 0.17, 0.02, 0.022, 0.13], [0, 0.32, -0.1, 0.014, 0.08], [0, 0.42, -0.22, 0.004, 0.02]], 8, 2)
+    b.pair((s) => { b.loft(d, [[s * 0.02, 0.02, -1.08, 0.09, 0.02], [s * 0.16, 0.02, -1.15, 0.065, 0.014], [s * 0.33, 0.02, -1.26, 0.012, 0.005]], 8, 2); b.loft(d, [[s * 0.15, -0.1, 0.42, 0.085, 0.022], [s * 0.3, -0.2, 0.32, 0.055, 0.014], [s * 0.4, -0.26, 0.2, 0.01, 0.005]], 8, 2) })
+    return eyes(b, 0.135, 0.02, 0.78, 0.018)
   },
   whale() {
-    const s = new Shape(), a = '#3f6d92', b = '#e3ecee'
-    s.ball(a, [0, 0, 0], [1.9, 1.7, 4.4]).ball(b, [0, -0.5, 0.6], [1.7, 1.4, 3.6]).ball(a, [0, 0.1, -4.2], [0.6, 0.55, 1.6]).ball(a, [1.1, 0.25, -5.7], [1.35, 0.14, 0.6], [0, -0.45, 0]).ball(a, [-1.1, 0.25, -5.7], [1.35, 0.14, 0.6], [0, 0.45, 0]).ball(a, [2.1, -0.7, 1.4], [1.3, 0.16, 0.55], [0, 0.6, -0.4]).ball(a, [-2.1, -0.7, 1.4], [1.3, 0.16, 0.55], [0, -0.6, 0.4])
-    for (let i = -3; i <= 3; i++) s.ball('#c5d3d8', [i * 0.36, -1.45 + Math.abs(i) * 0.12, 1.5], [0.05, 0.4, 2])
-    return eyes(s, 1.55, 0, 2.6, 0.13)
+    const b = new Beast().swim(1.5, -5.2, 0.75, 0.9), a = '#3d5566', d = '#2f4351', w = '#c9d2d0'
+    b.loft((up, _t, x) => (up < -0.25 ? (Math.sin(x * 34) > 0.5 ? '#8fa0a4' : w) : up > 0.6 ? d : a), [[0, 0.1, -5, 0.14, 0.2], [0, 0.08, -4, 0.35, 0.45], [0, 0, -2.2, 0.95, 0.95], [0, -0.05, 0, 1.45, 1.35], [0, -0.1, 2, 1.45, 1.3], [0, -0.05, 3.6, 1.05, 0.85], [0, 0.05, 4.6, 0.6, 0.42], [0, 0.08, 5, 0.12, 0.1]], 26, 4)
+    b.loft(d, [[0, 0.75, -2.0, 0.09, 0.42], [0, 1.15, -2.35, 0.04, 0.2], [0, 1.3, -2.55, 0.01, 0.03]], 8, 2)
+    b.pair((s) => { b.loft(d, [[s * 0.05, 0.1, -4.9, 0.4, 0.09], [s * 0.8, 0.1, -5.25, 0.34, 0.06], [s * 1.6, 0.1, -5.75, 0.05, 0.02]], 9, 3); b.loft((up) => (up > 0 ? d : w), [[s * 1.2, -0.5, 2.1, 0.42, 0.12], [s * 2.1, -0.95, 1.5, 0.36, 0.08], [s * 2.9, -1.25, 0.7, 0.24, 0.05], [s * 3.3, -1.35, 0.2, 0.05, 0.02]], 9, 3) })
+    return eyes(b, 1.02, -0.2, 3.65, 0.07)
   },
 }
-const coneF = () => { const s = new Shape().cone('#fff', [0, 0, 0], 1, 1, 8, [Math.PI / 2, 0, 0]); return s.parts[0] }
 
-type Being = { x: number; z: number; tx: number; tz: number; turn: number; wait: number; step: number; hop: number; home: Spot; speed: number; seed: number; shown: number; moving: number; slot: number }
-type Flock = { kind: Species; mesh: InstancedMesh; step: InstancedBufferAttribute; list: Being[]; size: number; at: number }
-const LAND: Partial<Record<Species, { n: number; size: number; speed: number }>> = {
-  rabbit: { n: 18, size: 0.82, speed: 2.4 }, cat: { n: 9, size: 1, speed: 1.2 }, fox: { n: 8, size: 1.15, speed: 1.9 }, deer: { n: 11, size: 1.1, speed: 1.3 }, turtle: { n: 10, size: 1, speed: 0.3 }, flamingo: { n: 9, size: 1, speed: 0.5 },
-  squirrel: { n: 20, size: 1.25, speed: 2.6 }, duck: { n: 10, size: 1.1, speed: 0.45 }, heron: { n: 5, size: 1, speed: 0.4 },
+type Being = { x: number; z: number; tx: number; tz: number; turn: number; wait: number; step: number; hop: number; home: Spot; seed: number; shown: number; moving: number; feed: number; look: number; shy: number; near: Map<Spot, number>; slot: number }
+type Flock = { kind: Species; mesh: InstancedMesh; step: InstancedBufferAttribute; going: InstancedBufferAttribute; leaning: InstancedBufferAttribute; lean: number; sink: number; list: Being[]; size: number; at: number }
+/** `scale` turns a model into real size (1 unit is about 1.35 m), `size` is how tall that makes it, `stride` the ground covered by one full stride, `bob` how far its back rises, and `feeds` how often it puts its head down. */
+type Life = { n: number; scale: number; size: number; speed: number; stride: number; bob: number; rock: number; feeds: number; long: number }
+export const LAND: Partial<Record<Species, Life>> = {
+  rabbit: { n: 18, scale: 0.24, size: 0.4, speed: 1.1, stride: 0.432, bob: 0.13, rock: 0.3, feeds: 0.7, long: 0.4 }, cat: { n: 9, scale: 0.34, size: 0.5, speed: 0.5, stride: 0.391, bob: 0.006, rock: 0.015, feeds: 0.15, long: 0.6 },
+  fox: { n: 8, scale: 0.47, size: 0.6, speed: 1.05, stride: 0.799, bob: 0.02, rock: 0.02, feeds: 0.35, long: 0.9 }, deer: { n: 11, scale: 1, size: 1.4, speed: 0.72, stride: 0.8, bob: 0.014, rock: 0.012, feeds: 0.7, long: 1 },
+  turtle: { n: 10, scale: 1, size: 0.35, speed: 0.13, stride: 0.3, bob: 0.01, rock: 0.02, feeds: 0, long: 0.9 }, flamingo: { n: 9, scale: 1, size: 1.2, speed: 0.3, stride: 0.42, bob: 0.01, rock: 0.02, feeds: 0.75, long: 0.5 },
+  squirrel: { n: 20, scale: 0.17, size: 0.32, speed: 1, stride: 0.323, bob: 0.09, rock: 0.35, feeds: 0.6, long: 0.35 }, duck: { n: 10, scale: 1.15, size: 0.35, speed: 0.28, stride: 0.5, bob: 0, rock: 0, feeds: 0.45, long: 0.5 }, heron: { n: 5, scale: 1, size: 1, speed: 0.26, stride: 0.4, bob: 0.008, rock: 0.02, feeds: 0.4, long: 0.5 },
 }
+const LEAPS = new Set<Species>(['rabbit', 'squirrel']), WADES = new Set<Species>(['flamingo', 'heron'])
 
 export function makeCreatures() {
   const group = new Group(), flocks: Flock[] = [], rand = rng(61)
-  const make = (kind: Species, s: Shape, n: number, size: number, at: number, being: (i: number) => Partial<Being> & Spot) => {
-    const wings = kind === 'gull' || kind === 'songbird', k = { limbs: wings ? 'wings' : 'legs', clean: true } as const
-    const mesh = new InstancedMesh(s.build(), material(k, wings ? { side: DoubleSide } : {}), n), step = new InstancedBufferAttribute(new Float32Array(n * 2), 2)
-    mesh.geometry.setAttribute('aStep', step)
+  const make = (kind: Species, s: Beast, n: number, size: number, scale: number, at: number, being: (i: number) => Partial<Being> & Spot) => {
+    const k = { limbs: 'beast', clean: true } as const
+    const mesh = new InstancedMesh(s.build(scale), material(k), n), step = new InstancedBufferAttribute(new Float32Array(n * 4), 4), going = new InstancedBufferAttribute(new Float32Array(n * 3), 3)
+    const leaning = new InstancedBufferAttribute(new Float32Array(n * 2), 2)
+    mesh.geometry.setAttribute('aLean', leaning); mesh.geometry.setAttribute('aStep', step); mesh.geometry.setAttribute('aGoing', going)
     mesh.castShadow = true
     mesh.customDepthMaterial = shadowMaterial(k)
     mesh.frustumCulled = false
     group.add(mesh)
     const list = Array.from({ length: n }, (_, i): Being => {
       const b = being(i)
-      return { tx: b.x, tz: b.z, turn: rand() * 6.28, wait: rand() * 4, step: rand() * 6, hop: 0, home: { x: b.x, z: b.z }, speed: 1, seed: rand(), shown: 0, moving: 0, slot: -1, ...b }
+      return { tx: b.x, tz: b.z, turn: rand() * 6.28, wait: 0.5 + rand() * 6, step: rand(), hop: 0, home: { x: b.x, z: b.z }, seed: rand(), shown: 0, moving: 0, feed: 0, look: 0, slot: -1, shy: rand() * 0.2, near: new Map(), ...b }
     })
-    flocks.push({ kind, mesh, step, list, size, at })
+    flocks.push({ kind, mesh, step, going, leaning, lean: s.lean, sink: s.lean * s.hips * scale, list, size, at })
   }
-  const ok = (x: number, z: number, room = 0.4) => Math.hypot(x - PLAZA.x, z - PLAZA.z) > 3 && !blocked(x, z, room) && Math.abs(x - streamX(z)) > 2.8 && !TREES.some((t) => Math.hypot(t.x - x, t.z - z) < 0.7)
+  const clear = (list: readonly Spot[], x: number, z: number, r: number) => { for (const o of list) if (Math.abs(o.x - x) < r && Math.abs(o.z - z) < r && Math.hypot(o.x - x, o.z - z) < r) return false; return true }
+  const ok = (x: number, z: number, room = 0.4) => Math.hypot(x - PLAZA.x, z - PLAZA.z) > 3 && !blocked(x, z, room) && Math.abs(x - streamX(z)) > 2.8 && clear(TREES, x, z, 0.8) && clear(BENCHES, x, z, 0.9) && !OBSTACLES.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + 0.35) && !JUNK.some((j) => Math.hypot(j.x - x, j.z - z) < 1.3 && healAt(j.x, j.z) < 0.6)
+  const taken: Spot[] = [] // everyone starts with some room of their own, less where the shore is crowded
   const find = (test: (x: number, z: number, d: number) => boolean): Spot => {
-    for (let i = 0; i < 4000; i++) { const x = (rand() - 0.5) * 150, z = (rand() - 0.5) * 150; if (Math.hypot(x, z) < 86 && test(x, z, coast(x) - z) && ok(x, z)) return { x, z } }
+    for (let i = 0; i < 16000; i++) { const x = (rand() - 0.5) * 150, z = (rand() - 0.5) * 150; if (Math.hypot(x, z) < 86 && test(x, z, coast(x) - z) && ok(x, z, 0.8) && clear(taken, x, z, Math.max(0.6, 1.6 - i / 4000))) { const at = { x, z }; taken.push(at); return at } }
     return { x: 0, z: 0 }
   }
   const wants: Partial<Record<Species, (x: number, z: number, d: number) => boolean>> = {
@@ -172,8 +210,20 @@ export function makeCreatures() {
   }
   for (const r of RETURNS) {
     const land = LAND[r.kind]
-    if (land) make(r.kind, models[r.kind](), land.n, land.size, r.at, () => ({ ...find(wants[r.kind]!), speed: land.speed }))
-    else make(r.kind, models[r.kind](), { gull: 16, songbird: 22, dolphin: 4, whale: 1 }[r.kind as 'gull']!, r.kind === 'gull' ? 1.25 : 1, r.at, () => ({ x: 0, z: 0 }))
+    if (land) make(r.kind, models[r.kind](), land.n, land.size, land.scale, r.at, () => find(wants[r.kind]!))
+    else make(r.kind, models[r.kind](), { gull: 16, songbird: 22, dolphin: 4, whale: 1 }[r.kind as 'gull']!, { gull: 0.5, songbird: 0.3, dolphin: 1, whale: 3 }[r.kind as 'gull']!, r.kind === 'songbird' ? 1.5 : 1, r.at, () => ({ x: 0, z: 0 }))
+  }
+  /** Picks somewhere new nearby that can be reached in a straight, clear line, and that leads away from `from`. */
+  const choose = (kind: Species, b: Being, from?: Spot) => {
+    const off = from ? Math.atan2(b.z - from.z, b.x - from.x) : 0
+    for (let k = 0; k < 10; k++) {
+      const a = from ? off + (Math.random() - 0.5) * 2.6 : Math.random() * 6.283, r = from ? 1.2 + Math.random() * 1.6 : 1.5 + Math.random() * 4.5, at = from ? b : b.home, x = at.x + Math.cos(a) * r, z = at.z + Math.sin(a) * r, far = Math.hypot(x - b.x, z - b.z), hops = Math.ceil(far / 0.4)
+      if (far < 0.8 || far > 9 || !wants[kind]!(x, z, coast(x) - z)) continue
+      let free = true
+      for (let n = 1; n <= hops && free; n++) free = ok(b.x + ((x - b.x) * n) / hops, b.z + ((z - b.z) * n) / hops)
+      if (free) { b.tx = x; b.tz = z; return true }
+    }
+    return false
   }
   const people = makePeople()
   group.add(people.group)
@@ -190,8 +240,8 @@ export function makeCreatures() {
         b.shown = clamp(b.shown + (here ? dt * (0.7 + b.seed) : -dt * 3))
         b.slot = -1
         if (b.shown <= 0) return
-        let beat = 0, much = 0
-        const s0 = b.shown - 1, pop = 1 + 2.7 * s0 * s0 * s0 + 1.7 * s0 * s0, size = f.size * (0.9 + b.seed * 0.22) * pop
+        let beat = 0, much = 0, bob = 0, rock = 0
+        const s0 = b.shown - 1, pop = 1 + 2.7 * s0 * s0 * s0 + 1.7 * s0 * s0, size = (0.92 + b.seed * 0.16) * pop
         b.hop = Math.max(0, b.hop - dt * 1.7)
         const jump = Math.abs(Math.sin((1 - b.hop) * Math.PI * 2)) * b.hop * 1.6
         if (f.kind === 'gull' || f.kind === 'songbird') {
@@ -202,7 +252,7 @@ export function makeCreatures() {
           stand(b.x, b.z, h, Math.atan2(-Math.sin(a) * way, Math.cos(a) * way), size, size, size, m).multiply(pitch.makeRotationZ(way * 0.28))
           if (point.setFromMatrixPosition(m).distanceTo(eye.position) < 15) m.copy(HIDE) // never right in front of the camera
           const glide = gull ? 0.35 + 0.65 * Math.max(0, Math.sin(time * 0.7 + i * 2)) : 1
-          b.step += dt * (gull ? 7 : 17) * (1 + b.hop)
+          b.step += dt * (gull ? 1.1 : 2.7) * (1 + b.hop)
           beat = b.step; much = glide
         } else if (f.kind === 'dolphin' || f.kind === 'whale') {
           const big = f.kind === 'whale', a = time * (big ? 0.055 : 0.17) + (big ? 1 : i * 0.13 + (i % 2) * 0.05), cx = big ? -24 : 4, cz = (big ? 56 : 41) + plan.out, rx = big ? 20 : 27, rz = big ? 9 : 7
@@ -210,41 +260,55 @@ export function makeCreatures() {
           const wave = time * (big ? 0.4 : 1.35) + i * 0.8, up = big ? -0.5 + Math.sin(wave) * 1.3 : -0.75 + Math.sin(wave) * 1.35
           stand(b.x, b.z, up + b.hop * 2, Math.atan2(-Math.sin(a) * rx, Math.cos(a) * rz), size, size, size, m).multiply(pitch.makeRotationX(-Math.cos(wave) * (big ? 0.12 : 0.62)))
         } else {
-          if (scare && f.kind !== 'cat' && Math.hypot(scare.x - b.x, scare.z - b.z) < 3.2 && b.wait > 0.2) b.wait = 0.05
-          let dx = b.tx - b.x, dz = b.tz - b.z
+          const life = LAND[f.kind]!, leaps = LEAPS.has(f.kind)
+          if (scare && f.kind !== 'cat' && Math.hypot(scare.x - b.x, scare.z - b.z) < 2.4 && b.wait > 0.2) b.wait = 0.05
+          // it gets out of the way of anybody walking up to it
+          b.shy -= dt
+          if (b.shy <= 0) {
+            b.shy = 0.15 + b.seed * 0.1
+            const o = people.everyone.find((o) => { const now = Math.hypot(o.x - b.x, o.z - b.z), was = b.near.get(o); if (now < 2.6) b.near.set(o, now); else if (was !== undefined) b.near.delete(o); return now < 1.7 + life.long * 0.5 && was !== undefined && was - now > 0.03 })
+            if (o && (b.wait > 0 || Math.hypot(b.tx - o.x, b.tz - o.z) < 1.2) && choose(f.kind, b, o)) b.wait = 0
+          }
+          let dx = b.tx - b.x, dz = b.tz - b.z, want = 0, feeding = 0
           const d = Math.hypot(dx, dz)
-          let go = 0
           if (b.wait > 0) {
             b.wait -= dt
-            if (b.wait <= 0) {
-              for (let k = 0; k < 8; k++) {
-                const a = Math.random() * 6.283, r = 1.5 + Math.random() * 5, x = b.home.x + Math.cos(a) * r, z = b.home.z + Math.sin(a) * r
-                const mid = ok((x + b.x) / 2, (z + b.z) / 2)
-                if (ok(x, z) && mid && wants[f.kind as Species]!(x, z, coast(x) - z)) { b.tx = x; b.tz = z; break }
-              }
-            }
-          } else if (d < 0.15) b.wait = 1.5 + Math.random() * 7
+            feeding = b.wait > 0.9 && b.wait < 7 && b.seed * 7 % 1 < life.feeds ? 1 : 0
+            if (b.wait <= 0 && !choose(f.kind, b)) b.wait = 1 + Math.random() * 2
+          } else if (d < 0.18 || d > 9) { b.wait = 2 + Math.random() * 9; b.tx = b.x; b.tz = b.z }
           else {
-            const sp = b.speed * Math.min(1, d + 0.3)
-            dx /= d; dz /= d
-            b.x += dx * sp * dt; b.z += dz * sp * dt; go = 1
+            // it turns to face where it is going, and only ever moves the way it faces
             let da = Math.atan2(dx, dz) - b.turn
             da = Math.atan2(Math.sin(da), Math.cos(da))
-            b.turn += da * Math.min(1, dt * 7)
-            b.step += (sp * dt * 5.2) / Math.max(0.5, size)
+            const quick = (1.6 + life.speed * 1.4) * dt
+            b.turn += clamp(da * 6 * dt, -quick, quick)
+            const facing = clamp((Math.cos(da) - 0.55) / 0.4)
+            want = facing > 0 ? Math.max(0.3, facing) * clamp(d * 1.6 + 0.25, 0, 1) : 0.28 // small steps on the spot while it turns
+            const go = life.speed * b.moving * facing
+            const x = b.x + Math.sin(b.turn) * go * dt, z = b.z + Math.cos(b.turn) * go * dt
+            const into = (o: Spot, r: number) => { const near = Math.hypot(o.x - x, o.z - z); return near < r && near < Math.hypot(o.x - b.x, o.z - b.z) }
+            if (f.list.some((o) => o !== b && o.shown > 0 && into(o, life.long * 1.1 + 0.15)) || people.everyone.some((o) => into(o, life.long * 0.5 + 0.6))) { b.wait = 0.4 + Math.random(); b.tx = b.x; b.tz = b.z } // never through each other, or anybody
+            else { b.x = x; b.z = z }
+            b.step += (Math.max(go, b.moving * life.speed * 0.3) * dt) / (life.stride * size)
           }
-          b.moving += (go - b.moving) * Math.min(1, dt * 8)
-          const hop = f.kind === 'rabbit' || f.kind === 'squirrel' ? Math.abs(Math.sin(b.step * 0.6)) * (f.kind === 'rabbit' ? 0.42 : 0.2) * b.moving : Math.abs(Math.sin(b.step)) * 0.05 * b.moving
-          const squash = 1 + Math.sin(time * 2.2 + i * 2) * 0.012 + jump * 0.12
-          stand(b.x, b.z, Math.max(f.kind === 'flamingo' || f.kind === 'heron' ? -0.5 : 0, height(b.x, b.z)) + 0.02 + (hop + jump) * size, b.turn, size / Math.sqrt(squash), size * squash, size / Math.sqrt(squash), m)
+          b.moving += clamp(want - b.moving, -dt * 3.5, dt * 2.5)
+          b.feed += clamp(feeding - b.feed, -dt * 1.6, dt * 0.9)
+          b.look += (Math.sin(time * 0.31 + b.seed * 60) * Math.sin(time * 0.13 + b.seed * 90) * 1.1 * (1 - b.moving) - b.look) * Math.min(1, dt * 1.5)
           beat = b.step; much = b.moving
+          if (leaps) { bob = life.bob * Math.max(0, Math.sin((b.step - 0.22) * 6.2832)); rock = -Math.cos((b.step - 0.22) * 6.2832) * life.rock }
+          else { bob = Math.sin(b.step * 12.5664) * life.bob; rock = Math.sin(b.step * 12.5664 + 1) * life.rock }
+          const place = toWorld(b.x, b.z, 0, point)
+          if (!inView(place, f.size + 1)) return
+          const low = WADES.has(f.kind) ? -0.3 : 0, floor = (x: number, z: number) => Math.max(low, height(x, z)), sx = Math.sin(b.turn) * life.long * 0.4, sz = Math.cos(b.turn) * life.long * 0.4
+          const front = floor(b.x + sx, b.z + sz), back = floor(b.x - sx, b.z - sz), float = f.kind === 'duck' ? Math.sin(time * 1.4 + i * 2) * 0.012 : 0.01
+          stand(b.x, b.z, (front + back) / 2 + float + jump * f.size * 0.6, b.turn, size, size, size, m).multiply(pitch.makeRotationX(-Math.atan2(front - back, life.long * 0.8)))
         }
         if (!inView(point.setFromMatrixPosition(m), f.size)) return
-        b.slot = n; f.step.setXY(n, beat, much); f.mesh.setMatrixAt(n++, m)
+        b.slot = n; f.step.setXYZW(n, beat, much, b.feed, b.seed); f.going.setXYZ(n, bob, rock, b.look); f.leaning.setXY(n, f.lean * b.feed, f.sink * b.feed); f.mesh.setMatrixAt(n++, m)
       })
       f.mesh.count = n
       f.mesh.instanceMatrix.needsUpdate = true
-      f.step.needsUpdate = true
+      f.step.needsUpdate = f.going.needsUpdate = f.leaning.needsUpdate = true
     }
   }
   return {
