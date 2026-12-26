@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 824 824" width="824" height="824">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd65c"/><stop offset="1" stop-color="#ffab3d"/></linearGradient>
+    <clipPath id="tile"><rect width="824" height="824" rx="186"/></clipPath>
+    <clipPath id="ball"><circle cx="412" cy="806" r="484"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect width="824" height="824" fill="url(#sky)"/>
+    <circle cx="412" cy="806" r="484" fill="#5fa845"/>
+    <path clip-path="url(#ball)" d="M-80 640 C90 560 230 590 340 670 S600 780 904 610 V824 H-80Z" fill="#2f8fc0"/>
+    <path d="M412 330 C412 270 410 230 404 178" fill="none" stroke="#1d5f3f" stroke-width="40" stroke-linecap="round"/>
+    <path d="M408 236 C400 120 300 76 178 92 C190 204 290 262 408 236Z" fill="#1f7a4c"/>
+    <path d="M410 208 C430 96 530 60 642 86 C622 190 524 238 410 208Z" fill="#2c9a5c"/>
+  </g>
+</svg>

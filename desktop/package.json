@@ -1,7 +1,7 @@
 {
   "name": "wildback",
   "productName": "Wildback",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "A focus timer that heals a 3D world, one minute at a time.",
   "private": true,
   "type": "module",
@@ -19,8 +19,14 @@
   "build": {
     "appId": "io.github.obliviex.wildback",
     "productName": "Wildback",
-    "directories": { "output": "release" },
-    "files": ["main.js", "preload.cjs", "app/**/*"],
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.js",
+      "preload.cjs",
+      "app/**/*"
+    ],
     "electronFuses": {
       "runAsNode": false,
       "enableNodeOptionsEnvironmentVariable": false,
@@ -31,9 +37,22 @@
       "icon": "icon.png",
       "identity": "-",
       "hardenedRuntime": false,
-      "electronLanguages": ["en"],
-      "target": [{ "target": "dmg", "arch": ["arm64"] }]
+      "electronLanguages": [
+        "en"
+      ],
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ]
     },
-    "dmg": { "artifactName": "Wildback.dmg", "title": "Wildback", "writeUpdateInfo": false }
+    "dmg": {
+      "artifactName": "Wildback.dmg",
+      "title": "Wildback",
+      "writeUpdateInfo": false
+    }
   }
 }
