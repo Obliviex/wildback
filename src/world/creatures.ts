@@ -71,7 +71,7 @@ export const models: Record<Species, () => Beast> = {
     return b
   },
   rabbit() {
-    const b = new Beast(), a = '#9c7a58', d = '#7c5d43', w = '#f3e8d8', g = BOUND(2.6, 0.3)
+    const b = new Beast(), a = '#9c7a58', d = '#7c5d43', w = '#f3e8d8', g = BOUND(1.8, 0.3)
     b.loft((up) => (up < -0.6 ? w : up > 0.7 ? d : a), [[0, 0.5, -0.98, 0.05, 0.06], [0, 0.56, -0.88, 0.24, 0.27], [0, 0.66, -0.55, 0.36, 0.4], [0, 0.66, -0.12, 0.34, 0.38], [0, 0.62, 0.28, 0.27, 0.32], [0, 0.68, 0.5, 0.17, 0.22], [0, 0.74, 0.6, 0.08, 0.1]], 13)
     b.neck([0.7, 0.38], [0.98, 0.62], 0.85, 0.25, 0.02)
     b.loft((up) => (up < -0.3 ? w : a), [[0, 0.72, 0.34, 0.22, 0.25], [0, 0.86, 0.5, 0.18, 0.19], [0, 0.96, 0.58, 0.16, 0.16]], 10)
@@ -85,7 +85,7 @@ export const models: Record<Species, () => Beast> = {
     return b
   },
   squirrel() {
-    const b = new Beast(), a = '#b34a28', w = '#f3e4d2', g = BOUND(3, 0.35)
+    const b = new Beast(), a = '#b34a28', w = '#f3e4d2', g = BOUND(1.9, 0.35)
     b.loft((up) => (up < -0.55 ? w : a), [[0, 0.55, -0.95, 0.05, 0.06], [0, 0.6, -0.82, 0.2, 0.22], [0, 0.66, -0.48, 0.27, 0.29], [0, 0.62, -0.05, 0.23, 0.25], [0, 0.66, 0.32, 0.19, 0.22], [0, 0.74, 0.5, 0.1, 0.12]], 11)
     b.neck([0.7, 0.35], [0.94, 0.62], 0.8, 0.2, 0.02)
     b.loft((up) => (up < -0.2 ? w : a), [[0, 0.72, 0.32, 0.17, 0.19], [0, 0.9, 0.54, 0.14, 0.15]], 9)
@@ -173,10 +173,10 @@ type Flock = { kind: Species; mesh: InstancedMesh; step: InstancedBufferAttribut
 /** `scale` turns a model into real size (1 unit is about 1.35 m), `size` is how tall that makes it, `stride` the ground covered by one full stride, `bob` how far its back rises, and `feeds` how often it puts its head down. */
 type Life = { n: number; scale: number; size: number; speed: number; stride: number; bob: number; rock: number; feeds: number; long: number }
 export const LAND: Partial<Record<Species, Life>> = {
-  rabbit: { n: 18, scale: 0.24, size: 0.4, speed: 1.35, stride: 0.624, bob: 0.13, rock: 0.3, feeds: 0.7, long: 0.4 }, cat: { n: 9, scale: 0.34, size: 0.5, speed: 0.5, stride: 0.391, bob: 0.006, rock: 0.015, feeds: 0.15, long: 0.6 },
+  rabbit: { n: 18, scale: 0.24, size: 0.4, speed: 1.1, stride: 0.432, bob: 0.13, rock: 0.3, feeds: 0.7, long: 0.4 }, cat: { n: 9, scale: 0.34, size: 0.5, speed: 0.5, stride: 0.391, bob: 0.006, rock: 0.015, feeds: 0.15, long: 0.6 },
   fox: { n: 8, scale: 0.47, size: 0.6, speed: 1.05, stride: 0.799, bob: 0.02, rock: 0.02, feeds: 0.35, long: 0.9 }, deer: { n: 11, scale: 1, size: 1.4, speed: 0.72, stride: 0.8, bob: 0.014, rock: 0.012, feeds: 0.7, long: 1 },
   turtle: { n: 10, scale: 1, size: 0.35, speed: 0.13, stride: 0.3, bob: 0.01, rock: 0.02, feeds: 0, long: 0.9 }, flamingo: { n: 9, scale: 1, size: 1.2, speed: 0.3, stride: 0.42, bob: 0.01, rock: 0.02, feeds: 0.75, long: 0.5 },
-  squirrel: { n: 20, scale: 0.17, size: 0.32, speed: 1.4, stride: 0.51, bob: 0.09, rock: 0.35, feeds: 0.6, long: 0.35 }, duck: { n: 10, scale: 1.15, size: 0.35, speed: 0.28, stride: 0.5, bob: 0, rock: 0, feeds: 0.45, long: 0.5 }, heron: { n: 5, scale: 1, size: 1, speed: 0.26, stride: 0.4, bob: 0.008, rock: 0.02, feeds: 0.4, long: 0.5 },
+  squirrel: { n: 20, scale: 0.17, size: 0.32, speed: 1, stride: 0.323, bob: 0.09, rock: 0.35, feeds: 0.6, long: 0.35 }, duck: { n: 10, scale: 1.15, size: 0.35, speed: 0.28, stride: 0.5, bob: 0, rock: 0, feeds: 0.45, long: 0.5 }, heron: { n: 5, scale: 1, size: 1, speed: 0.26, stride: 0.4, bob: 0.008, rock: 0.02, feeds: 0.4, long: 0.5 },
 }
 const LEAPS = new Set<Species>(['rabbit', 'squirrel']), WADES = new Set<Species>(['flamingo', 'heron'])
 
