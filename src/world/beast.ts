@@ -7,7 +7,7 @@ type V4 = [number, number, number, number]
 export type Ring = [number, number, number, number, number]
 type Paint = string | ((up: number, along: number, x: number) => string)
 /** What a vertex belongs to. The shader below reads these. */
-const STILL = 0, LEG = 1, NECK = 2, TAIL = 3, EAR = 4, WING = 5, FLIPPER = 6, SWIM = 7
+const STILL = 0, LEG = 1, NECK = 2, TAIL = 3, EAR = 4, WING = 5, FLIPPER = 6, SWIM = 7, PERCH = 8
 export type Gait = { stride: number; duty: number; lift: number }
 
 /** One colour on top and another below, meeting at `edge` (-1 is the belly line, 1 is the back). */
@@ -104,6 +104,8 @@ export class Beast {
     this.loft((_up, t) => (t > 0.8 ? tip : top), rings, 8, 3)
     return this.still()
   }
+  /** Bird legs, tucked away in the air and out on the ground. */
+  perch() { this.tag = () => [PERCH, 0, 0, 0]; return this }
   build(scale = 1) {
     this.settle()
     const g = new BufferGeometry(), k = scale, J = this.joint, G = this.gait, L = this.limb
@@ -152,10 +154,13 @@ vec3 beast(vec3 p){
   }
   if (part == 7.) { float w = smoothstep(aJoint.x, aJoint.y, p.z); p.y += sin(t * aGait.y + seed - w * 1.3) * aGait.x * w * w; return p; }
   if (part == 6.) { vec2 q = p.xz - aJoint.xy; float a = sin((aStep.x + aLimb.w) * 6.2832) * aGait.x * move * aLimb.z; p.xz = aJoint.xy + cmul(q, vec2(cos(a), sin(a))); p.y += max(0., cos((aStep.x + aLimb.w) * 6.2832)) * abs(q.x) * .25 * move; return p; }
+  if (part == 8.) { p.yz = mix(vec2(-.03, -.04), p.yz, graze); p.x *= graze; return p; }
   if (part == 5.) {
+    vec3 shut = vec3(aLimb.z * (.058 + .018 * sin(min(1., abs(p.x) / .68) * 3.1416)), aJoint.z + .012 + p.z * .42, .1 - abs(p.x) * .66); // folded back along its sides
     float beat = aStep.x * 6.2832, s = aLimb.z, x = p.x * s, wr = aJoint.y, a1 = (sin(beat) * .62 + .06) * move + .13, a2 = (sin(beat - .9) * .62 - .02) * move - .1;
     float ty = p.y - aJoint.z, inX = min(x, wr), outX = max(0., x - wr);
     p.x = s * (cos(a1) * inX + cos(a1 + a2) * outX); p.y = aJoint.z + ty + sin(a1) * inX + sin(a1 + a2) * outX;
+    p = mix(p, shut, graze);
     return p;
   }
   if (part == 2. || part == 4.) {

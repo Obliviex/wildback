@@ -143,6 +143,7 @@ export const models: Record<Species, () => Beast> = {
     b.loft(w, [[0, 0, -0.36, 0.06, 0.008], [0, 0, -0.24, 0.04, 0.03], [0, 0, -0.06, 0.075, 0.075], [0, 0.005, 0.1, 0.07, 0.07], [0, 0.025, 0.2, 0.05, 0.05], [0, 0.03, 0.26, 0.042, 0.042], [0, 0.022, 0.3, 0.022, 0.02]], 11).loft('#dba23a', [[0, 0.022, 0.29, 0.016, 0.016], [0, 0.016, 0.34, 0.011, 0.012], [0, 0.006, 0.365, 0.003, 0.004]], 6, 2)
     eyes(b, 0.036, 0.042, 0.265, 0.008)
     b.pair((s) => b.wing(s, 0.03, 0.03, 0.68, 0.2, '#b4bfc6', '#33363c'))
+    b.pair((s) => { b.perch().loft('#d98f35', [[s * 0.032, -0.04, 0, 0.008, 0.008], [s * 0.034, -0.21, 0.01, 0.006, 0.006]], 5, 1).loft('#d98f35', [[s * 0.034, -0.212, -0.01, 0.01, 0.006], [s * 0.036, -0.212, 0.06, 0.026, 0.005]], 5, 1).still() })
     return b
   },
   songbird() {
@@ -168,7 +169,7 @@ export const models: Record<Species, () => Beast> = {
   },
 }
 
-type Being = { x: number; z: number; tx: number; tz: number; turn: number; wait: number; step: number; hop: number; home: Spot; seed: number; shown: number; moving: number; feed: number; look: number; shy: number; play: number; spin: number; high: number; near: Map<Spot, number>; slot: number }
+type Being = { x: number; z: number; tx: number; tz: number; turn: number; wait: number; step: number; hop: number; home: Spot; seed: number; shown: number; moving: number; feed: number; look: number; shy: number; play: number; spin: number; high: number; path: number[] | null; time: number; last: number; near: Map<Spot, number>; slot: number }
 type Flock = { kind: Species; mesh: InstancedMesh; step: InstancedBufferAttribute; going: InstancedBufferAttribute; leaning: InstancedBufferAttribute; lean: number; sink: number; list: Being[]; size: number; at: number }
 /** `scale` turns a model into real size (1 unit is about 1.35 m), `size` is how tall that makes it, `stride` the ground covered by one full stride, `bob` how far its back rises, and `feeds` how often it puts its head down. */
 type Life = { n: number; scale: number; size: number; speed: number; stride: number; bob: number; rock: number; feeds: number; long: number }
@@ -181,8 +182,8 @@ export const LAND: Partial<Record<Species, Life>> = {
 const LEAPS = new Set<Species>(['rabbit', 'squirrel']), WADES = new Set<Species>(['flamingo', 'heron'])
 
 /** Animals that race round in a circle when they are happy: how many bounds a second, and how high. */
-const PLAYS: Partial<Record<Species, [number, number]>> = { rabbit: [3.2, 0.3], squirrel: [3.7, 0.26], cat: [2.9, 0.24], fox: [2.7, 0.3], deer: [2, 0.5] }
-const PLAY = 1.9, TAU = Math.PI * 2, DROPS = 72
+const PLAYS: Partial<Record<Species, [number, number]>> = { rabbit: [2.2, 0.36], squirrel: [2.1, 0.36], cat: [1.9, 0.3], fox: [1.8, 0.34], deer: [1.4, 0.5] }
+const PLAY = 3, TAU = Math.PI * 2, DROPS = 72
 
 export function makeCreatures() {
   const group = new Group(), flocks: Flock[] = [], rand = rng(61)
@@ -197,7 +198,7 @@ export function makeCreatures() {
     group.add(mesh)
     const list = Array.from({ length: n }, (_, i): Being => {
       const b = being(i)
-      return { tx: b.x, tz: b.z, turn: rand() * 6.28, wait: 0.5 + rand() * 6, step: rand(), hop: 0, home: { x: b.x, z: b.z }, seed: rand(), shown: 0, moving: 0, feed: 0, look: 0, slot: -1, shy: rand() * 0.2, play: 0, spin: 1, high: 0, near: new Map(), ...b }
+      return { tx: b.x, tz: b.z, turn: rand() * 6.28, wait: 0.5 + rand() * 6, step: rand(), hop: 0, home: { x: b.x, z: b.z }, seed: rand(), shown: 0, moving: 0, feed: 0, look: 0, slot: -1, shy: rand() * 0.2, play: 0, spin: 1, high: 0, path: null, time: 0, last: 0, near: new Map(), ...b }
     })
     flocks.push({ kind, mesh, step, going, leaning, lean: s.lean, sink: s.lean * s.hips * scale, list, size, at })
   }
@@ -259,6 +260,46 @@ export function makeCreatures() {
     return false
   }
 
+  // some gulls stand about on the beach, and leave over the sea when anybody gets too close
+  const beach = (from: Spot | null): Spot | null => {
+    for (let k = 0; k < 60; k++) {
+      const x = from ? from.x + (Math.random() - 0.5) * 34 : (rand() - 0.5) * 90, z = coast(x) - 1.6 - (from ? Math.random() : rand()) * 10
+      if (ok(x, z, 0.8) && !nearPier(x, 2) && clear(people.everyone, x, z, 2.6) && (!from || Math.hypot(x - from.x, z - from.z) > 7) && clear(flocks[0].list.filter((o) => o.path === null), x, z, 0.7)) return { x, z }
+    }
+    return null
+  }
+  const stands = (i: number) => i % 3 === 0
+  function perched(b: Being, dt: number, eye: Vector3) {
+    if (!b.path) {
+      const near = people.everyone.find((o) => Math.hypot(o.x - b.x, o.z - b.z) < 1.5), seen = Math.hypot(eye.x - b.x, eye.z - b.z) < 3.4 && eye.y < 4
+      if (near || seen || b.hop > 0.55 || (b.wait < dt && Math.random() < 0.1)) {
+        const to = beach(b), from = near ?? eye, l = Math.hypot(b.x - from.x, b.z - from.z) || 1
+        if (to) { b.path = [b.x, b.z, b.x + ((b.x - from.x) / l) * 4, Math.max(b.z, coast(b.x)) + 6, to.x, coast(to.x) + 8, to.x, to.z]; b.time = 0; b.last = 3.4 + Math.hypot(to.x - b.x, to.z - b.z) * 0.16 }
+        b.hop = 0
+      } else {
+        b.wait -= dt
+        if (b.wait < 0) { b.wait = 1.5 + Math.random() * 6; b.high = b.turn + (Math.random() - 0.5) * 2.4; b.play = 0.2 }
+        if (b.play > 0) { b.play = Math.max(0, b.play - dt); b.turn += (b.high - b.turn) * Math.min(1, dt * 16) }
+      }
+      b.feed = Math.min(1, b.feed + dt * 5); b.moving = 0
+      return b.play > 0 ? Math.sin((b.play / 0.2) * Math.PI) * 0.07 : 0
+    }
+    b.time = Math.min(b.last, b.time + dt)
+    const P = b.path, s = b.time / b.last, u = s * s * (3 - 2 * s), v = 1 - u, was = [b.x, b.z], left = b.last - b.time
+    b.x = v * v * v * P[0] + 3 * v * v * u * P[2] + 3 * v * u * u * P[4] + u * u * u * P[6]
+    b.z = v * v * v * P[1] + 3 * v * v * u * P[3] + 3 * v * u * u * P[5] + u * u * u * P[7]
+    const dx = b.x - was[0], dz = b.z - was[1]
+    if (Math.hypot(dx, dz) > 1e-4) { const d = Math.atan2(dx, dz) - b.turn; b.turn += Math.atan2(Math.sin(d), Math.cos(d)) * Math.min(1, dt * 7) }
+    b.feed = Math.max(clamp(1 - b.time / 0.22), clamp(1 - left / 0.25))
+    const up = clamp(b.time / 1.5), down = clamp(left / 1.9), rise = up * (2 - up) * down * down * (3 - 2 * down)
+    b.moving = Math.max(clamp(1.7 - b.time), clamp(1.5 - left), 0.3 + 0.5 * Math.max(0, Math.sin(b.time * 2.2)))
+    b.step += dt * (1.2 + 2.2 * Math.max(clamp(1.7 - b.time), clamp(1.4 - left)))
+    if (left <= 0) { b.path = null; b.wait = 1 + Math.random() * 3; b.home = { x: b.x, z: b.z } }
+    return rise * (3.4 + b.seed * 2)
+  }
+
+  flocks[0].list.forEach((b, i) => { const at = stands(i) ? beach(null) : null; if (at) { b.x = at.x; b.z = at.z; b.home = at; b.feed = 1 } else b.path = [] })
+
   const m = new Matrix4(), pitch = new Matrix4(), HIDE = new Matrix4().makeScale(0, 0, 0)
   const point = new Vector3()
   function step(dt: number, cleared: number, scare: Spot | null, eye: { position: Vector3; quaternion: Quaternion }, visitor: Spot | null = null) {
@@ -279,7 +320,11 @@ export function makeCreatures() {
         b.hop = Math.max(0, b.hop - dt * 1.7)
         let long = 0, whip = 0, leap = 0
         const jump = Math.abs(Math.sin((1 - b.hop) * Math.PI * 2)) * b.hop * 1.6
-        if (f.kind === 'gull' || f.kind === 'songbird') {
+        if (f.kind === 'gull' && stands(i) && b.home.x !== 0) {
+          const up = perched(b, dt, eye.position), k = size * 0.75
+          stand(b.x, b.z, Math.max(0.02, height(b.x, b.z)) + up + 0.215 * k * b.feed, b.turn, k, k, k, m).multiply(pitch.makeRotationX(b.path ? -0.5 * clamp(1.2 - b.time) + 0.25 * clamp(1 - (b.last - b.time)) - 0.12 : -0.2 * b.feed))
+          beat = b.step; much = b.moving
+        } else if (f.kind === 'gull' || f.kind === 'songbird') {
           const gull = f.kind === 'gull', flockN = i % (gull ? 4 : 3), cx = gull ? [LIGHTHOUSE.x - 6, -5, 20, -34][flockN] : [8, -28, 28][flockN], cz = gull ? [16, 26, 40, 20][flockN] : [-16, -28, -30][flockN]
           const a = time * (gull ? 0.2 : 0.42) * (flockN % 2 ? 1 : -1) + i * (gull ? 0.62 : 0.3), r = (gull ? 13 : 8) + b.seed * 5 + Math.sin(time * 0.3 + i) * 2, way = flockN % 2 ? 1 : -1
           b.x = cx + Math.cos(a) * r; b.z = cz + Math.sin(a) * r

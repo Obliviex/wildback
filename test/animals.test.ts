@@ -26,9 +26,9 @@ test('every animal is whole, stands on the ground and can reach its next step', 
     if (LAND[kind] && kind !== 'duck') { g.computeBoundingBox(); assert.ok(Math.abs(g.boundingBox!.min.y) < 0.02, `${kind} floats or sinks by ${g.boundingBox!.min.y.toFixed(3)}`) }
   }
 })
-test('animals never walk through anything, slide sideways or leave their own ground', () => {
+for (const city of [0, 36, 101]) test(`animals in city ${city} never walk through anything, slide sideways or leave their own ground`, () => {
   const eye = { position: new Vector3(0, 1e6, 0), quaternion: new Quaternion() }, wrong = new Map<string, number>()
-  for (const city of [0, 36, 101]) {
+  {
     L.buildCity(city); makeTown(); makePlants()
     const life = makeCreatures(), dt = 1 / 20, gone: Partial<Record<Species, number>> = {}
     for (const f of life.flocks) if (LAND[f.kind]) for (const b of f.list) if (life.people.everyone.some((p) => Math.hypot(p.x - b.x, p.z - b.z) < 1)) wrong.set(`${city} ${f.kind} starts on top of somebody`, 1)
@@ -39,6 +39,7 @@ test('animals never walk through anything, slide sideways or leave their own gro
       life.step(dt, 200, null, eye)
       life.flocks.forEach((f, k) => {
         if (f.kind === 'dolphin' && f.list.some((b) => [-3, 3].some((x) => [-3, 3].some((z) => Math.hypot(L.RIG.x + x - b.x, L.RIG.z + z - b.z) < 0.9)))) wrong.set(`${city} dolphin swims into the platform`, 1)
+        if (f.kind === 'gull') { f.list.forEach((b, n) => { if (n % 3 === 0 && b.home.x !== 0 && Math.hypot(b.x - was[k][n][0], b.z - was[k][n][1]) > 14 * dt) wrong.set(`${city} gull jumps`, 1); if (n % 3 === 0 && b.home.x !== 0 && !b.path && (L.blocked(b.x, b.z) || coast(b.x) < b.z)) wrong.set(`${city} gull stands in something`, 1) }); return }
         if (!LAND[f.kind]) return
         f.list.forEach((b, n) => {
           const bad = (why: string) => wrong.set(`${city} ${f.kind} ${why}`, (wrong.get(`${city} ${f.kind} ${why}`) ?? 0) + 1)
