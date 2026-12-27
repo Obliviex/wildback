@@ -179,6 +179,18 @@ function makeStream() {
       float carried(vec2 p, vec2 size, float speed, float seed){
         float a = fract(uTime * .11 + seed), b = fract(a + .5), k = abs(a * 2. - 1.);
         return mix(soft(p * size + vec2(seed * 31., (a - .5) * speed * 9. * uWind * size.y)), soft(p * size + vec2(seed * 31. + 17., (b - .5) * speed * 9. * uWind * size.y)), k); }
+      // Round stones lying at random: x is the shadow around the nearest one, y whether you are on it, z which one it is and w how the light falls on it.
+      vec4 stones(vec2 p, float bare){
+        vec2 i = floor(p), f = fract(p); vec4 r = vec4(0.); float best = 9.;
+        for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) {
+          vec2 o = vec2(float(x), float(y)), c = i + o; float k = speck(c + 3.); if (k < bare) continue;
+          vec2 d = f - o - .5 - (vec2(speck(c), speck(c + 9.)) - .5) * .5; float a = k * 37.7, id = fract(k * 91.7); d = mat2(cos(a), -sin(a), sin(a), cos(a)) * d;
+          float size = .27 + .22 * id, far = length(d * vec2(1., 1.18 + .5 * fract(k * 53.))) * (1. + .10 * sin(atan(d.y, d.x) * 3. + k * 40.)) / size;
+          r.x = max(r.x, smoothstep(1.4, .95, far));
+          if (far < best) { best = far; vec2 w = mat2(cos(a), sin(a), -sin(a), cos(a)) * d; r.y = smoothstep(1.03, .95, far); r.z = id; r.w = .80 + .34 * smoothstep(1.1, .1, far) + dot(w, vec2(-.5, -.6)) / size * .30; }
+        }
+        return r; }
+      vec3 pebble(float k){ return k < .22 ? vec3(.60,.57,.50) : k < .42 ? vec3(.36,.37,.37) : k < .58 ? vec3(.50,.36,.25) : k < .72 ? vec3(.24,.27,.30) : k < .86 ? vec3(.55,.46,.33) : vec3(.74,.72,.67); }
       void main(){
         vec2 q = townXZ(vAt); float side = vWay.x, along = vWay.y, t = uTime; vec3 up = ${UP}, v = normalize(vView);
         float rough = (soft(q * 1.3) - .5) * .22 + (soft(q * 3.7 + 5.) - .5) * .1, deep = vLie.x - texture2D(uLay, q / ${SIDE} + .5).r + rough * smoothstep(5., 10., along);
@@ -193,21 +205,32 @@ function makeStream() {
         vec3 sky = mix(uHaze, vec3(.27,.50,.55), smoothstep(.05, .5, rise) * hl), mirror = sky;
         for (int i = 1; i < 7; i++) { float s = float(i * i) * .5; vec2 m = (q + rh * s) / ${SIDE} + .5; vec4 tall = texture2D(uTall, m); float grown = tall.g > tall.r ? texture2D(uHeal, m).r : 1.; if (tall.a * 32. * grown > rise * s + .6) { mirror = mix(tall.rgb * .5, vec3(.12,.17,.11), .45); break; } }
 
-        // ---- healed: a still green marsh. Flat colour, leaves of weed just under it, and the reeds hanging sharp in the mirror ----
-        vec3 bed = texture2D(uPaint, q / ${SIDE} + .5).rgb;
-        vec3 clean = mix(bed * vec3(.50,.62,.42), vec3(.10,.165,.075), smoothstep(.03, .3, deep));
-        float cover = smoothstep(.44, .66, soft(q * vec2(.42, .3) + 3.)) * .5 + smoothstep(.36, .1, deep) * .42, leaf = soft(q * vec2(9.5, 7.) + vec2(sin(t * .35 + q.y) * .12, 0.));
-        float weed = smoothstep(-.02, .02, cover - leaf) * smoothstep(.03, .1, deep); clean = mix(clean, mix(vec3(.15,.235,.085), vec3(.20,.30,.105), smoothstep(.3, .33, soft(q * 4.3 + 9.))), weed);
-        clean = mix(clean, mirror, clamp(.04 + fres * .5, 0., .55) * (1. - shallow * .5) * (1. - weed * .55));
-        // how far the bank behind this spot is, and the leaves that hang down from it towards you
-        float to = 9., was = deep; for (int i = 1; i < 8; i++) { float s = float(i) * .45, now = vLie.x - texture2D(uLay, (q + rh * s) / ${SIDE} + .5).r; if (now < 0.) { to = s - .45 * (1. - was / max(was - now, .001)); break; } was = now; }
-        if (to < 4. && near > 0.) { float reed = 0.; for (int i = 0; i < 2; i++) { float layer = float(i) * 7.3, a = dot(q, vec2(-rh.y, rh.x)) * (1.7 + float(i) * .8) + layer + sin(to * 5. - t * 1.1 + layer) * .035 * uWind, col = floor(a), k = speck(vec2(col, layer)), len = .7 + 2.6 * k;
-            float bend = (speck(vec2(col, layer + 2.)) - .5) * .5 * (to / len) * (to / len); reed = max(reed, smoothstep(.03, -.03, abs(fract(a) - .5 - bend) - .34 * sqrt(max(0., 1. - to / len)) * smoothstep(-.6, .5, to))); }
-          clean = mix(clean, vec3(.075,.125,.05), reed * .85 * near * smoothstep(.04, .12, deep)); }
-        // only a hair of a ripple passes now and then
-        float ripple = smoothstep(.02, .0, abs(soft(vec2(side * .5, along * 1.5 + t * .12 * uWind)) - .5)) * smoothstep(.6, .7, soft(q * .5 + t * .03)); clean = mix(clean, sky * 1.05, ripple * .3 * near * (1. - weed));
-        // white water only where it drops
-        float fall = smoothstep(.2, .42, vLie.y); clean = mix(clean, vec3(.84,.90,.87), fall * smoothstep(.5, .6, quick * .6 + fine * .4) * .85);
+        // ---- healed: clear blue water, running over a bed of pebbles you can count ----
+        float dn = max(dot(v, up), .22), close = smoothstep(60., 18., vFar), rip = (quick - .5) * .6 + (fine - .5) * .4;
+        vec2 low = q - (v - up * dot(v, up)).xz / dn * deep * .62 + vec2(rip, slow - .5) * (.05 + deep * .22); // where your eye meets the bottom, bent by the ripples
+        vec3 bed = mix(vec3(.40,.35,.255), vec3(.50,.455,.35), soft(low * 1.3)) * (.9 + .2 * soft(low * 23.)); // coarse sand
+        if (close > 0.) {
+          vec4 small = stones(low * 5.2, .30), big = stones(low * 1.9 + 31., .52);
+          bed = mix(bed, bed * .62, small.x * .8); bed = mix(bed, pebble(small.z) * small.w, small.y);
+          bed = mix(bed, bed * .55, big.x * .85); bed = mix(bed, pebble(big.z) * big.w * (.92 + .16 * soft(low * 14.)), big.y);
+          bed = mix(vec3(.37,.345,.29), bed, close);
+        } else bed = vec3(.37,.345,.29);
+        // light gathers in a bright wavering net on the bottom
+        vec2 nq = low * 1.5 + vec2(slow, quick) * .7; float net = abs(soft(nq + t * .16 * uWind) - soft(nq * 1.13 - t * .13 * uWind + 7.)); bed *= 1. + smoothstep(.09, .0, net) * .42 * close * smoothstep(.03, .2, deep);
+        // the deeper it is, the bluer
+        float blue = smoothstep(.02, .5, deep); vec3 clean = bed * mix(vec3(.90,.97,.98), vec3(.17,.70,1.0), blue) + vec3(.0,.075,.185) * blue;
+        clean = mix(clean, vec3(.045,.32,.52), blue * mix(.66, .2, close));
+        // the sky and the banks lie on it, broken up by the ripples; you see them best at a slant
+        vec3 above = mix(vec3(.50,.76,.88), vec3(.20,.52,.78), smoothstep(.05, .5, rise)), shine = mix(above, mirror, .55 * step(.001, distance(mirror, sky)));
+        clean = mix(clean, shine, clamp(.01 + fres * .55 + rip * .16, 0., .5) * smoothstep(.0, .12, deep));
+        // small bright ripples drawn out along the current, and glints of sun
+        float line = smoothstep(.045, .0, abs(quick * .65 + fine * .35 - .5)) * smoothstep(.45, .62, slow); clean = mix(clean, vec3(.72,.89,.95), line * .22 * near * smoothstep(.03, .15, deep));
+        clean += vec3(1.,.98,.9) * smoothstep(.76, .80, fine * .55 + quick * .25 + soft(q * 7. + t * .4) * .2) * .45 * near;
+        // a thin bright lip where it meets the bank, and white water where it drops
+        clean = mix(clean, vec3(.80,.90,.91), smoothstep(.055, .02, deep) * smoothstep(.42, .6, fine * .6 + slow * .4) * .5);
+        // the sea's froth pushes a little way up it
+        float push_ = smoothstep(.34, .05, vLie.x + (soft(q * vec2(.7, .5) + t * .05) - .5) * .22); clean = mix(clean, vec3(.88,.94,.94), push_ * smoothstep(.62 - push_ * .5, .70 - push_ * .5, soft(q * 2.6 + vec2(slow, quick) * 1.5) * .6 + soft(q * 6.1 - t * .1) * .4) * .9);
+        float fall = smoothstep(.2, .42, vLie.y); clean = mix(clean, vec3(.88,.94,.95), fall * smoothstep(.5, .6, quick * .6 + fine * .4) * .85);
 
         // ---- sewer: thick and dull, nothing to be seen of the bottom ----
         float mud = slow * .6 + quick * .4;
@@ -232,7 +255,7 @@ function makeStream() {
         float mouth = smoothstep(9., 4., along + (slow - .5) * 4.);
         col = mix(col, mix(vec3(.15,.125,.075), vec3(.235,.50,.46), hl), mouth * .85);
         // the thinnest edge is only wet ground
-        gl_FragColor = vec4(hazed(col, vFar), wet * mix(.97, mix(.72, .95, smoothstep(.05, .3, deep)), hl) * smoothstep(.2, 4.5, along + (slow - .5) * 2.));
+        gl_FragColor = vec4(hazed(col, vFar), wet * mix(.97, mix(.6, .86, smoothstep(.05, .3, deep)), hl) * smoothstep(.2, 4.5, along + (slow - .5) * 2.));
         #include <colorspace_fragment>
       }`,
   }))

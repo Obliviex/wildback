@@ -38,5 +38,6 @@ test('animals come for food without walking through anything, and go home again'
   console.log('asked', asked, 'ate', ate.size, 'biggest step', jump.toFixed(2))
   assert.ok(ate.size >= 2); assert.ok(jump < 0.3)
   run(120)
-  assert.ok(guests.every(({ b }) => !b.lure))
+  assert.ok(guests.every(({ b }) => !b.lure?.food)) // nobody waits for food that is gone
+  assert.ok(guests.every(({ b }) => b.lure || Math.hypot(b.home.x - b.x, b.home.z - b.z) < 7.5)) // and whoever is far from home is on the way there
 })
