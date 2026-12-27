@@ -266,6 +266,8 @@ export function makeCreatures() {
   // people cross the bridges; animals stay off them, and off the ends, where the boards stand clear of the ground
   const boards = (x: number, z: number) => Math.abs(x - streamX(z)) < 7 && [[0, 0], [0.6, 0], [-0.6, 0], [0, 0.6], [0, -0.6]].some(([a, b]) => ground(x + a, z + b) > Math.max(0, height(x + a, z + b)) + 0.05)
   const ok = (x: number, z: number, room = 0.4) => !touches(x, z, 0.35) && Math.hypot(x - PLAZA.x, z - PLAZA.z) > 3 && !blocked(x, z, room) && Math.abs(x - streamX(z)) > 2.8 && !boards(x, z) && clear(TREES, x, z, 0.8) && clear(BENCHES, x, z, 0.9) && !OBSTACLES.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + 0.35) && !JUNK.some((j) => Math.hypot(j.x - x, j.z - z) < 1.3 && healAt(j.x, j.z) < 0.6)
+  /** Land animals keep out of the sea all the way, not only where they are going. One that is already in may come out. */
+  const dry = (kind: Species, b: Spot, x: number, z: number) => WADES.has(kind) || kind === 'duck' || coast(x) - z > Math.min(0.5, coast(b.x) - b.z - 1e-6)
   const people = makePeople()
   const taken: Spot[] = [] // everyone starts with some room of their own, less where the shore is crowded
   const find = (test: (x: number, z: number, d: number) => boolean): Spot => {
@@ -315,18 +317,18 @@ export function makeCreatures() {
       const a = from ? off + (Math.random() - 0.5) * 2.6 : Math.random() * 6.283, r = from ? 1.2 + Math.random() * 1.6 : b.mum ? LAND[kind]!.long * 0.5 + 0.3 + Math.random() * 0.7 : 1.5 + Math.random() * 4.5, at = from ? b : b.home, x = at.x + Math.cos(a) * r, z = at.z + Math.sin(a) * r, far = Math.hypot(x - b.x, z - b.z), hops = Math.ceil(far / 0.4)
       if (far < (b.mum ? 0.3 : 0.8) || far > 9 || (kind === 'turtle' && coast(x) - z < 0.6) || (!wants[kind]!(x, z, coast(x) - z) && wants[kind]!(b.x, b.z, coast(b.x) - b.z))) continue
       let free = true
-      for (let n = 1; n <= hops && free; n++) free = ok(b.x + ((x - b.x) * n) / hops, b.z + ((z - b.z) * n) / hops)
+      for (let n = 1; n <= hops && free; n++) { const px = b.x + ((x - b.x) * n) / hops, pz = b.z + ((z - b.z) * n) / hops; free = ok(px, pz) && dry(kind, b, px, pz) }
       if (free) { b.tx = x; b.tz = z; return true }
     }
     return false
   }
   /** One leg of the way to something it wants, round whatever stands between. */
-  const toward = (b: Being, to: NonNullable<Being['lure']>) => {
+  const toward = (kind: Species, b: Being, to: NonNullable<Being['lure']>) => {
     const d = Math.hypot(to.x - b.x, to.z - b.z), way = Math.atan2(to.z - b.z, to.x - b.x)
     for (const far of [5, 2.4, 1.1].map((v) => Math.min(v, d))) for (const bend of [0, 0.35, 0.8, 1.3, 1.9, -0.35, -0.8, -1.3, -1.9]) {
       const turn = bend * to.side, x = b.x + Math.cos(way + turn) * far, z = b.z + Math.sin(way + turn) * far, hops = Math.ceil(far / 0.4)
       let free = true
-      for (let n = 1; n <= hops && free; n++) free = ok(b.x + ((x - b.x) * n) / hops, b.z + ((z - b.z) * n) / hops, 0.2)
+      for (let n = 1; n <= hops && free; n++) { const px = b.x + ((x - b.x) * n) / hops, pz = b.z + ((z - b.z) * n) / hops; free = ok(px, pz, 0.2) && dry(kind, b, px, pz) }
       if (free) { if (bend < 0) to.side = -to.side; b.tx = x; b.tz = z; return true }
     }
     return false
@@ -338,7 +340,7 @@ export function makeCreatures() {
       const x = b.x + Math.cos(off + bend * side) * far, z = b.z + Math.sin(off + bend * side) * far, d = coast(x) - z, hops = Math.ceil(far / 0.35)
       if (Math.hypot(x, z) > 100 || (kind === 'turtle' && d < 0.6) || (shore ? !wants[kind]!(x, z, d) && wants[kind]!(b.x, b.z, coast(b.x) - b.z) : d < 1.5)) continue
       let free = true
-      for (let n = 1; n <= hops && free; n++) { const px = b.x + ((x - b.x) * n) / hops, pz = b.z + ((z - b.z) * n) / hops; free = ok(px, pz, 0.3) && Math.hypot(px - from.x, pz - from.z) > Math.min(room, now - 0.01) }
+      for (let n = 1; n <= hops && free; n++) { const px = b.x + ((x - b.x) * n) / hops, pz = b.z + ((z - b.z) * n) / hops; free = ok(px, pz, 0.3) && dry(kind, b, px, pz) && Math.hypot(px - from.x, pz - from.z) > Math.min(room, now - 0.01) }
       if (free) { b.tx = x; b.tz = z; return true }
     }
     return false
@@ -520,7 +522,7 @@ export function makeCreatures() {
             b.turn += b.spin * go * dt
             const x = b.x + Math.sin(b.turn) * go * r * dt, z = b.z + Math.cos(b.turn) * go * r * dt
             const mate = f.list.some((o) => { if (o === b || o.shown <= 0) return false; const near = Math.hypot(o.x - x, o.z - z); return near < life.long * 0.8 + 0.1 && near < Math.hypot(o.x - b.x, o.z - b.z) })
-            if (!mate && ok(x, z, 0.3) && clear(people.everyone, x, z, 0.6)) { b.x = x; b.z = z } else b.play = 0
+            if (!mate && ok(x, z, 0.3) && dry(f.kind, b, x, z) && clear(people.everyone, x, z, 0.6)) { b.x = x; b.z = z } else b.play = 0
             b.tx = b.x; b.tz = b.z
             want = 1
             b.moving = Math.max(b.moving, 0.8)
@@ -531,7 +533,7 @@ export function makeCreatures() {
             b.wait -= dt
             feeding = eating ? 1 : b.wait > 0.9 && b.wait < 7 && b.seed * 7 % 1 < life.feeds ? 1 : 0
             if (eating) b.wait = 0.5
-            else if (b.wait <= 0 && !(b.lure ? toward(b, b.lure) : choose(f.kind, b))) b.wait = 1 + Math.random() * 2
+            else if (b.wait <= 0 && !(b.lure ? toward(f.kind, b, b.lure) : choose(f.kind, b))) b.wait = 1 + Math.random() * 2
             if (b.wait > 0 && b.run && gap > flees.near) b.run = false
           } else if (d < (b.run ? 0.35 : 0.18) || d > 9) { b.wait = b.run ? 1.5 + Math.random() * 3 : b.lure ? 0.05 : 2 + Math.random() * 9; b.tx = b.x; b.tz = b.z }
           else {
@@ -545,7 +547,7 @@ export function makeCreatures() {
             const go = speed * b.moving * facing
             const x = b.x + Math.sin(b.turn) * go * dt, z = b.z + Math.cos(b.turn) * go * dt
             const into = (o: Spot, r: number) => { const near = Math.hypot(o.x - x, o.z - z); return near < r && near < Math.hypot(o.x - b.x, o.z - b.z) }
-            if (f.list.some((o) => o !== b && o.shown > 0 && into(o, life.long * 1.1 + 0.15)) || (b.mum && into(b.mum, LAND[f.kind]!.long * 0.5 + life.long * 0.5 + 0.1)) || people.everyone.some((o) => into(o, life.long * 0.5 + 0.6)) || (visitor && into(visitor, life.long * 0.4 + 0.3))) { b.wait = b.run ? 0.1 : 0.4 + Math.random(); b.tx = b.x; b.tz = b.z } // never through each other, or anybody
+            if (!dry(f.kind, b, x, z) || f.list.some((o) => o !== b && o.shown > 0 && into(o, life.long * 1.1 + 0.15)) || (b.mum && into(b.mum, LAND[f.kind]!.long * 0.5 + life.long * 0.5 + 0.1)) || people.everyone.some((o) => into(o, life.long * 0.5 + 0.6)) || (visitor && into(visitor, life.long * 0.4 + 0.3))) { b.wait = b.run ? 0.1 : 0.4 + Math.random(); b.tx = b.x; b.tz = b.z } // never through each other, or anybody
             else { b.x = x; b.z = z }
             b.step += Math.min((Math.max(go, b.moving * life.speed * 0.3) * dt) / (life.stride * size), flees.bounds * dt)
             if (b.run && PLAYS[f.kind]) { // in long, low bounds

@@ -31,13 +31,19 @@ for (const city of [0, 36, 47, 101]) test(`animals in city ${city} never walk th
   const eye = { position: new Vector3(0, 1e6, 0), quaternion: new Quaternion() }, wrong = new Map<string, number>()
   {
     L.buildCity(city); makeTown(); makePlants()
-    const life = makeCreatures(), dt = 1 / 20, gone: Partial<Record<Species, number>> = {}
+    const life = makeCreatures(), dt = 1 / 20, gone: Partial<Record<Species, number>> = {}, lost = new Map<object, number>()
     for (const f of life.flocks) if (LAND[f.kind]) for (const b of f.list) if (life.people.everyone.some((p) => Math.hypot(p.x - b.x, p.z - b.z) < 1)) wrong.set(`${city} ${f.kind} starts on top of somebody`, 1)
     for (let i = 0; i < 90 / dt; i++) {
       const was = life.flocks.map((f) => f.list.map((b) => [b.x, b.z]))
       if (i % 300 === 150) life.flocks.forEach((f) => f.list.forEach((b, n) => { if (n % 3 === 0) b.hop = 1 })) // some of them get excited
       uniforms.uTime.value += dt
       life.step(dt, 200, null, eye)
+      // a little one may fall behind for a moment, but it has to catch up
+      for (const f of life.flocks) if (f.young) for (const b of f.list) {
+        const t = Math.hypot(b.mum!.x - b.x, b.mum!.z - b.z) > 7 ? (lost.get(b) ?? 0) + dt : 0
+        lost.set(b, t)
+        if (t > 15) wrong.set(`${city} a young ${f.kind} loses its mother`, 1)
+      }
       life.flocks.forEach((f, k) => {
         if (f.kind === 'dolphin' && f.list.some((b) => [-3, 3].some((x) => [-3, 3].some((z) => Math.hypot(L.RIG.x + x - b.x, L.RIG.z + z - b.z) < 0.9)))) wrong.set(`${city} dolphin swims into the platform`, 1)
         if (f.kind === 'gull') { f.list.forEach((b, n) => { if (n % 3 === 0 && b.home.x !== 0 && Math.hypot(b.x - was[k][n][0], b.z - was[k][n][1]) > 14 * dt) wrong.set(`${city} gull jumps`, 1); if (n % 3 === 0 && b.home.x !== 0 && !b.path && (L.blocked(b.x, b.z) || coast(b.x) < b.z)) wrong.set(`${city} gull stands in something`, 1) }); return }
@@ -59,7 +65,6 @@ for (const city of [0, 36, 47, 101]) test(`animals in city ${city} never walk th
         })
       })
     }
-    for (const f of life.flocks) if (f.young) for (const b of f.list) { const far = Math.hypot(b.mum!.x - b.x, b.mum!.z - b.z); if (far > 7) wrong.set(`${city} a young ${f.kind} is ${far.toFixed(0)} away from its mother`, 1) }
     for (const kind of Object.keys(LAND) as Species[]) if (!(gone[kind]! > 1)) wrong.set(`${city} ${kind} never moves`, 1)
   }
   assert.deepEqual([...wrong], [])
