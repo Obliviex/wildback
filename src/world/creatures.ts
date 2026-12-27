@@ -1,5 +1,5 @@
 // People, animals, birds and sea life. Animals come home in groups as the bay heals.
-import { Float32BufferAttribute, Group, IcosahedronGeometry, InstancedBufferAttribute, InstancedMesh, Matrix4, Vector3, type Quaternion } from 'three'
+import { type BufferGeometry, Float32BufferAttribute, Group, IcosahedronGeometry, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshBasicMaterial, Vector3, type Quaternion } from 'three'
 import { bed, channel, clamp, coast, height, R, rng, stand, streamX, toWorld } from './globe.ts'
 import { plan } from './plan.ts'
 import { healAt, inView, material, shadowMaterial, uniforms } from './heal.ts'
@@ -9,6 +9,7 @@ import { Beast, type Gait, type Ring } from './beast.ts'
 import { makePeople } from './people.ts'
 import { TREES } from './plants.ts'
 import { ease, roomFor } from './reef.ts'
+import { touches } from './pier.ts'
 import { ground } from './walk.ts'
 
 export type Species = 'rabbit' | 'cat' | 'gull' | 'songbird' | 'fox' | 'deer' | 'turtle' | 'dolphin' | 'flamingo' | 'whale' | 'squirrel' | 'duck' | 'heron' | 'jellyfish' | 'ray' | 'seal'
@@ -19,6 +20,24 @@ export const RETURNS: { kind: Species; at: number; name: string }[] = [
   { kind: 'duck', at: 145, name: 'Ducks' }, { kind: 'heron', at: 155, name: 'Herons' }, { kind: 'dolphin', at: 165, name: 'Dolphins' }, { kind: 'flamingo', at: 180, name: 'Flamingos' }, { kind: 'whale', at: 200, name: 'A whale' },
   { kind: 'jellyfish', at: 4, name: 'Jellyfish' }, { kind: 'ray', at: 20, name: 'Rays' }, { kind: 'seal', at: 40, name: 'Seals' },
 ]
+
+/** The little ones, some pieces after their parents: how many, how big next to a grown-up, and how many share a mother. */
+export const BABIES: Partial<Record<Species, { at: number; name: string; one: string; n: number; each: number; size: number }>> = {
+  rabbit: { at: 42, name: 'Baby rabbits', one: 'baby rabbit', n: 8, each: 2, size: 0.52 }, cat: { at: 78, name: 'Kittens', one: 'kitten', n: 5, each: 3, size: 0.48 }, fox: { at: 112, name: 'Fox cubs', one: 'fox cub', n: 5, each: 3, size: 0.52 },
+  deer: { at: 132, name: 'Fawns', one: 'fawn', n: 4, each: 1, size: 0.55 }, turtle: { at: 148, name: 'Turtle hatchlings', one: 'turtle hatchling', n: 9, each: 5, size: 0.24 }, duck: { at: 158, name: 'Ducklings', one: 'duckling', n: 10, each: 5, size: 0.45 },
+}
+/** Turns a grown-up's body into a young one's: a bigger head, and a softer coat. */
+function younger(g: BufferGeometry, kind: Species) {
+  const p = g.attributes.position, limb = g.attributes.aLimb, joint = g.attributes.aJoint, col = g.attributes.color, grow = kind === 'turtle' ? 1.35 : 1.28
+  for (let i = 0; i < p.count; i++) {
+    const part = limb.getX(i)
+    if ((part === 2 || part === 4) && limb.getY(i) > 1) { const k = 1 + (grow - 1) * Math.min(1, limb.getY(i) - 1), y = joint.getZ(i), z = joint.getW(i); p.setXYZ(i, p.getX(i) * k, y + (p.getY(i) - y) * k, z + (p.getZ(i) - z) * k) }
+    const c = [col.getX(i), col.getY(i), col.getZ(i)], light = Math.max(...c)
+    if (kind === 'duck') { if (light > 0.09 && !(c[0] > 0.5 && c[1] < 0.42 && c[2] < 0.15)) { const k = 0.8 + 0.2 * Math.min(1, light * 1.6); col.setXYZ(i, 0.92 * k, 0.66 * k, 0.12 * k) } }
+    else if (light > 0.05) col.setXYZ(i, c[0] + (0.82 - c[0]) * 0.1, c[1] + (0.7 - c[1]) * 0.1, c[2] + (0.55 - c[2]) * 0.1)
+  }
+  return g
+}
 
 const eyes = (b: Beast, x: number, y: number, z: number, r: number, color = '#241c20') => b.pair((s) => { b.ball(color, x * s, y, z, r * 0.7, r, r, 6); b.ball('#fff8ee', x * s + s * r * 0.45, y + r * 0.45, z + r * 0.4, r * 0.26, r * 0.26, r * 0.26, 4) })
 /** An ear like a folded leaf, from its root to its tip. */
@@ -198,8 +217,8 @@ const DEEP: Partial<Record<Species, { n: number; size: number; scale: number; sp
   jellyfish: { n: 22, size: 0.5, scale: 1.5, speed: 0.1, deep: [-1.6, -7], round: [1, 3], body: 0.7 }, ray: { n: 4, size: 0.6, scale: 1.25, speed: 0.95, deep: [-3.5, -9], round: [6, 13], body: 1.3 }, seal: { n: 5, size: 0.7, scale: 1.05, speed: 1.5, deep: [-1.8, -8], round: [5, 11], body: 1 },
 }
 
-type Being = { x: number; z: number; tx: number; tz: number; turn: number; wait: number; step: number; hop: number; home: Spot; seed: number; shown: number; moving: number; feed: number; look: number; shy: number; play: number; spin: number; high: number; path: number[] | null; time: number; last: number; near: Map<Spot, number>; slot: number; /** Running from you, and how long until it looks up again. */ run: boolean; alarm: number; /** Food it has seen, or the way back home. */ lure: (Spot & { until: number; food: boolean; /** Which way round it is passing something. */ side: number }) | null }
-type Flock = { kind: Species; mesh: InstancedMesh; step: InstancedBufferAttribute; going: InstancedBufferAttribute; leaning: InstancedBufferAttribute; lean: number; sink: number; list: Being[]; size: number; at: number }
+type Being = { mum?: Being; x: number; z: number; tx: number; tz: number; turn: number; wait: number; step: number; hop: number; home: Spot; seed: number; shown: number; moving: number; feed: number; look: number; shy: number; play: number; spin: number; high: number; path: number[] | null; time: number; last: number; near: Map<Spot, number>; slot: number; /** Running from you, and how long until it looks up again. */ run: boolean; alarm: number; /** Food it has seen, or the way back home. */ lure: (Spot & { until: number; food: boolean; /** Which way round it is passing something. */ side: number }) | null }
+type Flock = { kind: Species; mesh: InstancedMesh; step: InstancedBufferAttribute; going: InstancedBufferAttribute; leaning: InstancedBufferAttribute; lean: number; sink: number; list: Being[]; size: number; at: number; /** How they get about on land, and whether these are the little ones. */ life?: Life; young: boolean }
 /** `scale` turns a model into real size (1 unit is about 1.35 m), `size` is how tall that makes it, `stride` the ground covered by one full stride, `bob` how far its back rises, and `feeds` how often it puts its head down. */
 type Life = { n: number; scale: number; size: number; speed: number; stride: number; bob: number; rock: number; feeds: number; long: number }
 export const LAND: Partial<Record<Species, Life>> = {
@@ -227,9 +246,9 @@ const PLAY = 3, TAU = Math.PI * 2, DROPS = 72
 
 export function makeCreatures() {
   const group = new Group(), flocks: Flock[] = [], rand = rng(61)
-  const make = (kind: Species, s: Beast, n: number, size: number, scale: number, at: number, being: (i: number) => Partial<Being> & Spot) => {
+  const make = (kind: Species, s: Beast, n: number, size: number, scale: number, at: number, being: (i: number) => Partial<Being> & Spot, life = LAND[kind], young = false) => {
     const k = { limbs: 'beast', clean: true } as const
-    const mesh = new InstancedMesh(s.build(scale), material({ own: 'fur', ...k }), n), step = new InstancedBufferAttribute(new Float32Array(n * 4), 4), going = new InstancedBufferAttribute(new Float32Array(n * 3), 3)
+    const mesh = new InstancedMesh(young ? younger(s.build(scale), kind) : s.build(scale), material({ own: 'fur', ...k }), n), step = new InstancedBufferAttribute(new Float32Array(n * 4), 4), going = new InstancedBufferAttribute(new Float32Array(n * 3), 3)
     const leaning = new InstancedBufferAttribute(new Float32Array(n * 3), 3)
     mesh.geometry.setAttribute('aLean', leaning); mesh.geometry.setAttribute('aStep', step); mesh.geometry.setAttribute('aGoing', going)
     mesh.castShadow = true
@@ -240,12 +259,13 @@ export function makeCreatures() {
       const b = being(i)
       return { tx: b.x, tz: b.z, turn: rand() * 6.28, wait: 0.5 + rand() * 6, step: rand(), hop: 0, home: { x: b.x, z: b.z }, seed: rand(), shown: 0, moving: 0, feed: 0, look: 0, slot: -1, shy: rand() * 0.2, play: 0, spin: 1, high: 0, path: null, time: 0, last: 0, near: new Map(), lure: null, run: false, alarm: rand() * 0.2, ...b }
     })
-    flocks.push({ kind, mesh, step, going, leaning, lean: s.lean, sink: s.lean * s.hips * scale, list, size, at })
+    flocks.push({ kind, mesh, step, going, leaning, lean: s.lean, sink: s.lean * s.hips * scale, list, size, at, life, young })
+    return list
   }
   const clear = (list: readonly Spot[], x: number, z: number, r: number) => { for (const o of list) if (Math.abs(o.x - x) < r && Math.abs(o.z - z) < r && Math.hypot(o.x - x, o.z - z) < r) return false; return true }
   // people cross the bridges; animals stay off them, and off the ends, where the boards stand clear of the ground
   const boards = (x: number, z: number) => Math.abs(x - streamX(z)) < 7 && [[0, 0], [0.6, 0], [-0.6, 0], [0, 0.6], [0, -0.6]].some(([a, b]) => ground(x + a, z + b) > Math.max(0, height(x + a, z + b)) + 0.05)
-  const ok = (x: number, z: number, room = 0.4) => Math.hypot(x - PLAZA.x, z - PLAZA.z) > 3 && !blocked(x, z, room) && Math.abs(x - streamX(z)) > 2.8 && !boards(x, z) && clear(TREES, x, z, 0.8) && clear(BENCHES, x, z, 0.9) && !OBSTACLES.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + 0.35) && !JUNK.some((j) => Math.hypot(j.x - x, j.z - z) < 1.3 && healAt(j.x, j.z) < 0.6)
+  const ok = (x: number, z: number, room = 0.4) => !touches(x, z, 0.35) && Math.hypot(x - PLAZA.x, z - PLAZA.z) > 3 && !blocked(x, z, room) && Math.abs(x - streamX(z)) > 2.8 && !boards(x, z) && clear(TREES, x, z, 0.8) && clear(BENCHES, x, z, 0.9) && !OBSTACLES.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + 0.35) && !JUNK.some((j) => Math.hypot(j.x - x, j.z - z) < 1.3 && healAt(j.x, j.z) < 0.6)
   const people = makePeople()
   const taken: Spot[] = [] // everyone starts with some room of their own, less where the shore is crowded
   const find = (test: (x: number, z: number, d: number) => boolean): Spot => {
@@ -277,12 +297,23 @@ export function makeCreatures() {
     if (land) make(r.kind, models[r.kind](), land.n, land.size, land.scale, r.at, () => find(wants[r.kind]!))
     else make(r.kind, models[r.kind](), { gull: 16, songbird: 22, dolphin: 4, whale: 1 }[r.kind as 'gull']!, { gull: 0.5, songbird: 0.3, dolphin: 1, whale: 3 }[r.kind as 'gull']!, r.kind === 'songbird' ? 1.5 : 1, r.at, () => ({ x: 0, z: 0 }))
   }
+  // the little ones, each beside its mother; ducklings line up behind her
+  for (const [kind, o] of Object.entries(BABIES) as [Species, NonNullable<(typeof BABIES)[Species]>][]) {
+    const L = LAND[kind]!, k = o.size, life: Life = { ...L, n: o.n, scale: L.scale * k, size: L.size * k, speed: L.speed * 0.95, stride: L.stride * k, bob: L.bob * k, long: L.long * k, feeds: L.feeds * 0.6 }, mums = flocks.find((f) => f.kind === kind)!.list, near: { mum: Being; x: number; z: number }[] = []
+    for (let i = 0; i < o.n; i++) {
+      const mum = mums[Math.floor(i / o.each)]
+      for (let t = 0; t < 400; t++) { const a = rand() * TAU, r = L.long * 0.5 + 0.35 + rand() * (0.5 + t / 150), x = mum.x + Math.cos(a) * r, z = mum.z + Math.sin(a) * r; if (ok(x, z, 0.3) && wants[kind]!(x, z, coast(x) - z) && clear(near, x, z, life.long * 1.1 + 0.2) && clear(mums, x, z, L.long * 0.5 + 0.3) && clear(people.everyone, x, z, 0.8)) { near.push({ mum, x, z }); break } }
+    }
+    if (!near.length) continue
+    const list = make(kind, models[kind](), near.length, life.size, life.scale, o.at, (i) => ({ x: near[i].x, z: near[i].z, wait: rand() * 2 }), life, true)
+    list.forEach((b, i) => { b.mum = near[i].mum; b.home = kind === 'duck' && i && near[i - 1].mum === near[i].mum ? list[i - 1] : b.mum })
+  }
   /** Picks somewhere new nearby that can be reached in a straight, clear line, and that leads away from `from`. */
   const choose = (kind: Species, b: Being, from?: Spot) => {
     const off = from ? Math.atan2(b.z - from.z, b.x - from.x) : 0
     for (let k = 0; k < 10; k++) {
-      const a = from ? off + (Math.random() - 0.5) * 2.6 : Math.random() * 6.283, r = from ? 1.2 + Math.random() * 1.6 : 1.5 + Math.random() * 4.5, at = from ? b : b.home, x = at.x + Math.cos(a) * r, z = at.z + Math.sin(a) * r, far = Math.hypot(x - b.x, z - b.z), hops = Math.ceil(far / 0.4)
-      if (far < 0.8 || far > 9 || (!wants[kind]!(x, z, coast(x) - z) && wants[kind]!(b.x, b.z, coast(b.x) - b.z))) continue
+      const a = from ? off + (Math.random() - 0.5) * 2.6 : Math.random() * 6.283, r = from ? 1.2 + Math.random() * 1.6 : b.mum ? LAND[kind]!.long * 0.5 + 0.3 + Math.random() * 0.7 : 1.5 + Math.random() * 4.5, at = from ? b : b.home, x = at.x + Math.cos(a) * r, z = at.z + Math.sin(a) * r, far = Math.hypot(x - b.x, z - b.z), hops = Math.ceil(far / 0.4)
+      if (far < (b.mum ? 0.3 : 0.8) || far > 9 || (kind === 'turtle' && coast(x) - z < 0.6) || (!wants[kind]!(x, z, coast(x) - z) && wants[kind]!(b.x, b.z, coast(b.x) - b.z))) continue
       let free = true
       for (let n = 1; n <= hops && free; n++) free = ok(b.x + ((x - b.x) * n) / hops, b.z + ((z - b.z) * n) / hops)
       if (free) { b.tx = x; b.tz = z; return true }
@@ -305,7 +336,7 @@ export function makeCreatures() {
     const off = Math.atan2(b.z - from.z, b.x - from.x), side = Math.random() < 0.5 ? 1 : -1, shore = !!wants[kind] && (WADES.has(kind) || kind === 'duck' || kind === 'turtle'), room = LAND[kind]!.long * 0.4 + 0.45, now = Math.hypot(b.x - from.x, b.z - from.z)
     for (const far of [8, 5, 3, 1.6]) for (const bend of [0.15, -0.3, 0.6, -0.7, 1.05, -1.15, 1.6, -1.6, 2.1, -2.1, 2.6, -2.6]) {
       const x = b.x + Math.cos(off + bend * side) * far, z = b.z + Math.sin(off + bend * side) * far, d = coast(x) - z, hops = Math.ceil(far / 0.35)
-      if (Math.hypot(x, z) > 100 || (shore ? !wants[kind]!(x, z, d) && wants[kind]!(b.x, b.z, coast(b.x) - b.z) : d < 1.5)) continue
+      if (Math.hypot(x, z) > 100 || (kind === 'turtle' && d < 0.6) || (shore ? !wants[kind]!(x, z, d) && wants[kind]!(b.x, b.z, coast(b.x) - b.z) : d < 1.5)) continue
       let free = true
       for (let n = 1; n <= hops && free; n++) { const px = b.x + ((x - b.x) * n) / hops, pz = b.z + ((z - b.z) * n) / hops; free = ok(px, pz, 0.3) && Math.hypot(px - from.x, pz - from.z) > Math.min(room, now - 0.01) }
       if (free) { b.tx = x; b.tz = z; return true }
@@ -314,12 +345,12 @@ export function makeCreatures() {
   }
   const SNACKS: Species[] = ['rabbit', 'squirrel', 'deer', 'fox', 'cat']
   group.add(people.group)
-  for (const f of flocks) if (LAND[f.kind]) for (const at of f.list) people.animals.push({ at, long: LAND[f.kind]!.long * 0.5 })
+  for (const f of flocks) if (f.life) for (const at of f.list) people.animals.push({ at, long: f.life.long * 0.5 })
 
   // splashes: round white drops, full size at once, that fly up and shrink away
   const round = new IcosahedronGeometry(1, 1)
   round.setAttribute('color', new Float32BufferAttribute(new Array(round.attributes.position.count * 3).fill(0.94), 3))
-  const drops = new InstancedMesh(round, material({ clean: true }), DROPS), wet = Array.from({ length: DROPS }, () => ({ x: 0, z: 0, y: 0, vx: 0, vz: 0, vy: 0, r: 0, age: 9, life: 1 }))
+  const drops = new InstancedMesh(round, new MeshBasicMaterial({ color: '#e9f6f8', transparent: true, opacity: 0.82 }), DROPS), wet = Array.from({ length: DROPS }, () => ({ x: 0, z: 0, y: 0, vx: 0, vz: 0, vy: 0, r: 0, age: 9, life: 1 }))
   drops.frustumCulled = false; drops.count = 0
   group.add(drops)
   let next = 0
@@ -452,17 +483,18 @@ export function makeCreatures() {
           b.slot = n; f.step.setXYZW(n, beat, much, 0, b.seed); f.going.setXYZ(n, 0, 0, 0); f.leaning.setXYZ(n, 0, 0, 0); f.mesh.setMatrixAt(n++, m)
           return
         } else {
-          const life = LAND[f.kind]!, leaps = LEAPS.has(f.kind)
+          const life = f.life!, lost = b.mum ? Math.hypot(b.home.x - b.x, b.home.z - b.z) : 0, leaps = LEAPS.has(f.kind)
           if (scare && f.kind !== 'cat' && Math.hypot(scare.x - b.x, scare.z - b.z) < 2.4 && b.wait > 0.2) b.wait = 0.05
           // it gets out of the way of anybody walking up to it
           b.shy -= dt
+          if (lost > 1.5 + life.long && b.wait > 0.3 && b.play <= 0) b.wait = 0.05 + b.seed * 0.2 // never far from its mother
           if (b.shy <= 0 && !b.run) {
             b.shy = 0.15 + b.seed * 0.1
             const o = people.everyone.find((o) => { const now = Math.hypot(o.x - b.x, o.z - b.z), was = b.near.get(o); if (now < 2.6) b.near.set(o, now); else if (was !== undefined) b.near.delete(o); return now < 1.7 + life.long * 0.5 && was !== undefined && was - now > 0.03 })
             if (o && !b.lure?.food && (b.wait > 0 || Math.hypot(b.tx - o.x, b.tz - o.z) < 1.2) && choose(f.kind, b, o)) b.wait = 0
           }
           // you: it runs before you reach it, sooner if you make a racket, and later if you sneak or if there is something to eat
-          const flees = FLEES[f.kind]!, gap = visitor ? Math.hypot(visitor.x - b.x, visitor.z - b.z) : 99, afar = Math.hypot(b.home.x - b.x, b.home.z - b.z) > 7
+          const flees = FLEES[f.kind]!, gap = visitor ? Math.hypot(visitor.x - b.x, visitor.z - b.z) : 99, afar = Math.hypot(b.home.x - b.x, b.home.z - b.z) > (b.mum ? 2.6 + life.long : 7)
           b.alarm -= dt
           if (visitor && b.alarm <= 0 && b.shown > 0.5) {
             b.alarm = 0.1 + b.seed * 0.12
@@ -473,10 +505,11 @@ export function makeCreatures() {
           if (!visitor) b.run = false
           if (b.lure && time > b.lure.until) {
             if (b.lure.food || !afar) b.lure = null
-            else { b.lure = null; b.home = { x: b.x, z: b.z } } // it couldn't find the way back, so it stays
+            else { b.lure = null; if (!b.mum) b.home = { x: b.x, z: b.z } } // it couldn't find the way back, so it stays
           }
           if (!b.lure && !b.run && afar && b.wait < 1) b.lure = { ...b.home, until: time + 70, food: false, side: 1 }
-          const near = b.lure ? Math.hypot(b.lure.x - b.x, b.lure.z - b.z) < 0.7 : false, speed = b.run ? flees.speed : life.speed * (b.lure?.food && !near ? 1.8 : 1), eating = near && b.lure!.food
+          if (b.mum && b.lure && !b.lure.food) { if (lost < LAND[f.kind]!.long * 0.5 + 1.2) { b.lure = null; b.tx = b.x; b.tz = b.z } else { b.lure.x = b.home.x; b.lure.z = b.home.z } } // it follows her round corners
+          const near = b.lure ? Math.hypot(b.lure.x - b.x, b.lure.z - b.z) < 0.7 : false, speed = b.run ? flees.speed : life.speed * (b.lure?.food && !near ? 1.8 : lost > 2 ? 2.1 : lost > 1.2 ? 1.4 : 1), eating = near && b.lure!.food
           if (near && !eating) b.lure = null
           let dx = b.tx - b.x, dz = b.tz - b.z, want = 0, feeding = 0
           const d = Math.hypot(dx, dz)
@@ -512,7 +545,7 @@ export function makeCreatures() {
             const go = speed * b.moving * facing
             const x = b.x + Math.sin(b.turn) * go * dt, z = b.z + Math.cos(b.turn) * go * dt
             const into = (o: Spot, r: number) => { const near = Math.hypot(o.x - x, o.z - z); return near < r && near < Math.hypot(o.x - b.x, o.z - b.z) }
-            if (f.list.some((o) => o !== b && o.shown > 0 && into(o, life.long * 1.1 + 0.15)) || people.everyone.some((o) => into(o, life.long * 0.5 + 0.6)) || (visitor && into(visitor, life.long * 0.4 + 0.3))) { b.wait = b.run ? 0.1 : 0.4 + Math.random(); b.tx = b.x; b.tz = b.z } // never through each other, or anybody
+            if (f.list.some((o) => o !== b && o.shown > 0 && into(o, life.long * 1.1 + 0.15)) || (b.mum && into(b.mum, LAND[f.kind]!.long * 0.5 + life.long * 0.5 + 0.1)) || people.everyone.some((o) => into(o, life.long * 0.5 + 0.6)) || (visitor && into(visitor, life.long * 0.4 + 0.3))) { b.wait = b.run ? 0.1 : 0.4 + Math.random(); b.tx = b.x; b.tz = b.z } // never through each other, or anybody
             else { b.x = x; b.z = z }
             b.step += Math.min((Math.max(go, b.moving * life.speed * 0.3) * dt) / (life.stride * size), flees.bounds * dt)
             if (b.run && PLAYS[f.kind]) { // in long, low bounds
@@ -549,7 +582,7 @@ export function makeCreatures() {
       o.age += dt; o.vy -= 7 * dt; o.x += o.vx * dt; o.z += o.vz * dt; o.y += o.vy * dt
       const left = 1 - o.age / o.life
       if (left <= 0 || o.y < -0.3) { o.age = o.life; continue }
-      const r = o.r * Math.sqrt(left)
+      const r = Math.min(o.r * Math.sqrt(left), toWorld(o.x, o.z, o.y, point).distanceTo(eye.position) * 0.022) // small beads, however close they fly
       drops.setMatrixAt(up++, stand(o.x, o.z, o.y, 0, r, r, r, m))
     }
     drops.count = up
@@ -562,13 +595,13 @@ export function makeCreatures() {
       const near: Body[] = []
       for (const f of flocks) {
         const wide = WIDE[f.kind]
-        if (wide) for (const b of f.list) if (b.shown > 0.5 && Math.abs(b.x - at.x) < 2 && Math.abs(b.z - at.z) < 2 && (f.kind !== 'gull' || !b.path)) near.push({ x: b.x, z: b.z, turn: b.turn, wide, half: Math.max(0, (LAND[f.kind]?.long ?? 0.3) * 0.5 - wide), tall: f.size * 0.8 })
+        if (wide) for (const b of f.list) if (b.shown > 0.5 && Math.abs(b.x - at.x) < 2 && Math.abs(b.z - at.z) < 2 && (f.kind !== 'gull' || !b.path)) near.push({ x: b.x, z: b.z, turn: b.turn, wide: f.young ? wide * BABIES[f.kind]!.size : wide, half: Math.max(0, (f.life?.long ?? 0.3) * 0.5 - (f.young ? wide * BABIES[f.kind]!.size : wide)), tall: f.size * 0.8 })
       }
       return near
     },
     /** Food on the ground: the nearest few animals come for it. Says how many. */
     invite(at: Spot, seconds: number) {
-      const close = flocks.filter((f) => SNACKS.includes(f.kind)).flatMap((f) => f.list.filter((b) => b.shown > 0.9).map((b) => ({ b, long: LAND[f.kind]!.long, d: Math.hypot(b.x - at.x, b.z - at.z) }))).filter((o) => o.d < 38).sort((a, b) => a.d - b.d).slice(0, 5)
+      const close = flocks.filter((f) => SNACKS.includes(f.kind) && !f.young).flatMap((f) => f.list.filter((b) => b.shown > 0.9).map((b) => ({ b, long: LAND[f.kind]!.long, d: Math.hypot(b.x - at.x, b.z - at.z) }))).filter((o) => o.d < 38).sort((a, b) => a.d - b.d).slice(0, 5)
       close.forEach(({ b, long }, i) => {
         // each gets a side of its own, somewhere it can stand
         const r = long * 0.55 + 0.35, first = Math.atan2(close[0].b.z - at.z, close[0].b.x - at.x) + (i * TAU) / close.length

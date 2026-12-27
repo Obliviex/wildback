@@ -128,7 +128,7 @@ export function makeStreets() {
     const a = road[i - 1], b = road[i], len = Math.hypot(b.x - a.x, b.z - a.z), dx = (b.x - a.x) / len, dz = (b.z - a.z) / len
     for (let s = 0.4; s < len; s += 0.8) for (const side of [1, -1]) {
       const x = a.x + dx * s - dz * side * 1.95, z = a.z + dz * s + dx * side * 1.95
-      if (coast(x) - z < 9.2 || Math.hypot(x, z) > 90 || BINS.some((o) => Math.hypot(o.x - x, o.z - z) < 20) || roadDistance(x, z) < 1.7 || !free(x, z, 0.5)) continue
+      if (coast(x) - z < 9.2 || Math.hypot(x, z) > 90 || Math.hypot(x - PLAZA.x, z - PLAZA.z) < 4.6 || BINS.some((o) => Math.hypot(o.x - x, o.z - z) < 20) || roadDistance(x, z) < 1.7 || !free(x, z, 0.5)) continue
       at(x, z, Math.atan2(-dz, dx) + (side > 0 ? Math.PI : 0)); bins(); solid(x, z, 0.5); BINS.push({ x, z, base: big.base.clone() })
     }
   }

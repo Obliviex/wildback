@@ -1,15 +1,15 @@
 // Puts the planet together, moves the camera, and turns minutes of focus into a cleaner bay.
 import type { Feel } from '../talk.ts'
-import { Color, ConeGeometry, DirectionalLight, Group, HemisphereLight, type InstancedMesh, DoubleSide, Mesh, MeshBasicMaterial, PCFShadowMap, RingGeometry, PerspectiveCamera, Quaternion, Raycaster, Scene, Vector2, Vector3, WebGLRenderer } from 'three'
+import { Color, ConeGeometry, DirectionalLight, Group, HemisphereLight, type InstancedMesh, DoubleSide, Mesh, type Object3D, MeshBasicMaterial, PCFShadowMap, RingGeometry, PerspectiveCamera, Quaternion, Raycaster, Scene, Vector2, Vector3, WebGLRenderer } from 'three'
 import { makeBins } from './bins.ts'
 import { makeTown } from './buildings.ts'
-import { makeCreatures, RETURNS, type Species } from './creatures.ts'
+import { BABIES, makeCreatures, RETURNS, type Species } from './creatures.ts'
 import { UNDER } from '../wildlife.ts'
 import { LEAF, makeClouds, PUFF_HIDES, makeEffects, PARTY } from './effects.ts'
 import { R, bed, clamp, coast, dirAt, fromWorld, height, mix, smooth, stand, toWorld } from './globe.ts'
 import { clearness, makeFarCities, makeGround, mixPaints, makeSky } from './ground.ts'
 import { clearLand, healAt, healed, lookFrom, material, setGift, setHealed, showEverything, stepHeal, uniforms, untouched } from './heal.ts'
-import { BINS, FACTORY, floorAt, OBSTACLES, GIFT, JUNK, ROADS, nextPiece, PIECES, type Junk } from './layout.ts'
+import { BINS, blocked, FACTORY, floorAt, OBSTACLES, GIFT, JUNK, PIERS, PLAZA, ROADS, nextPiece, PIECES, type Junk } from './layout.ts'
 import { makeJunk, models } from './junk.ts'
 import { makeLawn, paintGround, paintTall } from './lawn.ts'
 import { plan } from './plan.ts'
@@ -23,6 +23,12 @@ import { makeGarden, MOST, refuse, type Plant, type Planted } from './garden.ts'
 import { makeHand } from './hand.ts'
 import { makeJoy } from './joy.ts'
 import { detailAll, detail, forget, plainer, sortByDistance, sparser } from './detail.ts'
+import { makeParty } from './party.ts'
+import { makeRides, type Ride } from './rides.ts'
+import { makeAvatar } from './avatar.ts'
+import { makeHome, pickHome, type Thing } from './home.ts'
+import { makeShells, SHELLS } from './shells.ts'
+import { BOARDS, LADDER } from './pier.ts'
 import { newMaps, setCleared } from './walk.ts'
 import { LENS, makeShift, makeVisitor, type Target } from './visitor.ts'
 
@@ -35,6 +41,12 @@ export type Mode = 'idle' | 'focus' | 'paused' | 'break'
 type Events = {
   popped(j: Junk, count: number): void
   returned(name: string): void
+  /** The young of an animal are born. */
+  born?(name: string): void
+  /** A festival rocket bursts, this far away. You walk into the festival. */
+  banged?(far: number): void; joined?(): void
+  /** On foot: you say hello to a young one. */
+  cuddled?(): void
   touched(what: Species | 'person' | 'junk' | 'ground' | 'ball', hard?: number): void
   placed(place: { x: number; z: number }): void
   /** On foot: what is within reach and where it is on screen, or null for nothing. */
@@ -50,6 +62,12 @@ type Events = {
   stepped?(): void; jumped?(): void
   /** On foot: something to do with water. `woke` is a patch of sea floor that got its colours back. */
   wet?(what: 'in' | 'out' | 'under' | 'up' | 'stroke' | 'gasp' | 'breathe' | 'woke' | 'vent' | 'seabed' | 'seal'): void
+  /** On foot: you get on or off something to ride, ring its bell, bump into something, or sail up to the lighthouse. */
+  rode?(what: Ride['kind'], how: 'on' | 'off' | 'bell' | 'bump' | 'light', hard?: number): void
+  /** On foot: you pick a shell up off the beach. */
+  shell?(id: number, kind: number): void
+  /** On foot: something to do with your own house: go in, look in the mailbox, or change something in the room. */
+  house?(what: Thing | 'in' | 'mail', i: number): void
   /** Something was held out over a spot on the ground, and let go. */
   sowed?(what: Tool, at: { x: number; z: number }): void
   /** The camera is up and the shutter was pressed. */
@@ -163,7 +181,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   let lift = 0.08, liftGoal = 0.08, aside = 0, asideGoal = 0
 
   // ---- What the world looks like at a given amount of healing ----
-  const goldHaze = new Color('#ecd3a0'), dirtyHaze = new Color('#8d6c4e'), cleanHaze = new Color('#bfdde2'), dirtySun = new Color('#ffcf94'), cleanSun = new Color('#fff0d0'), blue = new Color('#5b8fc4')
+  const goldHaze = new Color('#ecd3a0'), dirtyHaze = new Color('#8d6c4e'), cleanHaze = new Color('#bfdde2'), evening = new Color('#a9655f'), ember = new Color('#ff9455'), violet = new Color('#9d95cc'), plum = new Color('#8a6a78'), dirtySun = new Color('#ffcf94'), cleanSun = new Color('#fff0d0'), blue = new Color('#5b8fc4')
   const count = () => cleared.size
   function paint(c: number, m: number[], space: number) {
     uniforms.uHaze.value.copy(dirtyHaze).lerp(goldHaze, clamp(c * 2)).lerp(cleanHaze, clamp(c * 2 - 1)).lerp(blue, space * 0.5)
@@ -173,6 +191,9 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     sky.intensity = mix(0.95, 1.02, c)
     if (uniforms.uUnder.value) { sky.intensity = 1.62; sky.color.set('#d6fbff'); sky.groundColor.set('#7fb9b0'); sun.intensity = 3.1; sun.color.set('#fff6d8') } else { sky.color.set('#f4f5f2'); sky.groundColor.set('#d8d0ca') }
     air.u.uClear.value = c
+    const k = fest.dusk * (uniforms.uUnder.value ? 0.4 : 1)
+    air.u.uDusk.value = smooth(0, 1, k)
+    if (k) { uniforms.uHaze.value.lerp(evening, k * 0.8 * (1 - space)); sun.color.lerp(ember, k * 0.75); sun.intensity *= 1 - k * 0.5; sky.color.lerp(violet, k); sky.groundColor.lerp(plum, k); sky.intensity *= 1 - k * 0.12 }
     water.flow.value = m[0]
     const wind = m[2], back = (v: number) => (v <= 0 ? 0.0001 : 1 + 2.5 * (v - 1) ** 3 + 1.5 * (v - 1) ** 2)
     town.stacks.forEach((s) => s.scale.set(1, Math.max(0.0001, 1 - smooth(0, 0.5, wind)), 1))
@@ -242,11 +263,16 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     town.boats.forEach((b, i) => { toWorld(b.x, b.z, Math.sin(time * 1.1 + i * 2) * 0.14 - 0.05, b.m.position); b.m.quaternion.copy(b.m.userData.home as Quaternion); b.m.rotateZ(Math.sin(time * 0.9 + i) * 0.06); b.m.rotateX(Math.sin(time * 0.7 + i * 3) * 0.04) })
     life.step(still() ? d * 0.4 : d, count(), uniforms.uPointer.value.y > -900 ? { x: uniforms.uPointer.value.x, z: uniforms.uPointer.value.z } : null, camera, visit.on ? { x: visit.me.x, z: visit.me.z, noise: visit.noise, deep: visit.swim.on ? visit.swim.y : undefined } : null)
     joy.step(dt, camera.position); garden.step(dt)
+    fest.step(dt, time, still(), camera.position, (far) => on.banged?.(far))
+    if (fest.on && visit.on && !inside && !joined && Math.hypot(visit.me.x - PLAZA.x, visit.me.z - PLAZA.z) < 8.5) { joined = true; on.joined?.() }
     fx.step(dt, (hard) => on.touched('ball', hard))
 
     shift.step(dt)
     uniforms.uLens.value += ((visit.on ? 0.85 : 1) - uniforms.uLens.value) * Math.min(1, dt * 3)
-    hand.group.visible = visit.on && !shift.moving && !visit.lens.up
+    rides.step(dt, visit.on ? visit.ride : null, visit.on && !visit.seen && !visit.lens.up, camera.position.lengthSq() ? { x: cam.x, z: cam.z } : HOME, still())
+    if (visit.ride?.kind === 'boat' && !lit && rides.light < 15) { lit = true; on.rode?.('boat', 'light') }
+    hand.group.visible = visit.on && !shift.moving && !visit.lens.up && !visit.seen && !visit.ride && !inside
+    if (visit.on) self(dt); else avatar.group.visible = false
     if (visit.on) {
       visit.step(dt); point(clock)
       hand.step(dt, { pace: visit.pace.now, stride: visit.pace.stride, aim: reachable?.kind === 'bit' ? 1 : 0, swim: visit.swim.on, under: visit.under, arms: visit.swim.arms, push: visit.swim.push }); pour(dt); dive(dt)
@@ -273,7 +299,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
 
   const shade = new Vector3()
   let sharp = 1.6, shaded = 0
-  const draw = () => { sortByDistance(camera, visit.on ? visit.lens.zoom : 1); renderer.render(scene, camera) }
+  const draw = () => { if (inside) { renderer.render(house.scene, camera); return } sortByDistance(camera, visit.on ? visit.lens.zoom : 1); renderer.render(scene, camera) }
   function render() {
     const space = placeCamera(), reachOut = visit.on ? Math.min(50, (visit.lens.zoom - 1) * 9) : 0, ahead = visit.on ? 20 + reachOut : Math.min(22, cam.dist * 0.42), way = visit.on ? -1 : 1
     uniforms.uLawn.value.set(cam.x + Math.sin(cam.yaw) * ahead * way, cam.z + Math.cos(cam.yaw) * ahead * way, 32, smooth(92, 60, cam.dist))
@@ -416,13 +442,14 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   /** Drops what was picked up last into the open can, a piece at a time. */
   const pour = (dt: number) => {
     if (!cans.busy) return
-    for (const want = Math.ceil(hand.poured * load.length); fallen < want; fallen++) cans.drop(takeUp(load[fallen]), hand.mouth(spout))
+    for (const want = Math.ceil(hand.poured * load.length); fallen < want; fallen++) cans.drop(takeUp(load[fallen]), visit.seen ? toWorld(visit.me.x + Math.sin(avatar.turn) * 0.35, visit.me.z + Math.cos(avatar.turn) * 0.35, visit.me.up + 0.95, spout) : hand.mouth(spout))
     cans.step(dt)
   }
   const point = (t: number) => {
     signs.visible = visit.on && !visit.lens.up && hand.full >= 0.999 && !hand.tipping
     if (signs.visible) BINS.forEach((b, i) => { const m = signs.children[i]; stand(b.x, b.z, height(b.x, b.z) + 1.75 + (still() ? 0 : Math.sin(t * 3.2 + i) * 0.09), still() ? 0 : t * 1.4).decompose(m.position, m.quaternion, m.scale); m.rotateX(Math.PI) })
   }
+  const wave = () => { hand.wave(); avatar.wave() }
   let reachable: Target | null = null, tool: Tool | null = null
   // a ring on the ground shows where it would go
   const ring = new Mesh(new RingGeometry(0.82, 1, 40).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: '#ffd24a', transparent: true, opacity: 0.92, side: DoubleSide, depthWrite: false }))
@@ -441,8 +468,35 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   // drawn in the nearest slice of depth, so your arm never pokes into a wall
   hand.group.traverse((o) => { if (!(o instanceof Mesh)) return; o.onBeforeRender = () => renderer.getContext().depthRange(0, 0.05); o.onAfterRender = () => renderer.getContext().depthRange(0, 1) })
   scene.add(camera); camera.add(hand.group); hand.group.visible = false
+  /** Bits on their way from the ground to your hand, while you look at yourself from outside. */
+  const taken: { m: Object3D; t: number; from: Vector3; size: number; done: () => void }[] = [], avatar = makeAvatar()
+  scene.add(avatar.group)
+  const self = (dt: number) => {
+    const v = visit, r = v.ride, w = Math.max(0, v.pace.now), s = v.swim
+    if (visit.den) avatar.step(dt, { x: visit.den.x, z: visit.den.z, up: 0, look: v.me.yaw + Math.PI, vx: v.pace.x * (w > 0.06 ? 1 : 0), vz: v.pace.z * (w > 0.06 ? 1 : 0), air: 0, duck: 0, still: still(), flat: true })
+    else if (r) avatar.step(dt, { ...r.rider, up: r.rider.h, look: r.turn, vx: 0, vz: 0, air: 0, duck: 0, still: still(), ride: { kind: r.kind, turn: r.turn, tilt: r.rider.tilt, pedal: r.pedal } })
+    else if (s.on) avatar.step(dt, { x: v.me.x, z: v.me.z, up: 0, look: v.me.yaw + Math.PI, vx: s.vx, vz: s.vz, air: 0, duck: 0, still: still(), swim: { y: s.y, push: clamp(Math.hypot(s.vx, s.vy, s.vz) / 2.4), arms: s.arms, rise: Math.atan2(s.vy, Math.hypot(s.vx, s.vz) + 0.3) } })
+    else avatar.step(dt, { x: v.me.x, z: v.me.z, up: v.me.up, look: v.me.yaw + Math.PI, vx: v.pace.x * (w > 0.06 ? 1 : 0), vz: v.pace.z * (w > 0.06 ? 1 : 0), air: v.body.air, duck: v.body.duck, still: still() })
+    avatar.group.visible = v.seen && !shift.moving
+    shells.near(v.me)
+    if (!warm && house.mine && Math.hypot(house.mine.x - v.me.x, house.mine.z - v.me.z) < 16) { warm = true; void renderer.compileAsync(house.scene, camera) } // so the door opens without a wait
+    for (let i = taken.length - 1; i >= 0; i--) {
+      const p = taken[i], k = (p.t += dt) / 0.55, e = smooth(0.25, 1, k), a = avatar.turn
+      toWorld(v.me.x + Math.sin(a) * 0.2, v.me.z + Math.cos(a) * 0.2, (s.on ? s.y - 0.3 : v.me.up + 0.62), spout)
+      p.m.position.copy(p.from).lerp(spout, e); p.m.scale.setScalar(p.size * (1 - 0.75 * smooth(0.6, 1, k)))
+      if (k >= 1) { taken.splice(i, 1); p.done() }
+    }
+  }
+ /** The festival in the square. People and animals walk round whatever stands there. */
+  const fest = makeParty(() => true), fair = fest.stalls.map((o) => ({ at: { x: o.x, z: o.z, shown: 0 }, long: Math.max(o.half, o.wide) }))
+  let joined = false
+  life.people.animals.push(...fair); scene.add(fest.group)
   const visit = makeVisitor(canvas, {
-    still, ground, others: life.people.everyone, beasts: life.bodies, stepped: () => on.stepped?.(), jumped: () => on.jumped?.(),
+    still, ground, others: life.people.everyone,
+    beasts: (at) => { const l = life.bodies(at); for (const r of rides.all) if (!r.ridden && r.kind === 'bike' && Math.abs(r.x - at.x) < 2 && Math.abs(r.z - at.z) < 2) l.push({ x: r.x, z: r.z, turn: r.turn, wide: r.wide, half: r.half, tall: 0.75 }); if (house.mail && Math.abs(house.mail.x - at.x) < 2 && Math.abs(house.mail.z - at.z) < 2) l.push({ ...house.mail, turn: 0, wide: 0.12, half: 0.01, tall: 1.2 }); if (fest.on) l.push(...fest.stalls.filter((o) => Math.abs(o.x - at.x) < 3 && Math.abs(o.z - at.z) < 3)); return l },
+    airy: (x, z, up) => !sight.solid(x, z, up, 0.12),
+    ring(r) { on.rode?.(r.kind, 'bell'); life.people.everyone.forEach((w) => { if (w.shown && Math.hypot(w.x - r.x, w.z - r.z) < 6 && w.state !== 'sit') w.wave = Math.max(w.wave, 1) }) },
+    off: getOff, stepped: () => on.stepped?.(), jumped: () => on.jumped?.(),
     wet(what) {
       on.wet?.(what)
       if (still()) return
@@ -464,6 +518,11 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
         if (off < loose + 0.1 / Math.max(0.5, d) && score < least) { least = score; toWorld(x, z, h, aimed); best = { kind, id, name, at: aimed, thing } }
       }
       if (hand.full > 0 && !hand.tipping) BINS.forEach((b, i) => consider('bin', i, '', b.x, b.z, height(b.x, b.z) + 0.75, 3, 0.34, b))
+      rides.all.forEach((r, i) => consider('ride', i, r.name, r.x, r.z, (r.kind === 'boat' ? 0.55 : floorAt(r.x, r.z) + 0.6), r.kind === 'boat' ? 4.4 : 2.4, r.kind === 'boat' ? 0.36 : 0.3, r))
+      for (const o of shells.all) if (!o.gone) consider('shell', o.id, SHELLS[o.kind], o.x, o.z, height(o.x, o.z) + 0.05, 2.3, 0.26, o)
+      if (house.mine) consider('door', 0, '', house.mine.x, house.mine.z, floorAt(house.step!.x, house.step!.z) + 1.1, 2.5, 0.34, house)
+      if (house.mail) consider('mail', 0, '', house.mail.x, house.mail.z, house.mail.h, 2.2, 0.24, house)
+      if (visit.swim.on) PIERS.forEach((p, i) => consider('climb', i, '', p.x + LADDER.x, p.z + LADDER.z, 0.6, 3, 0.5, p))
       if (best && hand.full >= 0.999) return best // with a full sack, a trash can comes before anything else
       life.people.everyone.forEach((w, i) => { if (w.shown) consider('person', i, '', w.x, w.z, floorAt(w.x, w.z) + w.size * (w.sit ? 1.1 : 1.45), 3.1, 0.24, w) })
       for (const f of life.flocks) f.list.forEach((b, i) => { if (b.shown > 0.5) consider('animal', i, f.kind, b.x, b.z, UNDER.has(f.kind) ? b.high : Math.max(0, height(b.x, b.z)) + f.size * 0.5, 3.4, 0.16, b) })
@@ -474,9 +533,19 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     },
     act(t) {
       if (t.kind === 'spot') { const s = t.thing as Sown; if (!s.why) on.sowed?.(s.what, { x: s.x, z: s.z }) }
-      else if (t.kind === 'person') { life.people.hail(t.thing as Someone, visit.me); hand.wave(); visit.face(t.thing as Someone); on.met?.(t.thing as Someone) }
-      else if (t.kind === 'animal') { const b = t.thing as Someone; b.hop = 1; on.touched(t.name as Species); if (!still()) fx.burst(t.at.clone(), 7, 2.2, [PARTY[1], PARTY[0]], 0.12) }
+      else if (t.kind === 'person') { life.people.hail(t.thing as Someone, visit.me); wave(); visit.face(t.thing as Someone); on.met?.(t.thing as Someone) }
+      else if (t.kind === 'animal') { const b = t.thing as Someone; b.hop = 1; on.touched(t.name as Species); if ((t.thing as { mum?: object }).mum) on.cuddled?.(); if (!still()) fx.burst(t.at.clone(), 7, 2.2, [PARTY[1], PARTY[0]], 0.12) }
       else if (t.kind === 'junk') { choose(t.thing as Junk); on.placed(work); on.touched('junk') }
+      else if (t.kind === 'door') on.house?.('in', 0)
+      else if (t.kind === 'mail') on.house?.('mail', 0)
+      else if (t.kind === 'home') on.house?.(t.name as Thing, t.id)
+      else if (t.kind === 'shell') {
+        const o = t.thing as { id: number; kind: number }, piece = shells.take(o.id), got = () => { piece.removeFromParent(); piece.geometry.dispose(); on.shell?.(o.id, o.kind) }
+        if (still()) { got(); return }
+        scene.add(piece); if (visit.seen) avatar.reach(); taken.push({ m: piece, t: 0, from: piece.position.clone(), size: piece.scale.x, done: got })
+      }
+      else if (t.kind === 'ride') getOn(t.thing as Ride)
+      else if (t.kind === 'climb') { const p = t.thing as { x: number; z: number }; visit.climb({ x: p.x + LADDER.x, z: p.z + 14.75, up: BOARDS }) }
       else if (t.kind === 'bin') {
         if (hand.tipping || cans.busy) return
         if (still()) { on.can?.('shut'); on.emptied?.(); return }
@@ -493,10 +562,26 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
         if (bit.id >= SUNK) { on.wet?.('woke'); if (!still()) fx.burst(toWorld(bit.x, bit.z, bed(bit.x, bit.z) + 0.5, new Vector3()), 16, 1.6, WOKEN, 0.05) }
         else stand(bit.x, bit.z, bit.h + bit.size * 0.3, 0).decompose(piece.position, piece.quaternion, piece.scale)
         scene.add(piece)
-        hand.grab(piece, () => { piece.removeFromParent(); (piece as Mesh).geometry?.dispose(); on.picked?.(bit.id, bit.name) })
+        const got = () => { piece.removeFromParent(); (piece as Mesh).geometry?.dispose(); on.picked?.(bit.id, bit.name) }
+        if (visit.seen) { avatar.reach(); taken.push({ m: piece, t: 0, from: piece.position.clone(), size: piece.scale.x, done: got }) }
+        else hand.grab(piece, () => { piece.removeFromParent(); (piece as Mesh).geometry?.dispose(); on.picked?.(bit.id, bit.name) })
       }
     },
   })
+  // ---- things to ride
+  const rides = makeRides({
+    solid: visit.solid, boats: town.boats,
+    someone: (x, z, room) => life.people.everyone.some((w) => w.shown > 0.3 && Math.abs(w.x - x) < room && Math.hypot(w.x - x, w.z - z) < room) || life.bodies({ x, z }).some((b) => { const s = Math.sin(b.turn), c = Math.cos(b.turn), t = clamp((x - b.x) * s + (z - b.z) * c, -b.half, b.half); return Math.hypot(x - b.x - s * t, z - b.z - c * t) < b.wide + room * 0.6 }),
+    bump(r, hard) { on.rode?.(r.kind, 'bump', hard) },
+    splash: (x, z, big) => life.splash(x, z, big),
+  })
+  scene.add(rides.group)
+  for (const r of rides.all) if (r.kind === 'bike') { life.people.animals.push({ at: { get x() { return r.x }, get z() { return r.z }, get shown() { return r.ridden ? 0 : 1 } }, long: 0.5 }); OBSTACLES.push({ get x() { return r.x }, get z() { return r.z }, r: 0.6 }) }
+  let lit = false, inside = false, warm = false
+  const shells = makeShells(), house = makeHome(pickHome(town.doors, (x, z, r) => visit.solid.free(x, z, r)))
+  scene.add(shells.group, house.group); dry.push(shells.group, house.group)
+  function getOn(r: Ride) { if (cans.busy || visit.ride) return; tool = null; ring.visible = false; hand.settle(); visit.mount(r); on.rode?.(r.kind, 'on') }
+  function getOff(r: Ride) { const to = r.leave(); r.speed = 0; visit.dismount(to); on.rode?.(r.kind, 'off') }
   const peek = makePeek(scene, renderer), framing = makeFraming(life.flocks, peek)
   let dragging = false, moved = 0
   const fingers = new Map<number, { x: number; y: number }>()
@@ -609,21 +694,43 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
         shift.from(still() || far)
         visit.enter(start, to ? Math.atan2(start.x - to.x, start.z - to.z) : cam.yaw)
       },
-      leave() { if (!visit.on) return; tool = null; ring.visible = false; if (cans.busy) { hand.settle(); cans.shut() } signs.visible = false; shift.from(still()); visit.leave() },
+      leave() { if (!visit.on) return; if (inside) this.house.go(false); tool = null; ring.visible = false; if (cans.busy) { hand.settle(); cans.shut() } signs.visible = false; shift.from(still()); visit.leave() },
       act: visit.act,
+      /** Your house, and what you found on the beach. */
+      house: {
+        get in() { return inside }, get place() { return house.mine }, dress: house.dress, hang: house.hang, set post(v: boolean) { house.post = v },
+        /** Goes in or out through the front door. */
+        go(way: boolean) {
+          if (way === inside || !house.mine || visit.ride || visit.swim.on) return
+          if (way) { // a picture of the city for the windows
+            const c = new PerspectiveCamera(58, 2.4, 0.5, 3000), t = house.mine, eye = toWorld(t.x + Math.sin(t.turn) * 1.6, t.z + Math.cos(t.turn) * 1.6, height(t.x, t.z) + 3.4, new Vector3())
+            c.position.copy(eye); c.up.copy(eye).sub(centre).normalize(); c.lookAt(toWorld(t.x + Math.sin(t.turn) * 30, t.z + Math.cos(t.turn) * 30, 2.5, new Vector3())); c.updateMatrixWorld()
+            const hidden = [avatar.group, ring, signs].map((o) => { const v = o.visible; o.visible = false; return () => { o.visible = v } }), handy = hand.group.visible; hand.group.visible = false
+            renderer.setRenderTarget(house.view); renderer.clear(); renderer.render(scene, c); renderer.setRenderTarget(null); hidden.forEach((f) => f()); hand.group.visible = handy
+            tool = null; ring.visible = false
+            house.scene.add(camera, avatar.group); visit.settle(house.den, house.start, 0)
+          } else { scene.add(camera, avatar.group); visit.settle(null, house.step!, house.mine.turn + Math.PI) }
+          inside = way; shaded = 0
+        },
+      },
+      shells: { wash: shells.wash },
+      /** What you are riding, and getting off it. */
+      get ride() { return visit.ride?.kind ?? null }, off() { if (visit.ride) getOff(visit.ride) },
+      /** Seeing yourself from behind. */
+      get outside() { return visit.outside }, set outside(v: boolean) { visit.outside = v },
       get centred() { return visit.centred },
       /** Lets the mouse go, so buttons can be used. */
       free: visit.free,
       /** Somebody talks for this long. */
       say(w: Someone, seconds: number, feel?: Feel) { life.people.speak(w, seconds, feel) },
-      bye(w: Someone) { if (!still()) joy.heart(toWorld(w.x, w.z, floorAt(w.x, w.z) + w.size * 2, new Vector3()), 0.3, 0.4); life.people.bye(w); hand.wave(); visit.face(null) },
+      bye(w: Someone) { if (!still()) joy.heart(toWorld(w.x, w.z, floorAt(w.x, w.z) + w.size * 2, new Vector3()), 0.3, 0.4); life.people.bye(w); wave(); visit.face(null) },
       set sack(v: number) { hand.full = v },
       /** What you hold out over the ground, ready to let go of. */
       get tool() { return tool },
       set tool(v: Tool | null) { tool = v; if (!v) ring.visible = false },
-      plant(p: Planted) { garden.add(p); hand.wave(); if (!still()) fx.burst(toWorld(p.x, p.z, height(p.x, p.z) + 0.3, new Vector3()), 14, 2.4, LEAF, 0.12) },
+      plant(p: Planted) { garden.add(p); wave(); if (!still()) fx.burst(toWorld(p.x, p.z, height(p.x, p.z) + 0.3, new Vector3()), 14, 2.4, LEAF, 0.12) },
       /** Throws down some seeds. Says how many animals are coming for them. */
-      feed(at: { x: number; z: number }) { const n = life.invite(at, 75); if (n) { garden.scatter(visit.me, at, 75); hand.wave() } return n },
+      feed(at: { x: number; z: number }) { const n = life.invite(at, 75); if (n) { garden.scatter(visit.me, at, 75); wave() } return n },
       /** How far a spot is, and how much to turn right to face it. */
       way(b: { x: number; z: number }) { const { x, z, yaw } = visit.me, dx = b.x - x, dz = b.z - z, s = Math.sin(yaw), c = Math.cos(yaw); return { far: Math.hypot(dx, dz), turn: Math.atan2(dx * c - dz * s, -dx * s - dz * c) } },
       /** Somebody in this city, by their number. */
@@ -688,6 +795,32 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     },
     garden: { set: garden.set, get list() { return garden.list }, set focused(v: number) { garden.focused = v } },
     fly: go,
+    /** Starts or ends the festival in the square. */
+    festival(yes: boolean) {
+      if (fest.on === yes) return
+      for (const o of fair) o.at.shown = yes ? 1 : 0
+      joined = false
+      fest.on = yes; life.people.party(yes)
+      if (yes && !visit.on && !film && mode !== 'focus') { const v = viewOf(PLAZA); go({ ...v, x: PLAZA.x, z: PLAZA.z, dist: v.dist * 1.15 }, 1.4) }
+    },
+    /** Takes you to the edge of the square, on foot. */
+    toSquare() {
+      if (!visit.on || inside || visit.ride) return
+      for (let k = 0; k < 60; k++) { const a = Math.PI / 2 + (k % 2 ? 1 : -1) * k * 0.11, r = 7.6 + (k % 3) * 0.5, x = PLAZA.x + Math.cos(a) * r, z = PLAZA.z + Math.sin(a) * r; if (blocked(x, z, 0.5) || life.people.everyone.some((w) => Math.hypot(w.x - x, w.z - z) < 1) || OBSTACLES.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + 0.5)) continue; visit.settle(null, { x, z }, Math.atan2(x - PLAZA.x, z - PLAZA.z)); return }
+    },
+    /** The city from its best side, for a postcard. Nothing while you walk about or while the film runs. */
+    portrait() {
+      if (visit.on || film || shift.moving || compare !== null) return null
+      const was = { ...cam }, eased = { ...ease }, w = canvas.clientWidth, h = canvas.clientHeight, ratio = renderer.getPixelRatio(), moved = [lift, aside], away = getComputedStyle(canvas).display === 'none'
+      if (!w || !h || away) return null
+      Object.assign(cam, HOME, { dist: 43 }); Object.assign(ease, { rise: 0.02, reach: 1 }); lift = -0.05; aside = 0
+      renderer.setPixelRatio(clamp(1500 / Math.min(w, h * 1.5), ratio, 2.5)); renderer.setSize(w, h, false); shaded = 0; render()
+      const out = document.createElement('canvas'), k = canvas.width / w, wide = Math.min(w, h * 1.5), tall = wide / 1.5; out.width = 1500; out.height = 1000
+      out.getContext('2d')!.drawImage(canvas, ((w - wide) / 2) * k, ((h - tall) / 2) * k, wide * k, tall * k, 0, 0, 1500, 1000)
+      Object.assign(cam, was); Object.assign(ease, eased); [lift, aside] = moved
+      renderer.setPixelRatio(ratio); renderer.setSize(w, h, false); render()
+      return out
+    },
     /** Sets how much of the bay is healed, working outwards from the middle of the beach. Pieces in `kept` stay cleared. */
     grow(n: number, kept: ReadonlySet<number>) {
       let changed = false
@@ -710,6 +843,8 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
       pop(j)
       const back = RETURNS.find((r) => r.at === count())
       if (back) on.returned(back.name)
+      const young = Object.values(BABIES).find((r) => r.at === count())
+      if (young) on.born?.(young.name)
       work = { x: j.x, z: j.z }
       current = nextPiece(cleared, work)
       if (count() % 25 === 0 && !still()) { fx.ring(j.x, j.z, 40, 2.6); uniforms.uPulse.value.set(j.x, j.z, 0); uniforms.uPulseSize.value = 0.45 }
@@ -763,6 +898,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     destroy() {
       gone = true
       if (visit.on) visit.leave()
+      house.dispose()
       watch.disconnect()
       scene.traverse((o) => { const m = o as Mesh; m.geometry?.dispose(); if (m.material) for (const k of [m.material].flat()) k.dispose(); m.customDepthMaterial?.dispose() })
       renderer.dispose(); renderer.forceContextLoss()
@@ -770,7 +906,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     get count() { return count() },
     cities: cities.count,
     get place() { return work },
-    debug: { home: HOME, scene, loose: junk.loose, reef, people: life.people.everyone, flocks: life.flocks, draw: () => { frames++; render() }, cam, goal, go, renderer, get frames() { return frames } },
+    debug: { fest, piers: PIERS, plaza: PLAZA, home: HOME, scene, loose: junk.loose, reef, rides, avatar, house, shells, people: life.people.everyone, flocks: life.flocks, draw: () => { frames++; render() }, cam, goal, go, renderer, get frames() { return frames } },
   }
 }
 export type World = ReturnType<typeof createWorld>

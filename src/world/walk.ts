@@ -2,6 +2,7 @@
 import { BENCHES } from './buildings.ts'
 import { coast, height, streamX } from './globe.ts'
 import { BRIDGES, DECK, RAMP, deckAt, CHURCH, FACTORY, HOUSES, JUNK, LIGHTHOUSE, OBSTACLES, PLAZA, RUIN, TOWERS, roadDistance, type Spot } from './layout.ts'
+import { touches } from './pier.ts'
 import { TREES } from './plants.ts'
 
 /** At home in any water, or only in the sea. */
@@ -56,11 +57,13 @@ export function obstacles() {
     const s = b < 0 ? -1 : 1; out.x = s * sn; out.z = s * cs
     return eb
   }
+  /** Nobody but you uses the ramps of the piers. */
+  const pier = (x: number, z: number, room: number, swims: Swims) => swims !== 'sea' && coast(x) - z < 6 && touches(x, z, room)
   const wet = (x: number, z: number, sea = false) => sea && coast(x) - z < 2.5 ? false : coast(x) - z < 1 || (Math.abs(x - streamX(z)) < 1.95 && deckAt(x, z) === undefined)
   /** Can someone this wide stand here? `swims` for those at home in the water. */
   function free(x: number, z: number, room: number, swims: Swims = false) {
     for (const t of near(x, z)) if (depth(t, x, z, room) > 0.001) return false
-    return swims === true || !wet(x, z, swims === 'sea')
+    return !pier(x, z, room, swims) && (swims === true || !wet(x, z, swims === 'sea'))
   }
   /** Moves a spot out of anything solid it has got into. True if it had to. */
   function clear(w: Spot, room: number) {

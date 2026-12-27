@@ -1,9 +1,9 @@
 // The scroll: everything there is to do in Wildback, crossed off as you do it.
 import type { Data } from './store.ts'
-import { RETURNS } from './world/creatures.ts'
+import { BABIES, RETURNS } from './world/creatures.ts'
 
 /** Things that happen and are gone again, so they are noted down when they do. */
-export type Deed = 'walk' | 'jump' | 'sneak' | 'talk' | 'swim' | 'dive' | 'seabed' | 'sunk' | 'seal' | 'vent' | 'empty' | 'hello' | 'treat' | 'space' | 'compare' | 'song' | 'choose' | 'ball'
+export type Deed = 'walk' | 'jump' | 'sneak' | 'talk' | 'swim' | 'dive' | 'seabed' | 'sunk' | 'seal' | 'vent' | 'empty' | 'hello' | 'treat' | 'space' | 'compare' | 'song' | 'choose' | 'ball' | 'bike' | 'boat' | 'light' | 'self' | 'visit' | 'hang' | 'pot' | 'baby' | 'party' | 'card'
 type Quest = { id: string; name: string; how: string; /** How far along you are, and how far there is to go. */ at(d: Data): [number, number] }
 const once = (deed: Deed) => (d: Data): [number, number] => [d.deeds[deed] ? 1 : 0, 1]
 const many = (n: number, count: (d: Data) => number) => (d: Data): [number, number] => [Math.min(n, count(d)), n]
@@ -24,6 +24,20 @@ export const CHAPTERS: { name: string; quests: Quest[] }[] = [
     { id: 'talk', name: 'Talk to somebody', how: 'Walk up to a person and click.', at: once('talk') },
     { id: 'favour', name: 'Do somebody a favor', how: 'Some people ask for help while you talk. Go back to them when it is done.', at: many(1, (d) => d.helped.length) },
     { id: 'jump', name: 'Jump', how: 'Press Space.', at: once('jump') },
+    { id: 'self', name: 'See yourself', how: 'Press X on foot. Press it again to look through your own eyes.', at: once('self') },
+    { id: 'party', name: 'Go to a festival', how: 'The town throws one in the square every 50 pieces, once you stop focusing.', at: once('party') },
+  ] },
+  { name: 'Getting around', quests: [
+    { id: 'bike', name: 'Ride a bike', how: 'They are parked around the city. Click one to get on, press E to get off.', at: once('bike') },
+    { id: 'boat', name: 'Sail a boat', how: 'Walk to the end of the pier and click the sailing boat.', at: once('boat') },
+    { id: 'light', name: 'Sail to the lighthouse', how: 'Steer for the red and white tower.', at: once('light') },
+  ] },
+  { name: 'A home of your own', quests: [
+    { id: 'visit', name: 'Go into your house', how: 'Look for the wooden heart beside a green door, and click the door.', at: once('visit') },
+    { id: 'hang', name: 'Hang up a photo', how: 'Click a picture frame in your house.', at: once('hang') },
+    { id: 'pot', name: 'Plant something in a pot', how: 'Click a flower pot in your house. It costs one seed.', at: once('pot') },
+    { id: 'shells', name: 'Find 5 seashells', how: 'New ones wash up on the beach every day. They go on your shelf.', at: many(5, (d) => d.shells.reduce((a, b) => a + b, 0)) },
+    { id: 'card', name: 'Get a postcard', how: 'One comes every Monday, about the week before. The mailbox is by your door.', at: once('card') },
   ] },
   { name: 'Under the sea', quests: [
     { id: 'swim', name: 'Go for a swim', how: 'Walk down the beach and straight into the sea.', at: once('swim') },
@@ -35,6 +49,7 @@ export const CHAPTERS: { name: string; quests: Quest[] }[] = [
   ] },
   { name: 'Friends of the animals', quests: [
     { id: 'hello', name: 'Say hello to an animal', how: 'Sneak up with Shift, then click.', at: once('hello') },
+    { id: 'baby', name: 'Say hello to a baby animal', how: `The first ones are born after ${Math.min(...Object.values(BABIES).map((b) => b.at))} pieces, and stay close to their mothers.`, at: once('baby') },
     { id: 'treat', name: 'Feed the animals', how: 'On foot, press 1 to hold out a snack and click the ground.', at: once('treat') },
     { id: 'photo', name: 'Take a photo of an animal', how: 'On foot, press C for the camera, then click.', at: many(1, photos) },
     { id: 'book', name: 'Photograph every kind', how: 'Your wildlife book says where each one lives.', at: many(RETURNS.length, photos) },

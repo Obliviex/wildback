@@ -96,3 +96,9 @@ export function settle(note: number, chord: number[], strong: boolean, long: num
   while (note > 86) note -= 12
   return note
 }
+
+/** Only heard at a festival: quick, bright, and round and round until the last dance. */
+export const FIESTA = song({ id: 'fiesta', name: 'Dance in the Square', feel: 'Festival music', gain: 1.1, bpm: 126, key: 62, swing: 0.08, comp: 'guitar', lead: 'accordion', second: 'mandolin', pattern: '0 234 1 234 0 234 1 234', pad: 0.2, kick: 'x . . . x . . .', brush: '. . x . . . x .', shake: '. x . x . x . x',
+  chords: ['D G D A D G A D', 'Bm G D A Bm G A D'],
+  tunes: ['4 . 2 4 7 . 4 . | 5 . 3 5 7 . 5 . | 4 . 2 4 6 5 4 2 | 1 . 1 2 4 . . . | 4 . 2 4 7 . 9 . | 10 9 8 7 5 . 7 . | 6 . 4 5 6 7 8 6 | 7 . 7 . 7 . . .',
+    '9 . 9 8 7 . 5 . | 7 . 7 5 3 . 5 . | 4 5 4 2 0 . 2 . | 1 . 4 . 6 . . . | 9 . 9 8 7 . 9 . | 10 . 10 9 7 . 5 . | 4 5 6 8 6 . 4 . | 7 . 4 . 7 . . .'] })

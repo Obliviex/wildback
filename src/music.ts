@@ -1,6 +1,6 @@
 // Original music, played live by the app rather than from a recording. It starts sparse and dusty,
 // and more of the band joins in as the bay heals. Everything here is made from scratch in Web Audio.
-import { barsOf, degree, FIRST, partOf, settle, SONGS, voicing, type Song, type Voice } from './songs.ts'
+import { FIESTA, barsOf, degree, FIRST, partOf, settle, SONGS, voicing, type Song, type Voice } from './songs.ts'
 export type Mood = 'idle' | 'focus' | 'paused' | 'break' | 'film'
 const hz = (m: number) => 440 * 2 ** ((m - 69) / 12)
 
@@ -213,7 +213,7 @@ export function playBar(k: Desk, bar: number, t: number, heal: number, mood: Moo
 
 export function makeSound() {
   let ctx: AudioContext | undefined, desk!: Desk, sfx!: Desk, tuneGain!: GainNode, muffle!: BiquadFilterNode, sfxGain!: GainNode, sea!: GainNode, seaTone!: BiquadFilterNode
-  let deepDown = false, volume = 0.6, sounds = true, mood: Mood = 'idle', heal = 0, bar = 0, next = 0, song = SONGS[0], repeat = false, told: (s: Song) => void = () => {}, room!: Desk, bus: GainNode[] = [], away = false, nextBird = 0, lastPop = 0
+  let deepDown = false, volume = 0.6, sounds = true, mood: Mood = 'idle', heal = 0, bar = 0, next = 0, song = SONGS[0], before = SONGS[0].id, repeat = false, told: (s: Song) => void = () => {}, room!: Desk, bus: GainNode[] = [], away = false, nextBird = 0, lastPop = 0
   /** The recording that is loaded, and the one that is playing and when it ends. */
   let reel: { id: string; sound?: AudioBuffer; bad?: boolean } | undefined, tape: { src: AudioBufferSourceNode; ends: number } | undefined
   function thread(s: Song) {
@@ -263,14 +263,14 @@ export function makeSound() {
     bus = [dry, wet]; desk = { ctx: ctx!, dry, wet }
   }
   function choose(id: string, now = true) {
-    const s = SONGS.find((o) => o.id === id)
+    const s = id === FIESTA.id ? FIESTA : SONGS.find((o) => o.id === id)
     if (!s) return
     if (tape && now) { const { src } = tape; tape = undefined; setTimeout(() => src.stop(), 2500) }
     song = s; bar = 0
     if (!s.file) reel = undefined
     if (ctx) { if (now) { stage(); next = ctx.currentTime + 0.45 } else { const g = ctx.createGain(), w = ctx.createGain(); g.gain.value = w.gain.value = s.gain; g.connect(room.dry); w.connect(room.wet); const old = bus; setTimeout(() => old.forEach((o) => o.disconnect()), 12000); bus = [g, w]; desk = { ctx, dry: g, wet: w } } }
     if (ctx) mixdown()
-    told(s)
+    if (s !== FIESTA) told(s)
   }
   const after = (by: number) => SONGS[(SONGS.indexOf(song) + by + SONGS.length) % SONGS.length].id
   function conduct() {
@@ -288,7 +288,7 @@ export function makeSound() {
       }
       if (level() > 0) { playSong(desk, song, bar, next, heal, mood); bar++ }
       next += barTime(song)
-      if (bar >= barsOf(song)) { next += 3.5; choose(repeat ? song.id : after(1), false) } // a breath between songs
+      if (bar >= barsOf(song)) { next += 3.5; choose(song === FIESTA ? FIESTA.id : repeat ? song.id : after(1), false) } // a breath between songs
     }
     if (sounds && !away && heal > 0.2 && ctx.currentTime > nextBird) {
       nextBird = ctx.currentTime + 4 + Math.random() * (mood === 'focus' ? 26 : 9)
@@ -318,6 +318,10 @@ export function makeSound() {
   const play = (f: (t: number) => void) => { if (sounds && ctx?.state === 'running') f(ctx.currentTime + 0.01) }
   return {
     wake, drone,
+    /** Festival music for as long as it lasts, then back to the song from before. */
+    party(on: boolean) { if (on) { if (song !== FIESTA) { before = song.id; choose(FIESTA.id) } } else if (song === FIESTA) choose(before) },
+    /** A rocket bursts, this far away. */
+    bang: (far: number) => play((t) => { const v = 0.16 * Math.min(1, 34 / far), late = t + Math.min(0.5, far / 340); tone(sfx, late, 88, 'sine', v, 0.004, 0.02, 0.5, 0.8, 0, 0.45); for (let i = 0; i < 5; i++) tone(sfx, late + 0.12 + Math.random() * 0.7, 1900 + Math.random() * 1500, 'triangle', v * 0.035, 0.002, 0, 0.04, 0.6, Math.random() * 1.4 - 0.7) }),
     /** Picks a song by its id and starts it from the top. */
     choose: (id: string) => choose(id), skip: (by: number) => choose(after(by)),
     get song() { return song }, set repeat(v: boolean) { repeat = v }, set onSong(f: (s: Song) => void) { told = f },
@@ -355,6 +359,16 @@ export function makeSound() {
       else if (what === 'woke') [74, 78, 81, 86, 90].forEach((n, i) => marimba(sfx, t + 0.35 + i * 0.09, n, 0.075, i / 3 - 0.6))
     }),
     /** One more thing crossed off the scroll. */
+    /** Bells, bumps and getting on or off what you ride. */
+    ride: (what: 'bike' | 'boat', how: 'on' | 'off' | 'bell' | 'bump' | 'light', hard = 0.5) => play((t) => {
+      if (how === 'bell' && what === 'bike') for (const at of [0, 0.13]) { tone(sfx, t + at, 2217, 'sine', 0.06, 0.002, 0, 0.55, 0.3); tone(sfx, t + at, 3322, 'sine', 0.028, 0.002, 0, 0.3, 0.3); tone(sfx, t + at, 5400, 'sine', 0.012, 0.001, 0, 0.09, 0.2) }
+      else if (how === 'bell') for (const at of [0, 0.42]) { tone(sfx, t + at, 740, 'sine', 0.1, 0.003, 0, 1.3, 0.5); tone(sfx, t + at, 1493, 'sine', 0.045, 0.002, 0, 0.8, 0.5); tone(sfx, t + at, 2230, 'sine', 0.02, 0.002, 0, 0.35, 0.4) }
+      else if (how === 'bump') { tone(sfx, t, what === 'boat' ? 95 : 150, 'sine', 0.12 + 0.14 * hard, 0.003, 0, 0.16, 0.12, 0, 0.6); tone(sfx, t + 0.02, what === 'boat' ? 260 : 900, 'triangle', 0.03 * hard + 0.01, 0.002, 0, 0.09, 0.15) }
+      else if (how === 'light') [69, 74, 78, 81, 86].forEach((n, i) => marimba(sfx, t + i * 0.11, n, 0.1, i / 3 - 0.6))
+      else { const up = how === 'on'; tone(sfx, t, up ? 190 : 240, 'triangle', 0.05, 0.004, 0, 0.1, 0.1, 0, up ? 1.4 : 0.7); tone(sfx, t + 0.12, up ? 300 : 170, 'sine', 0.05, 0.004, 0, 0.12, 0.1) }
+    }),
+    /** The front door: a latch, a creak and a soft thud. */
+    door: (into: boolean) => play((t) => { tone(sfx, t, 1100, 'square', 0.012, 0.001, 0, 0.04, 0.05); tone(sfx, t + 0.06, into ? 190 : 240, 'triangle', 0.03, 0.06, 0.1, 0.12, 0.15, 0, into ? 1.7 : 0.6); tone(sfx, t + 0.42, 92, 'sine', 0.2, 0.004, 0, 0.18, 0.15, 0, 0.7) }),
     quest: () => play((t) => [69, 74, 78, 81].forEach((n, i) => marimba(sfx, t + i * 0.1, n, 0.1, i / 3 - 0.5))),
     step: () => play((t) => { tone(sfx, t, 88 + Math.random() * 26, 'sine', 0.032, 0.003, 0, 0.07, 0.02, 0, 0.7) }),
     pick: () => play((t) => { for (let i = 0; i < 5; i++) tone(sfx, t + i * 0.022, 900 + Math.random() * 1700, 'square', 0.006, 0.001, 0, 0.03, 0.05); marimba(sfx, t + 0.42, SCALE[3 + Math.floor(Math.random() * 5)] + 12, 0.09) }),

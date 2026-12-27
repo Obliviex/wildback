@@ -1,18 +1,19 @@
 // The screen while you walk around: what is within reach, the sack, and talking to people.
-import { Wind, ArrowUp, Camera, Flower2, Footprints, PawPrint, Shrub, Sprout, Trash2, TreeDeciduous, X } from 'lucide'
+import { Wind, ArrowUp, Camera, Flower2, Footprints, PawPrint, PersonStanding, Shrub, Sprout, Trash2, TreeDeciduous, X } from 'lucide'
 import { $, h, plural, svg } from './dom.ts'
 import type { Sound } from './music.ts'
+import type { House } from './house.ts'
 import type { Photos } from './photos.ts'
 import { focusedInAll, PER_SEED, trade, type Data } from './store.ts'
 import { FAVOURS } from './scenes.ts'
 import type { Deed } from './quests.ts'
 import { SUNK } from './world/reef.ts'
 import { chat, feelOf, who, type Line, type Place } from './talk.ts'
-import { RETURNS } from './world/creatures.ts'
+import { BABIES, RETURNS, type Species } from './world/creatures.ts'
 import type { Someone, Sown, Tool, World } from './world/world.ts'
 import type { Target } from './world/visitor.ts'
 
-type Needs = { world(): World; data: Data; sound: Sound; still(): boolean; photos: Photos; place(): Place; changed(): void; save(): void; toast(words: string): void; did(what: Deed): void }
+type Needs = { world(): World; data: Data; sound: Sound; still(): boolean; photos: Photos; house(): House; place(): Place; changed(): void; save(): void; toast(words: string): void; did(what: Deed): void }
 /** How many pieces fit in the bag. */
 export const FULL = 25
 /** What seeds are good for, on the keys 1 to 4. */
@@ -23,11 +24,14 @@ const USES: { what: Tool; cost: number; name: string; icon: typeof X; tell: stri
 export function makeStroll(o: Needs) {
   const box = $('#stroll'), touch = matchMedia('(pointer: coarse)')
   const reach = h('div', { class: 'reach', hidden: true }, h('i'), h('span')), dot = h('i', { class: 'dot', 'aria-hidden': 'true' }), sack = h('b'), hint = h('span', { class: 'hint' })
-  const bar = h('div', { class: 'card strollbar' }, h('span', { class: 'sack' }, svg(Trash2), sack), hint, h('button', { class: 'round snapper', 'aria-label': 'Camera', 'data-tip': 'Camera (C)', onclick: () => { o.sound.click(); lift() } }, svg(Camera)), h('button', { class: 'round', 'aria-label': 'Stop walking', 'data-tip': 'Stop walking', onclick: () => { o.sound.click(); leave() } }, svg(X)))
+  const mirror = h('button', { class: 'round', 'aria-label': 'See yourself from behind', 'data-tip': 'See yourself (X)', onclick: () => { o.sound.click(); turnRound(); o.world().walk.debug.lock(); $('#world').focus({ preventScroll: true }) } }, svg(PersonStanding)), off = h('button', { class: 'plain getoff', hidden: true, onclick: () => { o.world().walk.off(); o.world().walk.debug.lock(); $('#world').focus({ preventScroll: true }) } }, 'Get off')
+  const bar = h('div', { class: 'card strollbar' }, h('span', { class: 'sack' }, svg(Trash2), sack), hint, off, mirror, h('button', { class: 'round snapper', 'aria-label': 'Camera', 'data-tip': 'Camera (C)', onclick: () => { o.sound.click(); lift() } }, svg(Camera)), h('button', { class: 'round', 'aria-label': 'Stop walking', 'data-tip': 'Stop walking', onclick: () => { o.sound.click(); leave() } }, svg(X)))
   const arrow = h('i', { class: 'way', 'aria-hidden': 'true' }, svg(ArrowUp)), far = h('span', { class: 'far' })
   const warn = h('div', { class: 'card fullbag', hidden: true }, svg(Trash2), h('div', { role: 'status' }), h('span', { class: 'to' }, arrow, far))
   const breath = h('i'), air = h('div', { class: 'card air', hidden: true, role: 'meter', 'aria-label': 'Air left', 'aria-valuemin': 0, 'aria-valuemax': 100 }, svg(Wind), h('span', { class: 'gauge' }, breath), h('b', {}, 'Hold Space to go up for air'))
-  let wasIn = false
+  let inside = false, wasIn = false, riding: 'bike' | 'boat' | null = null
+  /** Through your own eyes, or from behind your back. */
+  function turnRound(now = !o.data.outside) { o.data.outside = now; o.world().walk.outside = now; mirror.setAttribute('aria-pressed', String(now)); o.save(); if (now) o.did('self') }
   const met = new Map<string, number>()
   // ---- seeds, and what to do with them
   const purse = h('b'), tools = USES.map((u, i) => h('button', { class: 'use', onclick: () => hold(u.what) }, h('kbd', {}, String(i + 1)), svg(u.icon), h('span', {}, u.name), h('small', {}, plural(u.cost, 'seed'))))
@@ -41,7 +45,7 @@ export function makeStroll(o: Needs) {
   /** Takes something in your hand, ready to put down; the same again puts it back. */
   function hold(what: Tool | null) {
     const w = o.world().walk, u = USES.find((u) => u.what === what)
-    if (talking || o.photos.up) return
+    if (talking || o.photos.up || riding || inside) return
     if (u && w.tool !== what && o.data.seeds < u.cost) { o.sound.clank(); o.toast(`You need ${plural(u.cost - o.data.seeds, 'more seed', 'more seeds')}. Every ${PER_SEED} bits of trash you put in a trash can make one.`); return }
     w.tool = w.tool === what ? null : what
     o.sound.click(); seeds(); w.debug.lock(); $('#world').focus({ preventScroll: true })
@@ -74,7 +78,7 @@ export function makeStroll(o: Needs) {
   }
   /** Raises the camera, or puts it away. */
   function lift(up = !o.photos.up) {
-    if (talking) return
+    if (talking || inside) return
     o.world().walk.tool = null; seeds()
     o.photos.raise(up); hints()
     if (o.photos.up) o.world().walk.debug.lock()
@@ -83,15 +87,18 @@ export function makeStroll(o: Needs) {
   function hints() {
     if (o.photos.up) { hint.replaceChildren(...(touch.matches ? ['Tap to take a photo.'] : [h('kbd', {}, 'Click'), ' take a photo ', h('kbd', {}, 'Scroll'), ' zoom ', h('kbd', {}, 'Shift'), ' sneak ', h('kbd', {}, 'C'), ' put away'])); return }
     if (wasIn) { hint.replaceChildren(...(touch.matches ? ['Tap things to pick them up.'] : [h('kbd', {}, 'W'), ' swim where you look ', h('kbd', {}, 'Shift'), ' down ', h('kbd', {}, 'Space'), ' up ', h('kbd', {}, 'Click'), ' pick up'])); return }
+    if (riding) { hint.replaceChildren(...(touch.matches ? ['Drag to look around.'] : riding === 'bike' ? [h('kbd', {}, 'W'), ' pedal, look to steer ', h('kbd', {}, 'S'), ' brake ', h('kbd', {}, 'Click'), ' bell ', h('kbd', {}, 'E'), ' get off'] : [h('kbd', {}, 'W'), ' sail ', h('kbd', {}, 'A D'), ' steer ', h('kbd', {}, 'S'), ' slow down ', h('kbd', {}, 'Click'), ' bell ', h('kbd', {}, 'E'), ' get off'])); return }
+    if (inside) { hint.replaceChildren(...(touch.matches ? ['Tap things to change them.'] : [h('kbd', {}, 'W A S D'), ' walk ', h('kbd', {}, 'Click'), ' change things ', h('kbd', {}, 'X'), ' see yourself'])); return }
     const idle = o.data.timer.phase === 'idle'
-    hint.replaceChildren(...(touch.matches ? ['Tap where you want to go. Drag to look around.'] : [h('kbd', {}, 'W A S D'), ' walk ', h('kbd', {}, 'Space'), ' jump ', h('kbd', {}, 'Shift'), ' sneak ', h('kbd', {}, 'Click'), ' pick up, talk ', ...(idle ? [h('kbd', {}, 'T'), ' focus '] : [])]))
+    hint.replaceChildren(...(touch.matches ? ['Tap where you want to go. Drag to look around.'] : [h('kbd', {}, 'W A S D'), ' walk ', h('kbd', {}, 'Space'), ' jump ', h('kbd', {}, 'Shift'), ' sneak ', h('kbd', {}, 'Click'), ' pick up, talk ', h('kbd', {}, 'X'), ' see yourself ', ...(idle ? [h('kbd', {}, 'T'), ' focus '] : [])]))
   }
   function enter() {
     const w = o.world()
     if (w.walk.on) return
     box.replaceChildren(dot, reach, ...o.photos.parts, air, bar, warn, task, tray); box.hidden = false
     document.body.classList.add('walking')
-    w.walk.enter(); count(); hints(); seeds(); owed = '-'; chores()
+    w.walk.outside = o.data.outside; mirror.setAttribute('aria-pressed', String(o.data.outside)); riding = null; off.hidden = true
+    w.walk.enter(); o.house().beach(); inside = false; count(); hints(); seeds(); owed = '-'; chores()
     addEventListener('keydown', keys, true)
     o.sound.grow(); o.did('walk')
   }
@@ -101,14 +108,15 @@ export function makeStroll(o: Needs) {
     o.photos.raise(false)
     o.world().walk.leave()
     box.hidden = true; box.replaceChildren(); shown = ''
-    document.body.classList.remove('walking')
+    document.body.classList.remove('walking', 'riding', 'indoors')
     removeEventListener('keydown', keys, true)
     o.changed()
   }
   const keys = (e: KeyboardEvent) => {
     if (document.querySelector('dialog[open]') || (e.target as HTMLElement).closest?.('input, webview')) return
-    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (talking) end(); else if (o.photos.up) lift(false); else if (o.world().walk.tool) hold(null); else leave() }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (talking) end(); else if (o.photos.up) lift(false); else if (o.world().walk.tool) hold(null); else if (o.world().walk.ride) o.world().walk.off(); else if (inside) o.house().go(false); else leave() }
     else if (e.metaKey || e.ctrlKey || e.altKey) return
+    else if (e.key.toLowerCase() === 'x' && !o.photos.up) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) { o.sound.click(); turnRound() } }
     else if (e.key.toLowerCase() === 'c' && !talking) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) { o.sound.click(); lift() } }
     else if (!talking && !o.photos.up && !e.repeat && /^[1-4]$/.test(e.key)) { e.preventDefault(); e.stopPropagation(); hold(USES[Number(e.key) - 1].what) }
     else if (o.photos.up && /^[-+=_]$/.test(e.key)) { e.preventDefault(); e.stopPropagation(); o.photos.zoom(/[-_]/.test(e.key) ? 0.8 : 1.25) }
@@ -118,11 +126,19 @@ export function makeStroll(o: Needs) {
 
   /** In the water there are other keys, and nothing to plant. */
   function water(now: boolean) { wasIn = now; document.body.classList.toggle('swimming', now); air.hidden = true; hints() }
+  const indoors = (t: Target): (Node | string)[] => {
+    const d = o.data.home, b = (s: string) => h('b', {}, s)
+    if (t.name === 'frame') return [d.frames[t.id] ? 'Change this ' : 'Hang a ', b('photo')]
+    if (t.name === 'pot') return d.pots[t.id] ? ['Try a different ', b('plant')] : ['Plant something', ' · 1 seed']
+    return { out: ['Go ', b('outside')], wall: ['Paint the ', b('walls')], rug: ['Change the ', b('rug')], bed: ['Change the ', b('blanket')], lamp: [d.lamp ? 'Turn off the ' : 'Turn on the ', b('lamp')], radio: ['Pick a song on the ', b('radio')], shelf: ['Your ', b('shells')] }[t.name] ?? []
+  }
   /** Points out what you could reach for. Called every frame. */
   function aim(t: Target | null, x: number, y: number) {
     if (!o.world().walk.on || !box.isConnected) return
     o.photos.look(); chores()
-    const sea = o.world().walk.swim
+    const sea = o.world().walk.swim, on = o.world().walk.ride
+    if (o.world().walk.house.in !== inside) { inside = !inside; shown = ''; reach.hidden = true; dot.classList.remove('on'); hints() }
+    if (on !== riding) { riding = on; off.hidden = !on; document.body.classList.toggle('riding', !!on); hints() }
     if (sea.on !== wasIn) { if (sea.on) { o.world().walk.tool = null; seeds() } water(sea.on) }
     o.sound.deep = sea.under
     if (sea.on) {
@@ -137,15 +153,21 @@ export function makeStroll(o: Needs) {
       if (b) { arrow.style.transform = `rotate(${b.turn.toFixed(2)}rad)`; const s = b.far < 3 ? 'Right here' : `${Math.round(b.far)} m away`; if (far.textContent !== s) far.textContent = s }
     }
     if (!t || talking) { if (shown) { shown = ''; reach.hidden = true; dot.classList.remove('on') } return }
-    const sown = t.kind === 'spot' ? t.thing as Sown : null, key = `${t.kind}${t.id}${o.data.timer.phase}${o.data.timer.running}${sown ? sown.what + sown.why : ''}`
+    const sown = t.kind === 'spot' ? t.thing as Sown : null, key = `${t.kind}${t.kind === 'animal' ? t.name + !!(t.thing as { mum?: object }).mum : ''}${t.id}${o.data.timer.phase}${o.data.timer.running}${sown ? sown.what + sown.why : ''}${t.kind === 'home' ? `${t.name}${o.data.home.lamp}${!!o.data.home.pots[t.id]}${!!o.data.home.frames[t.id]}` : ''}`
     if (key !== shown) {
       shown = key
       const w = t.thing as Someone, running = o.data.timer.phase === 'focus'
       reach.querySelector('span')!.replaceChildren(...(
         sown ? (sown.why ? [sown.why] : [h('b', {}, USES.find((u) => u.what === sown.what)!.tell)])
         : t.kind === 'person' ? ['Talk to ', h('b', {}, who(w.id, w.skip, o.place().city).name)]
-        : t.kind === 'animal' ? ['Say hello to the ', h('b', {}, t.name === 'songbird' ? 'bird' : t.name)]
+        : t.kind === 'animal' ? ['Say hello to the ', h('b', {}, (t.thing as { mum?: object }).mum ? BABIES[t.name as Species]!.one : t.name === 'songbird' ? 'bird' : t.name)]
         : t.kind === 'bit' ? ['Pick up the ', h('b', {}, t.name)]
+        : t.kind === 'ride' ? [t.name === 'bike' ? 'Ride the ' : 'Sail the ', h('b', {}, t.name)]
+        : t.kind === 'shell' ? ['Pick up the ', h('b', {}, t.name)]
+        : t.kind === 'door' ? ['Go into ', h('b', {}, 'your house')]
+        : t.kind === 'mail' ? [h('b', {}, 'Open your mailbox')]
+        : t.kind === 'home' ? indoors(t)
+        : t.kind === 'climb' ? [h('b', {}, 'Climb up'), ' onto the pier']
         : t.kind === 'bin' ? [h('b', {}, 'Empty your trash'), ' here']
         : [h('b', {}, t.name), running ? ' · clean this next' : ' · takes a minute of focus']))
       reach.hidden = false; reach.dataset.kind = t.kind; half = reach.querySelector('span')!.offsetWidth / 2 + 14; dot.classList.add('on')

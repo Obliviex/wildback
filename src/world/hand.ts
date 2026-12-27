@@ -35,8 +35,8 @@ function loft(slices: Slice[], sides = 10, fine = 2, up: V3 = [0, 1, 0], round: 
 }
 
 /** A right hand closed around an upright handle at the origin. The wrist is at WRIST. */
-const WRIST: V3 = [0.017, -0.004, 0.078]
-function fist() {
+export const WRIST: V3 = [0.017, -0.004, 0.078]
+export function fist() {
   const s = new Shape(true)
   s.add(loft([[...WRIST, 0.0165, 0.0225], [0.021, -0.005, 0.054, 0.0165, 0.029], [0.025, -0.005, 0.03, 0.0155, 0.034], [0.026, -0.006, 0.006, 0.0125, 0.034]], 11), SKIN)
   s.add(loft([[0.013, -0.011, 0.07, 0.0125, 0.0155], [0.0135, -0.018, 0.046, 0.0145, 0.0205], [0.0165, -0.021, 0.02, 0.0125, 0.0195]], 8, 1), SKIN) // the heel of the hand
@@ -64,7 +64,7 @@ function palm() {
   return s.build()
 }
 /** A forearm that starts at the wrist and runs back along +z into a rolled-up sleeve. */
-function forearm(sleeve = true) {
+export function forearm(sleeve = true) {
   const s = new Shape(true)
   s.add(loft([[0, 0, -0.012, 0.0195, 0.0165], [0, 0, 0.012, 0.0205, 0.0172], [0, 0, 0.055, 0.0255, 0.0225], [0, 0, 0.1, 0.032, 0.03], [0, 0, 0.15, 0.035, 0.034], [0, 0, 0.3, 0.038, 0.038]].slice(0, sleeve ? 5 : 6) as Slice[], 12, 1, [0, 1, 0], [true, false]), SKIN)
   if (!sleeve) return s.build()

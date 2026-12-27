@@ -1,7 +1,7 @@
 import '@fontsource-variable/fredoka'
 import '@fontsource-variable/nunito'
 import './style.css'
-import { BookOpen, Check, ChevronsLeftRight, Globe, Layers, Minus, Music, Pause, Play, Plus, ScrollText, Settings, SkipForward, Square, Trash2, X } from 'lucide'
+import { BookOpen, Check, ChevronsLeftRight, Globe, Layers, Minus, Music, Pause, Play, PartyPopper, Plus, ScrollText, Settings, SkipForward, Square, Trash2, X } from 'lucide'
 import { $, duration, h, plural, svg } from './dom.ts'
 import { playFilm, SHOTS } from './film.ts'
 import { CHAPTERS, QUESTS, REWARD, crossOff, isDone, type Deed } from './quests.ts'
@@ -17,6 +17,8 @@ import { streamX } from './world/globe.ts'
 import { launch, startWindows, toUrl, tuckAll } from './windows.ts'
 import { CITIES, PIECES, WORLD, buildCity, cityName } from './world/layout.ts'
 import { RETURNS } from './world/creatures.ts'
+import { makeHouse } from './house.ts'
+import { makePost } from './postcard.ts'
 import { createWorld, type Mode } from './world/world.ts'
 
 const query = new URLSearchParams(import.meta.env.DEV ? location.search : '')
@@ -46,7 +48,8 @@ const makeWorld = () => createWorld($<HTMLCanvasElement>('#world'), {
     refreshTop()
     if (count % 25 === 0) sound.grow()
   },
-  returned(name) { sound.home(); toast(`${name} ${name.startsWith('A ') ? 'has' : 'have'} come home`, 'home') },
+  returned(name) { data.came.push({ name, at: Date.now() }); if (data.came.length > 200) data.came.shift(); save(data); sound.home(); toast(`${name} ${name.startsWith('A ') ? 'has' : 'have'} come home`, 'home') },
+  born(name) { data.came.push({ name, at: Date.now() }); save(data); sound.home(); toast(`${name} are here! They stay close to their mothers`, 'home') }, cuddled: () => did('baby'),
   touched(what, hard) {
     if (what === 'ball') did('ball')
     else if (what !== 'person' && what !== 'junk' && what !== 'ground') did('hello')
@@ -66,6 +69,9 @@ const makeWorld = () => createWorld($<HTMLCanvasElement>('#world'), {
     sound.wet(what)
     if (what === 'in') did('swim'); else if (what === 'under') did('dive'); else if (what === 'vent' || what === 'seabed' || what === 'seal') did(what)
   },
+  shell: (id, kind) => house.shell(id, kind), house: (what, i) => void house.use(what, i),
+  banged: (far) => sound.bang(far), joined: () => { did('party'); world.celebrate(false) },
+  rode(what, how, hard) { sound.ride(what, how, hard); if (how === 'on') did(what); if (how === 'light') { did('light'); toast('You sailed out to the lighthouse') } stroll.hints() },
   placed(place) { did('choose'); data.bay.at = place; save(data); if (data.timer.phase !== 'break') toast('Cleaning here next', 'spot') },
 }, still)
 let world = makeWorld()
@@ -74,8 +80,10 @@ const setSpeed = () => { world.speed = document.hasFocus() || data.speed === 30 
 setSpeed()
 addEventListener('focus', setSpeed); addEventListener('blur', () => setTimeout(setSpeed))
 const photos = makePhotos({ world: () => world, data, sound, still, city: here, cleared: () => data.bay.cleared.length, save: () => save(data), toast: (words) => toast(words), panel: (title, ...body) => panel(title, ...body) })
+const house = makeHouse({ world: () => world, data, sound, still, photos, save: () => save(data), toast: (words) => toast(words), did: (what) => did(what), pay: (n) => stroll.earn(n), radio: () => { world.walk.free(); openSound() }, mail: () => { world.walk.free(); void post.open() } })
+const post = makePost({ data, sound, still, city: here, portrait: () => world.portrait(), save: () => save(data), toast: (words) => toast(words), got: () => { did('card'); world.walk.house.post = false }, panel: (title, ...body) => panel(title, ...body) })
 const stroll = makeStroll({
-  world: () => world, data, sound, still, photos,
+  world: () => world, data, sound, still, photos, house: () => house,
   place: () => ({ city: here(), next: data.planet.healed < CITIES - 1 ? cityName(data.planet.healed + 1) : null, heal: heal(), cleared: data.bay.cleared.length, left: PIECES - data.bay.cleared.length, litter: data.litter.ids.length, mode: data.timer.phase === 'idle' ? 'idle' : data.timer.running ? data.timer.phase : 'paused', home: stroll.home(data.bay.cleared.length) }),
   changed: () => { shown = ''; draw() }, save: () => save(data), toast: (words) => toast(words), did,
 })
@@ -87,7 +95,7 @@ function raise(city: number) {
   fresh.setAttribute('aria-label', old.getAttribute('aria-label')!.replace(/^[^,]+/, cityName(city)))
   old.replaceWith(fresh)
   buildCity(city)
-  world = makeWorld()
+  world = makeWorld(); feasting = false; sound.party(false); house.fresh(); world.walk.house.post = data.unread
   world.healedCities = city; setSpeed()
 }
 
@@ -101,10 +109,10 @@ function toast(text: string, kind: 'home' | 'spot' | 'note' | 'quest' = 'note') 
 // ---- The top of the screen ----
 const fill = h('i'), counted = h('span', { class: 'counted' })
 const sign = h('div', { class: 'sign' }, h('b', {}, here()), h('div', { class: 'meter', role: 'progressbar', 'aria-label': 'Bay healed', 'aria-valuemin': 0, 'aria-valuemax': PIECES }, fill), counted)
-const round = (label: string, icon: typeof X, go: () => void, id?: string) => h('button', { class: 'round', id, 'aria-label': label, 'data-tip': label, onclick: () => { sound.click(); go() } }, svg(icon))
+const round = (label: string, icon: typeof X, go: () => void, id?: string) => h('button', { class: 'round', id, 'aria-label': label, 'data-tip': label, 'data-new': !data.opened.includes(label), onclick: (e: Event) => { if (!data.opened.includes(label)) { data.opened.push(label); save(data); (e.currentTarget as HTMLElement).removeAttribute('data-new') } sound.click(); go() } }, svg(icon)) // a red ! sits on it until its first click
 let inSpace = false
 const planet = round('See the planet', Globe, () => { if (stroll.on) stroll.leave(); inSpace = !inSpace; if (inSpace) { world.space(); did('space') } else world.home() })
-$('#top').append(sign, h('div', { class: 'tools' }, round('Walk around', stroll.icon, () => { inSpace = false; stroll.toggle() }, 'walk'), planet, round('Before and after', ChevronsLeftRight, compare), round('Launch pads', Layers, openPads), round('Journal', BookOpen, openJournal), round('Things to do', ScrollText, () => openScroll(), 'scroll'), round('Wildlife book', photos.icon, () => void photos.openBook()), round('Music and sound', Music, openSound), round('Settings', Settings, openSettings)))
+$('#top').append(sign, h('div', { class: 'tools' }, round('Walk around', stroll.icon, () => { inSpace = false; stroll.toggle() }, 'walk'), planet, round('Before and after', ChevronsLeftRight, compare), round('Launch pads', Layers, openPads), round('Journal', BookOpen, openJournal), round('Things to do', ScrollText, () => openScroll(), 'scroll'), round('Wildlife book', photos.icon, () => void photos.openBook(), 'book'), round('Music and sound', Music, openSound), round('Settings', Settings, openSettings)))
 const updates = makeUpdates({ toast: (words) => toast(words), click: () => sound.click(), before: () => save(data) })
 function refreshTop() {
   const n = data.bay.cleared.length
@@ -326,11 +334,12 @@ function openSettings() {
     speedRow(),
     updates.row(),
     h('div', { class: 'row' }, h('span', {}, 'Opening film', h('small', {}, data.timer.phase === 'idle' ? 'See how it all began' : 'You can watch it when your session ends')), h('button', { class: 'plain', disabled: data.timer.phase !== 'idle', onclick: () => { shut(); setTimeout(() => void film(), 200) } }, 'Watch again')),
-    h('div', { class: 'keys' }, h('h3', {}, 'Keys'), ...[['Space', 'Start or pause'], ['F', 'Walk around'], ['W A S D', 'Walk, once you are down there. Tap W twice to run'], ['Space', 'Jump, on foot'], ['Shift', 'Sneak, on foot'], ['T', 'Start or pause, on foot'], ['C', 'Camera, on foot. Scroll to zoom'], ['1 – 4', 'Use your seeds, on foot. Empty your bag in a trash can to get some'], ['Q', 'Things to do'], ['B', 'Wildlife book'], ['Arrows', 'Look around'], ['+  −', 'Zoom'], ['G', 'See the planet'], ['M', 'Music on or off'], ['Shift + drag', 'Move across the bay']].map(([k, v]) => h('p', {}, h('kbd', {}, k), v))))
+    h('div', { class: 'keys' }, h('h3', {}, 'Keys'), ...[['Space', 'Start or pause'], ['F', 'Walk around'], ['W A S D', 'Walk, once you are down there. Tap W twice to run'], ['Space', 'Jump, on foot'], ['Shift', 'Sneak, on foot'], ['T', 'Start or pause, on foot'], ['X', 'See yourself from behind, or look through your own eyes'], ['E', 'Get on or off a bike or boat, or go through your door'], ['C', 'Camera, on foot. Scroll to zoom'], ['1 – 4', 'Use your seeds, on foot. Empty your bag in a trash can to get some'], ['Q', 'Things to do'], ['B', 'Wildlife book'], ['Arrows', 'Look around'], ['+  −', 'Zoom'], ['G', 'See the planet'], ['M', 'Music on or off'], ['Shift + drag', 'Move across the bay']].map(([k, v]) => h('p', {}, h('kbd', {}, k), v))))
 }
 function openJournal() {
   const week = lastWeek(data.days, Date.now()), most = Math.max(MINUTE * 30, ...week.map((d) => d.ms)), total = Object.values(data.days).reduce((a, b) => a + b, 0), run = streak(data.days, Date.now()), n = data.bay.cleared.length, all = data.planet.healed * PIECES + n
   const stat = (v: string, l: string, c: string) => h('div', { class: 'stat', style: `--c:${c}` }, h('b', {}, v), l)
+  const mail = h('div'); void post.wall((c) => { shut(); setTimeout(() => void post.show(c), 220) }).then((w) => mail.replaceChildren(w))
   const { shut } = panel('Journal',
     h('div', { class: 'stats' }, stat(String(run), run === 1 ? 'day in a row' : 'days in a row', '#ff8f6b'), stat(duration(total), 'focused in all', '#ffc93c'), stat(String(n), 'junk cleared', '#8fce4e'), stat(String(data.planted), data.planted === 1 ? 'thing planted' : 'things planted', '#a78be0')),
     h('div', { class: 'week', role: 'img', 'aria-label': `Last 7 days: ${week.map((d) => `${new Date(d.t).toLocaleDateString('en', { weekday: 'long' })} ${duration(d.ms)}`).join(', ')}` }, ...week.map((d, i) => h('div', { class: i === 6 ? 'today' : '' }, h('span', {}, d.ms >= MINUTE ? duration(d.ms) : ''), h('i', { style: `height:${d.ms ? Math.max(5, (d.ms / most) * 84) : 3}px` }), new Date(d.t).toLocaleDateString('en', { weekday: 'short' })))),
@@ -340,6 +349,7 @@ function openJournal() {
     h('h3', {}, 'Who has come home'),
     h('div', { class: 'animals' }, ...RETURNS.map((r) => h('span', { class: n >= r.at ? 'here' : '' }, n >= r.at ? svg(Check) : null, n >= r.at ? r.name : `At ${r.at} pieces`))),
     h('button', { type: 'button', class: 'plain wide', onclick: () => { shut(); setTimeout(() => void photos.openBook(), 200) } }, svg(photos.icon), 'Open your wildlife book'),
+    h('h3', {}, 'Postcards'), mail,
     h('h3', {}, 'Sessions'),
     data.sessions.length ? h('ul', { class: 'sessions' }, ...data.sessions.slice(0, 40).map((s) => h('li', {}, h('span', {}, s.task || 'Focus', h('small', {}, new Date(s.at).toLocaleString('en', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))), h('b', {}, s.ms < MINUTE ? 'Under 1m' : duration(s.ms))))) : h('p', { class: 'none' }, 'Your first session will show up here.'))
 }
@@ -356,6 +366,37 @@ function openScroll() {
     ...CHAPTERS.map((c) => h('section', { class: 'chapter' }, h('h3', {}, c.name, h('small', {}, `${c.quests.filter((q) => data.quests.includes(q.id)).length}/${c.quests.length}`)), h('ul', {}, ...c.quests.map(row)))))
   d.classList.add('parchment')
 }
+/** On the first quiet moment of a new week, last week's postcard is made. */
+async function mailman() {
+  if (filming || inSpace || document.hidden || document.querySelector('dialog[open]') || !$('#compare').hidden || data.timer.phase !== 'idle' || summary) return
+  if (await post.check()) { world.walk.house.post = true; sound.home(); if (stroll.on) toast('A postcard is waiting in your mailbox', 'note'); else void post.open() }
+}
+setTimeout(() => { world.walk.house.post = data.unread; void mailman() }, 6000); setInterval(() => void mailman(), 20_000)
+/** Every fifty pieces the town throws a festival. It waits until you have finished focusing, and it stops the clock while you work. */
+const FESTIVAL = 10 * MINUTE
+const fiesta = h('div', { id: 'fiesta', role: 'status', hidden: true }, svg(PartyPopper), 'There’s a festival in the square', h('button', { onclick: () => { sound.click(); inSpace = false; stroll.enter(); world.toSquare() } }, 'Go there'))
+document.body.append(fiesta)
+let feasting = false
+function feast(on: boolean) {
+  if (feasting === on) return
+  feasting = on
+  const go = () => { world.festival(on); sound.party(on) }
+  if (!on || still() || document.hidden) go()
+  else { const f = h('div', { class: 'fade', 'aria-hidden': 'true' }); document.body.append(f); void f.offsetWidth; f.classList.add('on'); setTimeout(() => { if (feasting) go(); f.classList.remove('on'); setTimeout(() => f.remove(), 320) }, 320) }
+}
+let lastLook = Date.now()
+setInterval(() => {
+  const gone = Math.min(2000, Date.now() - lastLook), free = data.timer.phase !== 'focus' && !filming
+  lastLook = Date.now()
+  if (free && !feasting && !data.party.left && !summary && !inSpace && !document.hidden && !world.walk.house.in && !document.querySelector('dialog[open]') && $('#compare').hidden) {
+    const n = Math.floor(data.bay.cleared.length / 50) * 50, key = `${data.planet.healed}:${n}`
+    if (n && data.party.key !== key) { data.party = { key, left: FESTIVAL }; save(data) }
+  }
+  if (feasting) { data.party.left = Math.max(0, data.party.left - gone); if (Math.random() < 0.1) save(data) }
+  if (free && data.party.left && !inSpace && !world.walk.house.in) feast(true)
+  else if (!free || !data.party.left) { if (feasting && !data.party.left) toast('The festival is over. See you at the next one'); feast(false) }
+  fiesta.hidden = !feasting || inSpace || stroll.on
+}, 1000)
 /** Tells you about the quests you have just finished, one after the other. */
 const news: string[] = []
 let telling = 0
@@ -406,9 +447,9 @@ addEventListener('keydown', (e) => {
   if (filming || e.metaKey || e.ctrlKey || e.altKey || at.closest?.('input, dialog, webview') || !$('#compare').hidden) return
   if (stroll.on ? e.key.toLowerCase() === 't' : e.key === ' ' && !at.closest?.('button')) { e.preventDefault(); if (e.repeat) return; if (data.timer.phase === 'idle') begin(); else toggle() }
   else if (e.key === 'g') planet.click()
-  else if (e.key === 'f' && !e.repeat) { sound.click(); inSpace = false; stroll.toggle() }
-  else if (e.key === 'b' && !e.repeat) { sound.click(); void photos.openBook() }
-  else if (e.key === 'q' && !e.repeat) { sound.click(); openScroll() }
+  else if (e.key === 'f' && !e.repeat) $('#walk').click()
+  else if (e.key === 'b' && !e.repeat) $('#book').click()
+  else if (e.key === 'q' && !e.repeat) $('#scroll').click()
   else if (e.key === 'm') { data.music = data.music ? 0 : 0.6; sound.wake(); sound.set({ volume: data.music }); save(data); toast(data.music ? 'Music on' : 'Music off') }
   else if (world.key(e.key)) e.preventDefault()
 })

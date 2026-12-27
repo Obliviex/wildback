@@ -424,7 +424,8 @@ function terrace(b: Builder, y: number, w: number, d: number, wall: string, trim
 export type HouseLook = { wall: string; roof: string; trim: string; w: number; d: number; floors: number; flat: boolean; boards: boolean }
 export type Pot = (x: number, y: number, z: number, size: number, kind: 'bush' | 'tree' | 'flowers' | 'ivy', start: number) => void
 /** One house. `pot` marks a place where something will grow, measured from the house's own middle. */
-export function house(b: Builder, m: Matrix4, o: HouseLook, r: () => number, pot: Pot) {
+/** Says where along the front the door is, unless it is a shop. */
+export function house(b: Builder, m: Matrix4, o: HouseLook, r: () => number, pot: Pot): number | null {
   const { w, d, floors, wall, trim } = o, { big: s, small: f } = b.at(m, r() * 40), H = floors * 2.35 + 0.3, skin = o.boards ? 'wood' as const : 'plaster' as const
   const stone = pick(['#d9c3a0', '#cdb79a', '#e3cfae'], r()), ivy = r() < 0.55 ? (r() < 0.5 ? 1 : -1) : 0, shopping = r() < 0.38, tone = r()
   s.as(skin).box(wall, [0, H / 2 - 1, 0], [w, H + 2, d])
@@ -507,6 +508,7 @@ export function house(b: Builder, m: Matrix4, o: HouseLook, r: () => number, pot
     else f.as('plain').tube('#e6e2d8', [w * 0.28, H + rise * 0.7, -d * 0.2], 0.36, 0.1, 0.4, 14, [1.1, 0.5, 0]).box(LEAD, [w * 0.28, H + rise * 0.4, -d * 0.28], [0.05, 0.8, 0.05])
   }
   if (ivy) for (let i = 0; i < 8; i++) pot(ivy * (w / 2 + 0.05), 0.1 + (i / 8) * H * 0.88, (i / 8) * 1.4 - 1.5 + r() * 1.1, 0.34 + r() * 0.24, 'ivy', 0.4 + i * 0.04)
+  return shopping ? null : dx
 }
 
 // ---- Towers ----

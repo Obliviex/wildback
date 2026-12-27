@@ -168,20 +168,22 @@ export function makeFarCities() {
 
 export function makeSky() {
   const u = {
-    uUp: { value: new Vector3(0, 1, 0) }, uSun: { value: new Vector3() }, uSpace: { value: 0 }, uClear: { value: 0 },
+    uUp: { value: new Vector3(0, 1, 0) }, uSun: { value: new Vector3() }, uSpace: { value: 0 }, uClear: { value: 0 }, uDusk: { value: 0 },
   }
   const sky = new Mesh(new IcosahedronGeometry(1, 4), new ShaderMaterial({
     uniforms: u, side: BackSide, depthWrite: false, depthTest: false,
     vertexShader: 'varying vec3 vD; void main(){ vD = position; vec4 p = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.); gl_Position = p.xyww; }',
-    fragmentShader: `varying vec3 vD; uniform vec3 uUp, uSun; uniform float uSpace, uClear;
+    fragmentShader: `varying vec3 vD; uniform vec3 uUp, uSun; uniform float uSpace, uClear, uDusk;
       float h3(vec3 p){ return fract(sin(dot(p, vec3(127.1,311.7,74.7))) * 43758.5); }
       void main(){ vec3 d = normalize(vD); float e = dot(d, uUp);
         vec3 lo = mix(vec3(.44,.30,.19), vec3(.66,.89,.91), uClear), mid = mix(vec3(.36,.27,.20), vec3(.30,.68,.86), uClear), hi = mix(vec3(.19,.15,.13), vec3(.11,.45,.78), uClear);
         float mid1 = 1. - abs(uClear * 2. - 1.); lo = mix(lo, vec3(.88,.66,.38), mid1 * .75); mid = mix(mid, vec3(.55,.62,.62), mid1 * .7);
+        lo = mix(lo, vec3(.92,.42,.24), uDusk); mid = mix(mid, vec3(.36,.17,.33), uDusk); hi = mix(hi, vec3(.035,.045,.16), uDusk);
         vec3 c = mix(lo, mid, smoothstep(-.12, .15, e)); c = mix(c, hi, smoothstep(.2, .95, e));
         float s = max(dot(d, uSun), 0.); c += vec3(1.,.8,.5) * (pow(s, 7.) * .16 + pow(s, 420.) * mix(.35, 1.4, uClear));
         vec3 g = floor(d * 130.); float st = step(.9965, h3(g)) * smoothstep(.55, .1, length(fract(d * 130.) - .5));
         vec3 sp = mix(vec3(.004,.008,.024), vec3(.014,.012,.05), d.y * .5 + .5) + st * vec3(.8,.85,1.);
+        c += st * smoothstep(.12, .5, e) * uDusk * vec3(.75,.8,1.);
         gl_FragColor = vec4(mix(c, sp, uSpace), 1.);
         #include <colorspace_fragment>
       }`,

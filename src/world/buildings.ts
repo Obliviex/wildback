@@ -2,6 +2,7 @@
 import { BufferAttribute, BufferGeometry, CylinderGeometry, Group, IcosahedronGeometry, Matrix4, Mesh } from 'three'
 import { coast, height, rng, stand, streamX } from './globe.ts'
 import { material } from './heal.ts'
+import { BOARDS, FOOT, RAMP as RISE } from './pier.ts'
 import { BRIDGES, DECK, RAMP, type Bridge, CHURCH, FACTORY, HOUSES, LIGHTHOUSE, OBSTACLES, PIERS, PLAZA, RIG, RUIN, TOWERS, TURBINES, blocked, GIFT, nearPier, roadDistance, type Spot } from './layout.ts'
 import { plan } from './plan.ts'
 import { Shape } from './shape.ts'
@@ -20,9 +21,10 @@ export function makeTown() {
   BEDS.length = BENCHES.length = 0
   /** Where something will grow, measured from the middle of a building that has been turned. */
   const pots = (o: Spot, y: number, turn: number): Pot => (x, h, z, size, kind, start) => { BEDS.push({ ...beside(o, turn, x, z), h: y + h, size, kind, start }) }
+  const doors: (number | null)[] = []
   for (const o of HOUSES) {
     const r = rng(o.seed), y = lowest(o.x, o.z, 2), flat = r() < look.flat
-    house(town, stand(o.x, o.z, y, o.turn), { wall: pick(WALLS, r()), roof: pick(ROOFS, r()), trim: pick(TRIM, r()), w: o.w, d: o.d, floors: o.floors, flat, boards: look.flat < 0.1 }, r, pots(o, y, o.turn))
+    doors.push(house(town, stand(o.x, o.z, y, o.turn), { wall: pick(WALLS, r()), roof: pick(ROOFS, r()), trim: pick(TRIM, r()), w: o.w, d: o.d, floors: o.floors, flat, boards: look.flat < 0.1 }, r, pots(o, y, o.turn)))
   }
   for (const [n, t] of TOWERS.entries()) {
     const y = lowest(t.x, t.z, 3), r = rng(n + 300), turn = t.style === 'round' ? 0 : (r() - 0.5) * (t.style === 'steps' ? 0.6 : 0.3)
@@ -134,11 +136,14 @@ export function makeTown() {
   // rocks: pale stones in the grass, darker ledges at the waterline
   for (let i = 0, n = 0; i < 5000 && n < 230; i++) {
     const r = rng(i + 5000), shore = n % 3 === 0, x = (r() - 0.5) * 180, z = shore ? coast(x) + 1.6 - r() * 4 : (r() - 0.5) * 180, size = (shore ? 0.45 : 0.25) + r() * r() * (shore ? 1.6 : 1.1)
-    if (Math.hypot(x, z) > 104 || (!shore && coast(x) - z < 8) || roadDistance(x, z) < 2 + size || blocked(x, z, 0.6 + size) || nearPier(x, 3) || Math.abs(x - streamX(z)) < (shore ? 12 : 2.6) || Math.hypot(x - GIFT.x, z - GIFT.z) < 6 || (shore && Math.abs(x) < 30 && r() < 0.8)) continue
-    town.at(stand(x, z, height(x, z), r() * 6.3))
+    if (Math.hypot(x, z) > 104 || (!shore && coast(x) - z < 8) || roadDistance(x, z) < 2 + size || blocked(x, z, 0.6 + size) || nearPier(x, 3) || Math.abs(x - streamX(z)) < (shore ? 12 : 2.6) || Math.hypot(x - GIFT.x, z - GIFT.z) < 6 || Math.hypot(x - PLAZA.x, z - PLAZA.z) < 7.5 + size || (shore && Math.abs(x) < 30 && r() < 0.8)) continue
+    const way = r() * 6.3
+    town.at(stand(x, z, height(x, z), way))
+    if (!shore && size > 0.4) OBSTACLES.push({ x, z, r: size * 1.05 })
     if (!shore) s.add(boulder(i), r() < 0.6 ? '#d9ccb8' : '#b9aca4', [0, size * 0.15, 0], [size * 1.35, size * 0.75, size])
     else for (let k = 0; k < 4; k++) { // a huddle of worn blocks, dark and weedy where the sea reaches them, pale on top
       const a = k * 1.9 + r(), out = k ? size * (0.8 + r() * 0.5) : 0, q = size * (k ? 0.35 + r() * 0.4 : 0.95), at: [number, number, number] = [Math.cos(a) * out * 1.3, q * 0.12, Math.sin(a) * out], turn: [number, number, number] = [(r() - 0.5) * 0.35, r() * 6, (r() - 0.5) * 0.35]
+      if (q > 0.35) OBSTACLES.push({ x: x + at[0] * Math.cos(way) + at[2] * Math.sin(way), z: z - at[0] * Math.sin(way) + at[2] * Math.cos(way), r: q * 1.02 })
       s.add(boulder(i * 4 + k, 1), ['#a89a92', '#b8a99c', '#978b88'][(n + k) % 3], [at[0], at[1] + q * 0.16, at[2]], [q * 1.15, q * 0.72, q * 0.95], turn)
       s.add(boulder(i * 4 + k, 1), k % 2 ? '#5d5a4c' : '#6a5f59', at, [q * 1.24, q * 0.55, q * 1.04], turn)
     }
@@ -197,6 +202,10 @@ export function makeTown() {
   for (const [n, p] of PIERS.entries()) {
     town.at(stand(p.x, p.z, 0, 0))
     s.as('wood')
+    // a ramp up from the sand
+    const low = height(p.x, p.z + FOOT - RISE) + 0.03, tilt = Math.atan2(BOARDS - low, RISE), planks = 9, gap = RISE / planks
+    for (let k = 0; k < planks; k++) { const t = (k + 0.5) / planks; s.box(['#dcb27c', '#cfa36c', '#e6c08c', '#c4966a'][(k * 5) % 4], [((k * 5) % 3 - 1) * 0.03, low + (BOARDS - low) * t - 0.06, FOOT - RISE + (k + 0.5) * gap], [2.5 + ((k * 7) % 5) * 0.04, 0.1, gap * 0.94], [-tilt, 0, 0]) }
+    for (const px of [-0.95, 0.95]) s.box('#8f6444', [px, (low + BOARDS) / 2 - 0.2, FOOT - RISE / 2], [0.16, 0.2, Math.hypot(RISE, BOARDS - low)], [-tilt, 0, 0])
     const board = ['#dcb27c', '#cfa36c', '#e6c08c', '#c4966a']
     for (let k = 0; k < 40; k++) s.box(board[(k * 7 + (k >> 2)) % 4], [((k * 5) % 3 - 1) * 0.03, 0.98 + ((k * 3) % 4) * 0.008, -5.3 + k * 0.42], [2.6 + ((k * 7) % 5) * 0.04, 0.12, 0.385])
     for (let k = 0; k < 10; k++) s.box(board[(k * 3) % 4], [0, 0.98, 11.25 + k * 0.42], [6 + ((k * 7) % 3) * 0.05, 0.12, 0.385])
@@ -300,7 +309,7 @@ export function makeTown() {
     const m = place(boat(c).add(sail(), i % 2 ? '#fffaf0' : c, [0.02, 1.2, 0.2]).add(sail(), '#fffaf0', [-0.02, 1.2, 0.5], [1, 0.8, -0.6]), x, z, 0, i * 1.7, 0.65)
     return { m, x, z, turn: i * 1.7 }
   })
-  return { group, stacks, turbines, wheels, rig, derrick: derrickMesh, boats }
+  return { doors, group, stacks, turbines, wheels, rig, derrick: derrickMesh, boats }
 }
 function bridge(b: Builder, deck: Bridge) {
   const { big: s, small: f } = b, n = deck.length - 1, last = deck[n]

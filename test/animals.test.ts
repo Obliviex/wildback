@@ -59,6 +59,7 @@ for (const city of [0, 36, 47, 101]) test(`animals in city ${city} never walk th
         })
       })
     }
+    for (const f of life.flocks) if (f.young) for (const b of f.list) { const far = Math.hypot(b.mum!.x - b.x, b.mum!.z - b.z); if (far > 7) wrong.set(`${city} a young ${f.kind} is ${far.toFixed(0)} away from its mother`, 1) }
     for (const kind of Object.keys(LAND) as Species[]) if (!(gone[kind]! > 1)) wrong.set(`${city} ${kind} never moves`, 1)
   }
   assert.deepEqual([...wrong], [])

@@ -160,6 +160,22 @@ export function makePhotos(o: Needs) {
   }
   addEventListener('resize', look)
   return {
+    /** Lets you choose one of your photos, or none. */
+    async pick(title: string, now: number): Promise<number | null> {
+      let photos: Photo[] = []
+      try { photos = await all() } catch { /* an empty list says it */ }
+      if (document.querySelector('dialog[open]')) return null
+      return new Promise((yes) => {
+        const done = (id: number | null) => { answer = id; shut() }
+        let answer: number | null = null
+        const { d, shut } = o.panel(title, h('p', { class: 'lead' }, photos.length ? 'Click the one you want to hang here.' : 'You have no photos yet. Outside, press C for your camera and click to take one.'),
+          h('div', { class: 'wall' }, ...photos.map((p) => h('button', { class: `thumb ${p.id === now ? 'on' : ''}`, 'aria-label': `${p.kind ? PAGES[p.kind].name : 'A view'}, ${p.city}`, onclick: () => { o.sound.click(); done(p.id) } }, h('img', { src: src(p), alt: '', loading: 'lazy' })))),
+          now ? h('button', { class: 'plain wide', onclick: () => { o.sound.click(); done(0) } }, 'Take the photo down') : null)
+        d.classList.add('wide-panel'); d.addEventListener('close', () => yes(answer), { once: true })
+      })
+    },
+    /** The picture itself, ready to be drawn. */
+    async picture(id: number) { try { const p = (await all()).find((p) => p.id === id); return p ? await createImageBitmap(p.picture, { imageOrientation: 'flipY' }) : null } catch { return null } },
     icon: BookImage, raise, look, shoot, openBook,
     /** What sits on the screen while you walk. */
     parts: [finder, prints],

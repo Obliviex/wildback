@@ -31,7 +31,7 @@ test('animals come for food without walking through anything, and go home again'
   const life = makeCreatures(), eye = { position: new Vector3(0, 1e6, 0), quaternion: new Quaternion() }, rabbits = life.flocks.find((f) => f.kind === 'rabbit')!, dt = 1 / 20
   const run = (s: number, each = () => {}) => { for (let i = 0; i < s / dt; i++) { uniforms.uTime.value += dt; life.step(dt, 200, null, eye); each() } }
   run(5)
-  const at = { x: rabbits.list[0].x + 2, z: rabbits.list[0].z + 1 }, asked = life.invite(at, 75), guests = life.flocks.flatMap((f) => f.list.map((b) => ({ b, f }))).filter(({ b }) => b.lure)
+  const at = { x: rabbits.list[0].x + 2, z: rabbits.list[0].z + 1 }, asked = life.invite(at, 75), guests = life.flocks.flatMap((f) => f.list.map((b) => ({ b, f }))).filter(({ b }) => b.lure?.food)
   assert.ok(asked >= 3 && guests.length === asked, `${asked}`)
   const ate = new Set<object>(); let jump = 0; const was = guests.map(({ b }) => [b.x, b.z])
   run(60, () => guests.forEach(({ b }, i) => { jump = Math.max(jump, Math.hypot(b.x - was[i][0], b.z - was[i][1])); was[i] = [b.x, b.z]; assert.ok(!L.blocked(b.x, b.z, 0)); if (b.feed > 0.9 && Math.hypot(b.x - at.x, b.z - at.z) < 2) ate.add(b) }))

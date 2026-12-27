@@ -1,4 +1,5 @@
 // What the app remembers, kept on this Mac only.
+import { plainDecor, type Decor } from './decor.ts'
 import type { Deed } from './quests.ts'
 import { MINUTE, idle, type TimerState } from './timer.ts'
 import type { Entry } from './wildlife.ts'
@@ -33,6 +34,16 @@ export type Data = {
   errand: { key: string; id: number; i: number; from: number; name: string } | null; helped: string[]
   /** The scroll: things you have done at least once, the quests crossed off so far, and how much trash you brought up from the sea floor. */
   deeds: Partial<Record<Deed, true>>; quests: string[]; sunk: number
+  /** Whether you see yourself from behind while you walk. */
+  outside: boolean
+  /** Your house, how many shells of each kind you have, and which ones you picked up today. */
+  home: Decor; shells: number[]; beach: { day: string; ids: number[] }
+  /** Animals that came home, and when. Then the last week that got its postcard, and whether one is waiting in the mailbox. */
+  came: { name: string; at: number }[]; posted: string; unread: boolean
+  /** The last festival: which city and how many pieces it was for, and how much of it is left. */
+  party: { key: string; left: number }
+  /** The buttons at the top you have clicked at least once. */
+  opened: string[]
   days: Record<string, number>
   sessions: Session[]
   pads: Pad[]
@@ -41,7 +52,7 @@ export type Data = {
 }
 const KEY = 'wildback'
 const fresh = (): Data => ({
-  version: 1, focus: 25, rest: 5, task: '', pad: '', music: 0.6, sounds: true, calm: null, autoBreak: false, speed: 60, song: 'marisol', repeat: false,
+  version: 1, focus: 25, rest: 5, task: '', pad: '', music: 0.6, sounds: true, calm: null, autoBreak: false, speed: 60, song: 'marisol', repeat: false, outside: false, came: [], posted: '', unread: false, party: { key: '', left: 0 }, opened: [], home: plainDecor(), shells: [0, 0, 0, 0, 0, 0], beach: { day: '', ids: [] },
   bay: { ms: 0, cleared: [] }, planet: { healed: 0 }, litter: { city: 0, ids: [], total: 0, v: LITTER }, book: {}, seeds: 3, scraps: 0, garden: {}, planted: 0, errand: null, helped: [], deeds: {}, quests: [], sunk: 0, days: {}, sessions: [], timer: idle(), seen: false,
   pads: [
     { id: 'school', name: 'School', color: '#ffc93c', sites: [{ name: 'Google Docs', url: 'https://docs.google.com' }, { name: 'Wikipedia', url: 'https://www.wikipedia.org' }], apps: [] },

@@ -3,14 +3,14 @@ import { Color, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Quatern
 import { BENCHES } from './buildings.ts'
 import { clamp, coast, mix, rng, stand, toWorld } from './globe.ts'
 import { ARM, EYE, HEAD, LEG, MOUTH, REACH, SKIRT, TORSO, strideOf, personShadow, personSkin, skin } from './body.ts'
-import { healAt, inView, material } from './heal.ts'
-import { JUNK, MEET, OBSTACLES, PLAZA, ROADS, type Spot } from './layout.ts'
+import { healAt, inView, material, uniforms } from './heal.ts'
+import { blocked, JUNK, MEET, OBSTACLES, PLAZA, ROADS, type Spot } from './layout.ts'
 import { bend, ground, obstacles } from './walk.ts'
 import { Shape } from './shape.ts'
 import type { Feel } from '../talk.ts'
 
 /** Gestures, by the numbers body.ts knows them by. */
-const ACT: Record<Feel | 'stretch' | 'scratch' | 'watch' | 'bend', number> = { talk: 0, think: 1, hips: 2, shrug: 3, heart: 4, point: 5, stretch: 6, scratch: 7, watch: 8, laugh: 9, cross: 10, clap: 11, bend: 12 }
+const ACT: Record<Feel | 'stretch' | 'scratch' | 'watch' | 'bend' | 'hold', number> = { talk: 0, think: 1, hips: 2, shrug: 3, heart: 4, point: 5, stretch: 6, scratch: 7, watch: 8, laugh: 9, cross: 10, clap: 11, bend: 12, hold: 16 }
 const IDLE = [ACT.hips, ACT.scratch, ACT.watch, ACT.stretch, ACT.cross, ACT.think, ACT.hips, ACT.cross], SEATED = [ACT.think, ACT.scratch, ACT.watch, ACT.stretch], TELLING = [ACT.shrug, ACT.point, ACT.heart, ACT.hips, ACT.laugh, ACT.think], HEARING = [ACT.cross, ACT.hips, ACT.think, ACT.laugh], GLAD = [ACT.clap, ACT.laugh, ACT.hips]
 
 const SHIRTS = ['#e2574c', '#f3b63f', '#3f8fa8', '#f0855d', '#7b6bb0', '#5d8a5a', '#f4ead6', '#d9688a', '#4f6fa8'], SKIN = ['#e3a67c', '#b9744c', '#8a5539', '#f0bf98', '#6b4230', '#cf8f63'], HAIR = ['#33262a', '#6d4230', '#c98d45', '#cfc7c0', '#4a2f28', '#a5502f'], LOWER = ['#3f5f9a', '#c9a878', '#5b4a5c', '#e8dcc4', '#4f6b58']
@@ -91,7 +91,7 @@ type Who = {
   y: number
   x: number; z: number; turn: number; face: number; road: Spot[]; leg: number; dir: number; tx: number; tz: number; speed: number; size: number; seed: number
   phase: number; walk: number; talk: number; sit: number; wave: number; hop: number; shown: number
-  state: 'walk' | 'rest' | 'talk' | 'sit'; left: number; friends: Who[]; voice: number; shy: number; skip: boolean; lane: number; stuck: number; goal: number; via: 0 | 1 | 2
+  state: 'walk' | 'rest' | 'talk' | 'sit' | 'dance'; /** Their part in the dance: in the ring, half of a pair, or clapping along. */ part: { kind: 'ring' | 'pair' | 'clap'; a: number; x: number; z: number; mate?: Who } | null; left: number; friends: Who[]; voice: number; shy: number; skip: boolean; lane: number; stuck: number; goal: number; via: 0 | 1 | 2
   host: Spot | null; speech: number; quiet: boolean; look: number; held: number; bye: Spot | null; skips: number; spell: number
 }
 
@@ -108,12 +108,13 @@ export function makePeople() {
   })
   /** Animals on the ground, put here by creatures.ts: people walk round them. `long` is half of one's length. */
   const animals: { at: Spot & { shown: number }; long: number }[] = []
+  const RING = 3.25, dance = { on: false, a: 0, way: 1, pace: 0, left: 9, wait: 0 }
   let guest: Spot | null = null // whoever is walking about in first person
   for (let n = 0; n < KINDS * EACH; n++) {
     const road = ROADS[Math.floor(rand() * ROADS.length)], leg = Math.floor(rand() * (road.length - 1)), t = rand(), kid = n % 7 === 3
     const w: Who = { id: n, act: 0, into: 0, hold: 0, rest: 1 + ((n * 0.618) % 1) * 9, feel: 'talk', pivot: 0, lean: 0, nod: 0,
       x: mix(road[leg].x, road[leg + 1].x, t), z: mix(road[leg].z, road[leg + 1].z, t), turn: 0, face: 0, road, leg, dir: 1, tx: 0, tz: 0, speed: kid ? 0.68 : 0.75 + rand() * 0.25, size: kid ? 0.47 : 0.69 + rand() * 0.05, seed: rand(),
-      phase: rand() * 6, walk: 0, talk: 0, sit: 0, wave: 0, hop: 0, shown: 1, state: 'walk', left: 0, friends: [], voice: 0, shy: rand() * 20, skip: kid, lane: (0.2 + rand() * 0.75) * (rand() < 0.5 ? -1 : 1), stuck: 0, goal: 1e9, via: 0, host: null, speech: 0, quiet: false, look: 0, held: 0, bye: null, y: 0, skips: 0, spell: rand() * 6 - 2,
+      phase: rand() * 6, walk: 0, talk: 0, sit: 0, wave: 0, hop: 0, shown: 1, state: 'walk', part: null, left: 0, friends: [], voice: 0, shy: rand() * 20, skip: kid, lane: (0.2 + rand() * 0.75) * (rand() < 0.5 ? -1 : 1), stuck: 0, goal: 1e9, via: 0, host: null, speech: 0, quiet: false, look: 0, held: 0, bye: null, y: 0, skips: 0, spell: rand() * 6 - 2,
     }
     everyone.push(w)
     for (let k = 0; k < 200 && !(solid.free(w.x, w.z, ROOM) && !crowded(w, w.x, w.z)); k++) {
@@ -166,7 +167,7 @@ export function makePeople() {
   function aim(w: Who) {
     const to = w.road[w.dir > 0 ? w.leg + 1 : w.leg], from = w.road[w.dir > 0 ? w.leg : w.leg + 1], dx = to.x - from.x, dz = to.z - from.z, l = Math.hypot(dx, dz) || 1
     w.tx = to.x - (dz / l) * w.lane * w.dir; w.tz = to.z + (dx / l) * w.lane * w.dir
-    if (Math.hypot(to.x - PLAZA.x, to.z - PLAZA.z) < 1) { w.tx = PLAZA.x + Math.cos(w.seed * 44) * 3.6; w.tz = PLAZA.z + Math.sin(w.seed * 44) * 3.6 }
+    if (Math.hypot(to.x - PLAZA.x, to.z - PLAZA.z) < 1) { const r = dance.on ? 7 : 3.6; w.tx = PLAZA.x + Math.cos(w.seed * 44) * r; w.tz = PLAZA.z + Math.sin(w.seed * 44) * r }
     way.x = w.tx; way.z = w.tz; solid.clear(way, 0.3)
     for (let k = 0; k < 12 && !solid.free(way.x, way.z, 0.1); k++) { way.x = mix(way.x, from.x, 0.12); way.z = mix(way.z, from.z, 0.12) } // a street that ends in the water
     w.tx = way.x; w.tz = way.z
@@ -195,6 +196,58 @@ export function makePeople() {
   function chat(set: Who[], time: number) {
     const cx = set.reduce((s, w) => s + w.x, 0) / set.length, cz = set.reduce((s, w) => s + w.z, 0) / set.length
     set.forEach((w, i) => { w.state = 'talk'; w.left = time; w.friends = set; w.face = Math.atan2(cx - w.x, cz - w.z); w.voice = i === 0 ? 2 + Math.random() * 2 : 0 })
+  }
+
+  // ---- The festival: a ring round the fountain, pairs turning beside it, and everybody else clapping along ----
+  function party(on: boolean) {
+    if (dance.on === on) return
+    dance.on = on
+    if (!on) { for (const w of everyone) if (w.part) { w.part = null; w.state = 'walk'; join(w); w.shy = 8 + Math.random() * 20; w.hold = 0 } return }
+    const free = everyone.filter((w) => !w.host && w.state !== 'sit'), near = (w: Who) => Math.hypot(w.x - PLAZA.x, w.z - PLAZA.z)
+    free.sort((a, b) => near(a) - near(b)) // whoever is close by comes first, so nobody is left standing in the way
+    const take = (kind: 'ring' | 'pair' | 'clap', a: number, x: number, z: number) => { const w = free.shift(); if (w) { for (const o of w.friends) if (o !== w && o.state === 'talk') { o.state = 'walk'; o.friends = []; o.voice = 0; join(o) } Object.assign(w, { state: 'dance', part: { kind, a, x, z }, friends: [], voice: 0, wave: 0, hold: 0, into: 0, x, z, skips: 0, walk: 0, pivot: 0, turn: Math.atan2(PLAZA.x - x, PLAZA.z - z) }); w.y = ground(x, z) } }
+    for (let i = 0; i < 12; i++) { const a = (i / 12) * 6.28318; take('ring', a, PLAZA.x + Math.cos(a) * RING, PLAZA.z + Math.sin(a) * RING) }
+    const spots: Spot[] = [], open = (x: number, z: number, r: number) => solid.free(x, z, r) && !blocked(x, z, 0.1) && spots.every((o) => Math.hypot(o.x - x, o.z - z) > r + 0.55) && animals.every(({ at, long }) => !at.shown || Math.hypot(at.x - x, at.z - z) > long + r) && everyone.every((o) => (!o.part && free.includes(o)) || Math.hypot(o.x - x, o.z - z) > r + 0.4)
+    for (const [many, room, kind] of [[3, 0.8, 'pair'], [11, 0.3, 'clap']] as const) for (let i = 0, k = 0; i < many && k < 90; k++) {
+      const a = k * 2.39996 + (kind === 'pair' ? 0.4 : 0), r = kind === 'pair' ? 5.2 + (k % 4) * 0.35 : 5 + (k % 7) * 0.4, x = PLAZA.x + Math.cos(a) * r, z = PLAZA.z + Math.sin(a) * r
+      if (!open(x, z, room)) continue
+      i++; spots.push({ x, z })
+      if (kind === 'clap') take('clap', 0, x, z)
+      else { const two: Who[] = []; for (const h of [0, Math.PI]) { take('pair', h, x + Math.cos(h) * 0.37, z + Math.sin(h) * 0.37); const w = everyone.find((o) => o.part?.a === h && o.part.kind === 'pair' && Math.hypot(o.x - x, o.z - z) < 0.5); if (w) { w.part!.x = x; w.part!.z = z; two.push(w) } } if (two[1]) { two[0].part!.mate = two[1]; two[1].part!.mate = two[0] } }
+    }
+  }
+  function conduct(dt: number) {
+    const ring = everyone.filter((w) => w.part?.kind === 'ring')
+    dance.left -= dt
+    if (dance.left < -2.8) { dance.left = 8 + Math.random() * 3; dance.way = -dance.way }
+    // the ring waits for anybody who is talking to you, or standing in the way
+    const step = 1.15 / RING, held = ring.some((w) => { if (w.host || w.wave > 0) return true; const a = w.part!.a + dance.a + dance.way * 0.16, x = PLAZA.x + Math.cos(a) * RING, z = PLAZA.z + Math.sin(a) * RING, by = (o: Spot) => Math.hypot(o.x - x, o.z - z) < 0.5; return (!!guest && by(guest)) || everyone.some((o) => !o.part && by(o)) })
+    dance.wait = held ? dance.wait + dt : 0
+    if (dance.wait > 1.6 && !ring.some((w) => w.host)) { dance.wait = 0; dance.way = -dance.way }
+    dance.pace += ((held || dance.left < 0 ? 0 : 1) - dance.pace) * Math.min(1, dt * (held ? 14 : 4)); if (dance.pace < 0.01) dance.pace = 0
+    if (held) dance.pace = Math.min(dance.pace, 0.02)
+    dance.a += dance.way * step * dance.pace * dt
+  }
+  function dancing(w: Who, dt: number) {
+    const p = w.part!
+    let act = 0
+    if (p.kind === 'ring') {
+      const a = p.a + dance.a, going = dance.pace > 0.15
+      w.x = PLAZA.x + Math.cos(a) * RING; w.z = PLAZA.z + Math.sin(a) * RING
+      turnTo(w, going ? Math.atan2(-Math.sin(a) * dance.way, Math.cos(a) * dance.way) : Math.atan2(PLAZA.x - w.x, PLAZA.z - w.z), dt * 7)
+      const was = Math.floor(w.phase / Math.PI)
+      w.walk = dance.pace; w.skips = dance.pace; w.phase += ((1.15 * dance.pace * dt) / w.size / strideOf(REACH, w.skips)) * 6.28318
+      if (w.skips > 0.6 && Math.floor(w.phase / Math.PI) !== was) puff(w)
+      act = going ? 0 : ACT.clap
+    } else if (p.kind === 'pair') { // round each other, one way and then the other
+      const open = !everyone.some((o) => !o.part && Math.abs(o.x - p.x) < 0.9 && Math.hypot(o.x - p.x, o.z - p.z) < 0.9) && !(guest && Math.hypot(guest.x - p.x, guest.z - p.z) < 0.85) // they wait for whoever has to get by
+      const s = open && p.mate && !p.mate.host && p.mate.wave <= 0 ? Math.sin(uniforms.uTime.value * 0.42 + p.x) : 0, a = (p.a += Math.sign(s) * Math.min(1, Math.abs(s) * 3) * 1.5 * dt)
+      w.x = p.x + Math.cos(a) * 0.37; w.z = p.z + Math.sin(a) * 0.37; w.turn = Math.atan2(p.x - w.x, p.z - w.z)
+      w.walk = 0; w.pivot += (Math.min(1, Math.abs(s) * 3) - w.pivot) * Math.min(1, dt * 6); w.phase += dt * 8 * w.pivot; act = p.mate?.host ? ACT.hips : ACT.hold
+    } else { turnTo(w, Math.atan2(PLAZA.x - w.x, PLAZA.z - w.z), dt * 3); w.walk = 0; act = Math.sin(uniforms.uTime.value * 0.35 + w.seed * 40) > -0.55 ? ACT.clap : ACT.laugh; w.pivot += (0.35 - w.pivot) * dt; w.phase += dt * 5 }
+    if (act !== w.act && w.into > 0.05) w.into = Math.max(0, w.into - dt * 5)
+    else { w.act = act; w.into += ((act ? 1 : 0) - w.into) * Math.min(1, dt * 5) }
+    w.nod += ((p.kind === 'clap' ? 1 : 0) - w.nod) * Math.min(1, dt * 3); w.lean *= 1 - Math.min(1, dt * 4); w.hold = 0
   }
 
   /** Stops someone for a word: they finish their step, face you and wave. */
@@ -255,12 +308,14 @@ export function makePeople() {
   }
   function step(dt: number, eye: { position: Vector3; quaternion: Quaternion }, visitor: Spot | null = null) {
     guest = visitor
+    if (dance.on) conduct(dt)
     let said = 0
     const used = new Array(KINDS).fill(0)
     everyone.forEach((w, n) => {
       let go = 0
       const was = w.turn
       w.hop = Math.max(0, w.hop - dt * 1.7)
+      if (w.hop > 0.9 && w.part) w.hop = 0.89
       if (w.hop > 0.9) { w.wave = 2.4; w.hop = 0.89; w.bye = null }
       w.wave = Math.max(0, w.wave - dt)
       const heal = healAt(w.x, w.z)
@@ -275,7 +330,8 @@ export function makePeople() {
       } else if (w.wave > 0) { // they stop, turn to you and wave
         const [ex, ez] = [eye.position.x, eye.position.z]
         if (w.state !== 'sit') turnTo(w, Math.atan2(ex - w.x, ez - w.z), dt * 6)
-      } else if (w.state === 'walk') {
+      } else if (w.part) dancing(w, dt)
+      else if (w.state === 'walk') {
         const dx = w.tx - w.x, dz = w.tz - w.z, d = Math.hypot(dx, dz)
         if (d < w.goal - 0.05) { w.goal = d; w.stuck = 0 } else w.stuck += dt
         if (d < 0.4) {
@@ -335,14 +391,16 @@ export function makePeople() {
         if (w.left <= 0) { join(w); w.state = 'walk'; w.shy = 15 + Math.random() * 25; w.voice = 0; if (Math.random() < 0.5) w.wave = 1.1; w.friends = [] }
       } else if (w.state === 'rest') { w.left -= dt; if (w.left <= 0) w.state = 'walk' }
       const want = go
-      if (w.skip) { // children skip for a while, walk for a while, and skip more the better things are
+      if (w.part && (you || w.wave > 0)) w.skips = Math.max(0, w.skips - dt * 5)
+      if (w.skip && !w.part) { // children skip for a while, walk for a while, and skip more the better things are
         w.spell -= dt
         if (w.spell < -4) w.spell = 3 + Math.random() * 5 * (0.4 + heal)
         w.skips += ((go && w.spell > 0 && w.walk > 0.6 ? 1 : 0) - w.skips) * Math.min(1, dt * 5)
         if (w.skips < 0.01) w.skips = 0
       }
-      w.walk += (want - w.walk) * Math.min(1, dt * 4)
-      if (w.state !== 'sit' && w.walk > 0.02) { // sets off and slows down in step, so feet never slide
+      const own = w.part && !you && w.wave <= 0 // the dance has its own steps
+      if (!own) w.walk += (want - w.walk) * Math.min(1, dt * 4)
+      if (w.state !== 'sit' && !w.part && w.walk > 0.02) { // sets off and slows down in step, so feet never slide
         const by = mix(w.speed * mix(1.12, 1, heal), 1.2, w.skips) * dt, half = Math.floor(w.phase / Math.PI)
         if (shift(w, Math.sin(w.turn) * by * w.walk, Math.cos(w.turn) * by * w.walk)) w.phase += (by / w.size / strideOf(REACH, w.skips)) * 6.28318
         else w.walk *= 0.5
@@ -351,7 +409,7 @@ export function makePeople() {
       w.talk += ((w.speech > 0 || (w.state === 'talk' && w.voice > 0) ? 1 : 0) - w.talk) * Math.min(1, dt * 7)
       w.held += ((you ? 1 : 0) - w.held) * Math.min(1, dt * 5)
       if (w.quiet && !w.host && !w.speech && w.talk < 0.1) w.quiet = false
-      gesture(w, dt, !!you, heal, by(was, w.turn))
+      if (!own) gesture(w, dt, !!you, heal, by(was, w.turn))
       const { mesh, step, mood, way: ways } = meshes[n % KINDS], y = (w.y += clamp(ground(w.x, w.z) - w.y, -dt * 2.6, dt * 2.6)) + 0.02
       if (!inView(toWorld(w.x, w.z, y, p), 2)) return
       const i = used[n % KINDS]++
@@ -376,5 +434,5 @@ export function makePeople() {
     bubbles.instanceMatrix.needsUpdate = true
     for (const [k, o] of meshes.entries()) { o.mesh.count = used[k]; o.mesh.instanceMatrix.needsUpdate = true; o.step.needsUpdate = true; o.mood.needsUpdate = true; o.way.needsUpdate = true }
   }
-  return { group, step, everyone, animals, hail, speak, bye, meshes: meshes.map((o) => o.mesh), kinds: KINDS }
+  return { group, step, party, everyone, animals, hail, speak, bye, meshes: meshes.map((o) => o.mesh), kinds: KINDS }
 }

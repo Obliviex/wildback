@@ -58,7 +58,7 @@ const DUTY = 0.62, SKIP = 0.3
 export const strideOf = (reach: number, skipping = 0) => (reach * 2) / (DUTY + (SKIP - DUTY) * skipping)
 
 const COMMON = /* glsl */ `
-float gSkip, gDuty; // how much of a skip this step is
+float gSkip, gDuty, gRide = 0., gSwim = 0.; // how much of a skip this step is, and whether this body rides a bike or swims
 vec3 swing(vec3 p, float y, float z, float a){ float c = cos(a), s = sin(a); vec2 q = p.yz - vec2(y, z); return vec3(p.x, y + q.x * c + q.y * s, z - q.x * s + q.y * c); }
 vec3 spin(vec3 p, float z, float a){ float c = cos(a), s = sin(a), q = p.z - z; return vec3(p.x * c + q * s, p.y, z + q * c - p.x * s); }
 // where a foot is: x ahead (-1 to 1), y how high (0 to 1), z how far through its lift
@@ -84,6 +84,11 @@ vec3 leg(vec3 p, float side, float turns, float walk, float sit, float drop, flo
   az += max(0., -pitch) * .05;
   float l1 = HIP - KNEE, l2 = KNEE - ANKLE, down = HIP - ay, d = clamp(length(vec2(down, az)), .2, l1 + l2 - .002);
   float a1 = atan(az, down) + acos(clamp((l1 * l1 + d * d - l2 * l2) / (2. * l1 * d), -1., 1.)), a2 = -(3.14159 - acos(clamp((l1 * l1 + l2 * l2 - d * d) / (2. * l1 * l2), -1., 1.)));
+  if (gRide > 0.) { // feet go round with the pedals
+    float c = turns * 6.28318; vec2 e = vec2(HIP - (ANKLE + .165 + side * .144 * cos(c)), .2 + side * .144 * sin(c)); float far = clamp(length(e), .2, l1 + l2 - .002);
+    a1 = atan(e.y, e.x) + acos(clamp((l1 * l1 + far * far - l2 * l2) / (2. * l1 * far), -1., 1.)); a2 = -(3.14159 - acos(clamp((l1 * l1 + l2 * l2 - far * far) / (2. * l1 * l2), -1., 1.))); pitch = -.12;
+  }
+  if (gSwim > 0.) { float c = uTime * 7. + side * 1.5708; a1 = .06 + .3 * sin(c); a2 = -.3 - .24 * sin(c - 1.1); pitch = -.95; } // legs kick from the hip and the feet are stretched out
   a1 = mix(a1, 1.48, sit); a2 = mix(a2, -1.42 + sin(uTime * 1.1 + idle + side) * .06, sit); pitch *= 1. - sit;
   p = swing(p, ANKLE, 0., (pitch - a1 - a2) * smoothstep(.15, .08, p.y));
   p = swing(p, KNEE, 0., a2 * smoothstep(KNEE + .075, KNEE - .075, p.y));
@@ -104,14 +109,18 @@ void held(int act, float side, float t, inout vec4 arm, inout float fold, inout 
   else if (act == 10) { arm = r ? vec4(.26, 1.46, .02, 1.12) : vec4(.14, 1.6, .02, 1.12); } // arms crossed
   else if (act == 11) { float c = .5 + .5 * sin(t * 15.); arm = vec4(.62, 1.12, .06, .22 + .30 * c); } // clapping
   else if (act == 12) { arm = vec4(.5, .3, .05, .1); }
+  else if (act == 13) { float c = fract(t / 6.28318), out1 = smoothstep(.12, .5, c), in1 = smoothstep(.5, .72, c), on1 = smoothstep(.72, 1., c); arm = vec4(mix(mix(2.95, 1.75, out1), 2.95, on1), .06 + 1.9 * in1 * (1. - on1), .06 + 1.05 * out1 * (1. - in1), .25 * in1 * (1. - on1)); } // arms reach ahead, sweep wide, fold in and shoot forward
+  else if (act == 14) arm = vec4(.42, .86, .24, 0.); // hands on the handlebars
+  else if (act == 16) arm = vec4(1.12 + .05 * sin(t * 4.), .46, .16, .05); // holding both your hands
   else on = 0.;
 }
 vec3 pose(vec3 p){
   int act = int(aWay.x + .5); float doing = smoothstep(0., 1., aWay.y), manner = fract(aStep.w * 7.31), manner2 = fract(aStep.w * 13.7); // everyone carries themselves a little differently
   float part = aLimb.x, side = aLimb.y, walk = min(aStep.y, 1.), talk = aStep.z, seed = fract(aStep.w) * 30., kid = step(1., aStep.w), sit = aMood.x, wave = aMood.y, t = uTime;
+  gRide = act == 14 ? 1. : 0.; gSwim = act == 13 ? 1. : 0.; float runs = act == 15 ? doing : 0.;
   gSkip = max(aStep.y - 1., 0.); gDuty = mix(${DUTY.toFixed(2)}, ${SKIP.toFixed(2)}, gSkip);
   float turns = aStep.x / 6.28318, air = -cos((aStep.x - ${(SKIP * Math.PI).toFixed(3)}) * 2.) * gSkip, // 1 at the top of each leap
-     still = 1. - walk, stand = still * (1. - sit), beat = aStep.x - ${(0.31 * Math.PI * 2).toFixed(3)};
+     still = 1. - walk, stand = still * (1. - sit) * (1. - gRide) * (1. - gSwim), beat = aStep.x - ${(0.31 * Math.PI * 2).toFixed(3)};
   float drop = walk * (.024 - .021 * cos(beat * 2.)) * (1. - gSkip) + .015 * gSkip - .07 * air, hips = -cos(aStep.x) * .1 * walk;
   if (part == ${LEG}.) p = leg(p, side, turns, walk, sit, drop, seed);
   else if (part == ${SKIRT}.) { // cloth hangs between the two thighs
@@ -131,9 +140,10 @@ vec3 pose(vec3 p){
       float g = t * .85 + seed + side * .37, n = floor(g), to = smoothstep(0., .3, fract(g)); to += sin(to * 3.14159) * .12;
       vec2 was = fract(sin(vec2(n - 1., n + 40.) * 12.9898 + seed) * 43758.5), now = fract(sin(vec2(n, n + 41.) * 12.9898 + seed) * 43758.5), at = mix(was, now, to);
       sh += mine * (.2 + .6 * at.x + .05 * sin(t * 5.3 + seed)); el += mine * (.75 + .95 * at.y + .08 * sin(t * 5.3 + seed + .6));
+      if (runs > 0.) { sh = mix(sh, .1 + sway * .85, runs * walk); el = mix(el, 1.5 + .25 * sway, runs * walk); sh = mix(sh, .55, runs * still); el = mix(el, .8, runs * still); } // elbows bent, driving with the legs
       sh = mix(sh, .36, sit * (1. - mine)); el = mix(el, .52, sit * (1. - mine)); // hands on knees
       if (side > 0.) { sh = mix(sh, 2.7, wave); el = mix(el, .45, wave); }
-      vec4 arm; float fold, on; held(act, side, t + seed, arm, fold, on); on *= doing * (1. - walk) * (1. - wave * step(0., side)); sh = mix(sh, arm.x, on); el = mix(el, arm.y, on);
+      vec4 arm; float fold, on; held(act, side, act == 13 ? aStep.x : t + seed, arm, fold, on); on *= doing * (1. - walk) * (1. - wave * step(0., side)); sh = mix(sh, arm.x, on); el = mix(el, arm.y, on);
       float across = arm.w * on + mine * (at.y - .35) * .5, wide = arm.z * on + mine * at.x * .12 + mix(.02, .09, manner) * walk; // hands open and close as they speak
       p = swing(p, .87, 0., (.12 + mine * .5 * sin(t * 3.1 + seed)) * smoothstep(.9, .84, p.y)); // the wrist is never quite straight
       float lower = smoothstep(1.17, 1.07, p.y);
@@ -145,7 +155,7 @@ vec3 pose(vec3 p){
       { float a = -side * across * max(top, lower), c = cos(a), s = sin(a); vec2 e = vec2(side * .172, 0.), q = p.xz - e; p.xz = e + vec2(q.x * c + q.y * s, q.y * c - q.x * s); }
       { float a = side * wide * max(top, lower), c = cos(a), s = sin(a); vec2 e = vec2(side * .165, 1.4), q = p.xy - e; p.xy = e + vec2(q.x * c - q.y * s, q.x * s + q.y * c); }
       if (act == 3) p.y += .035 * on * (.7 + .3 * sin(t * 6. + seed));
-      if (gSkip > 0.) { // arms out like wings, highest at the top of the leap
+      if (gSkip > 0. && act != 15) { // arms out like wings, highest at the top of the leap
         float a = side * gSkip * (.85 + .3 * air) * smoothstep(1.47, 1.33, p.y), c = cos(a), s = sin(a); vec2 q = p.xy - vec2(side * .165, 1.4);
         p.xy = vec2(side * .165, 1.4) + vec2(q.x * c - q.y * s, q.x * s + q.y * c);
       }
@@ -158,7 +168,7 @@ vec3 pose(vec3 p){
       float look = sin(t * .43 + seed) * sin(t * .19 + seed * 2.) * .7 * still * (1. - talk * .75) * (1. - wave);
       look = mix(look, aMood.z + sin(t * .7 + seed) * .05, aMood.w); // eyes on whoever they are talking to
       float a = doing * still, laugh = act == 9 ? a : 0.; // heads go along with it
-      p = swing(p, 1.44, 0., aWay.w * .13 * max(0., sin(t * 3.4 + seed)) * smoothstep(.1, .7, sin(t * .8 + seed * 2.)) + (act == 1 ? -.10 : act == 8 ? -.34 : act == 6 ? .30 : act == 4 ? -.08 : 0.) * -a - laugh * (.2 + .07 * sin(t * 15.)) - .02 * walk + .16 * gSkip + sin(t * 2.7 + seed) * sin(t * 1.1 + seed) * .09 * talk + (.12 * sin(t * .31 + seed * 3.)) * still * (1. - talk));
+      p = swing(p, 1.44, 0., aWay.w * .13 * max(0., sin(t * 3.4 + seed)) * smoothstep(.1, .7, sin(t * .8 + seed * 2.)) + (act == 1 ? -.10 : act == 8 ? -.34 : act == 6 ? .30 : act == 4 ? -.08 : 0.) * -a - laugh * (.2 + .07 * sin(t * 15.)) - .02 * walk + .16 * gSkip * step(float(act), 14.) - .75 * gSwim + sin(t * 2.7 + seed) * sin(t * 1.1 + seed) * .09 * talk + (.12 * sin(t * .31 + seed * 3.)) * still * (1. - talk));
       p.x += (p.y - 1.44) * (sin(t * .9 + seed) * .07 * (talk + still * .4) + (act == 1 || act == 3 || act == 7 ? .20 * a : 0.) + aWay.w * .10 * sin(t * .5 + seed));
       p = spin(p, 0., look + hips * .3);
     } else if (part == 0.) p.xz *= 1. + sin(t * 1.7 + seed) * .012 * smoothstep(1., 1.25, p.y);
@@ -186,4 +196,4 @@ function bends<M extends Material>(m: M, glsl: string, name: string) {
   }
   return m
 }
-export const personSkin = () => bends(material({ own: 'cloth' }), PERSON, 'person3'), personShadow = () => bends(shadowMaterial({}), PERSON, 'person3')
+export const personSkin = () => bends(material({ own: 'cloth' }), PERSON, 'person4'), personShadow = () => bends(shadowMaterial({}), PERSON, 'person4')
