@@ -53,6 +53,7 @@ const STOPS: View[] = [
   { x: -8, z: 0, yaw: 0.1, pitch: 0.17, dist: 40 },
   { x: -17, z: 9, yaw: 0.45, pitch: 0.12, dist: 17 },
   { x: 26, z: 4, yaw: -0.35, pitch: 0.14, dist: 20 },
+  { x: 0, z: 22, yaw: 0.2, pitch: 0.16, dist: 46 },
   { x: 0, z: 0, yaw: 0.6, pitch: 0.75, dist: 2250 },
   { x: 2, z: 0, yaw: 0.25, pitch: 0.15, dist: 62 },
 ]
