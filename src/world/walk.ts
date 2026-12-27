@@ -14,11 +14,17 @@ export { floorAt as ground } from './layout.ts'
 
 const CELL = 4, REACH = 1.8, cellOf = (x: number, z: number) => (Math.floor(x / CELL) + 60) * 128 + Math.floor(z / CELL) + 60, none: Thing[] = []
 
+/** Everyone who finds their way around keeps a map of their own; something newly planted goes on all of them. */
+const maps: ((o: Spot, r: number) => void)[] = []
+export const newMaps = () => { maps.length = 0 }
+export const standsNow = (o: Spot, r: number) => { for (const f of maps) f(o, r) }
+
 /** Everything solid in the city. Call it once the town, streets and plants stand. */
 export function obstacles() {
   const cells = new Map<number, Thing[]>()
   const add = (t: Thing) => { const n = Math.ceil((t.r + REACH) / CELL); for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) { const k = cellOf(t.x + i * CELL, t.z + j * CELL), l = cells.get(k); if (l) l.push(t); else cells.set(k, [t]) } }
   const round = (o: Spot, r: number, junk = -1) => add({ x: o.x, z: o.z, r, w: 0, d: 0, turn: 0, junk })
+  maps.push(round)
   for (const h of HOUSES) add({ x: h.x, z: h.z, r: Math.hypot(h.w, h.d) / 2, w: h.w / 2, d: h.d / 2, turn: h.turn, junk: -1 })
   // the streets stay open, however close a big building stands
   for (const [o, r] of [...TOWERS.map((t) => [t, t.r] as const), [FACTORY, 7.5], [CHURCH, 5], [RUIN, 6], [LIGHTHOUSE, 2.8]] as const) round(o, Math.max(o === LIGHTHOUSE ? 1.8 : 1, Math.min(r, roadDistance(o.x, o.z) - 0.7)))

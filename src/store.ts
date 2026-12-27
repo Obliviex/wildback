@@ -1,5 +1,8 @@
 // What the app remembers, kept on this Mac only.
 import { MINUTE, idle, type TimerState } from './timer.ts'
+import type { Entry } from './wildlife.ts'
+import type { Planted } from './world/garden.ts'
+import type { Species } from './world/creatures.ts'
 import { CITIES, PIECES, buildCity, nextPiece } from './world/layout.ts'
 /** Raise this when a change to the cities or to where litter lies gives the bits other numbers: what was picked up is then forgotten, but still counted. */
 export const LITTER = 1
@@ -19,6 +22,14 @@ export type Data = {
   planet: { healed: number }
   /** Small litter picked up by hand: how much in all, and which bits in the city you are in. */
   litter: { city: number; ids: number[]; total: number; v: number; /** How many are in your bag right now. */ bag?: number }
+  /** The wildlife book. The photos themselves are in album.ts. */
+  book: Partial<Record<Species, Entry>>
+  /** Seeds in your pocket, and bits of trash that haven't added up to one yet. */
+  seeds: number; scraps: number
+  /** What you planted in each city, by its number, and how many plants that makes in all. */
+  garden: Record<number, Planted[]>; planted: number
+  /** A favour you are doing: `from` is what the count stood at when you said yes. `helped` is everybody you have already done one for. */
+  errand: { key: string; id: number; i: number; from: number; name: string } | null; helped: string[]
   days: Record<string, number>
   sessions: Session[]
   pads: Pad[]
@@ -28,7 +39,7 @@ export type Data = {
 const KEY = 'wildback'
 const fresh = (): Data => ({
   version: 1, focus: 25, rest: 5, task: '', pad: '', music: 0.6, sounds: true, calm: null, autoBreak: false, speed: 60, song: 'marisol', repeat: false,
-  bay: { ms: 0, cleared: [] }, planet: { healed: 0 }, litter: { city: 0, ids: [], total: 0, v: LITTER }, days: {}, sessions: [], timer: idle(), seen: false,
+  bay: { ms: 0, cleared: [] }, planet: { healed: 0 }, litter: { city: 0, ids: [], total: 0, v: LITTER }, book: {}, seeds: 3, scraps: 0, garden: {}, planted: 0, errand: null, helped: [], days: {}, sessions: [], timer: idle(), seen: false,
   pads: [
     { id: 'school', name: 'School', color: '#ffc93c', sites: [{ name: 'Google Docs', url: 'https://docs.google.com' }, { name: 'Wikipedia', url: 'https://www.wikipedia.org' }], apps: [] },
     { id: 'editing', name: 'Editing', color: '#ff7e67', sites: [{ name: 'YouTube', url: 'https://www.youtube.com' }], apps: [] },
@@ -64,3 +75,13 @@ export function streak(days: Record<string, number>, now: number) {
   return n
 }
 export const lastWeek = (days: Record<string, number>, now: number) => Array.from({ length: 7 }, (_, i) => { const t = shift(now, i - 6); return { t, ms: days[dayKey(t)] ?? 0 } })
+/** All the time you ever focused. */
+export const focusedInAll = (days: Record<string, number>) => Object.values(days).reduce((a, b) => a + b, 0)
+/** This many bits of trash make one seed. */
+export const PER_SEED = 5
+/** Trades a bag of trash for seeds. What doesn't add up to a whole one is kept for next time. */
+export function trade(d: Pick<Data, 'seeds' | 'scraps'>, bits: number) {
+  const all = d.scraps + bits, got = Math.floor(all / PER_SEED)
+  d.scraps = all % PER_SEED; d.seeds += got
+  return got
+}

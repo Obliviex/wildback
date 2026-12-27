@@ -5,7 +5,7 @@ import { floorAt, type Spot } from './layout.ts'
 import { obstacles } from './walk.ts'
 
 /** Something you could reach for. `at` is where it is in the world. */
-export type Target = { kind: 'person' | 'animal' | 'bit' | 'junk' | 'bin'; id: number; name: string; at: Vector3; thing: unknown }
+export type Target = { kind: 'person' | 'animal' | 'bit' | 'junk' | 'bin' | 'spot'; id: number; name: string; at: Vector3; thing: unknown }
 type Hooks = {
   still(): boolean
   /** The best thing to reach for along a line of sight. */
@@ -16,12 +16,16 @@ type Hooks = {
   others: Spot[]
   stepped(): void
   jumped(): void
+  /** Takes a photo, while the camera is up. */
+  shoot(): void
 }
 const EYE = 1.17, SLIM = 0.24, WALK = 2.7, RUN = 4.8, SNEAK = 1.15, CROUCH = 0.42, STRIDE = 1.45
 /** How fast you leave the ground, and how fast you are pulled back to it. A jump is about knee high. */
 const SPRING = 3.6, PULL = 10.5
 /** How wide you see when walking, in degrees. */
 export const LENS = 60
+/** How far the camera zooms. */
+export const ZOOM = 9
 const MOVES: Record<string, string> = { KeyW: 'on', ArrowUp: 'on', KeyS: 'back', ArrowDown: 'back', KeyA: 'left', KeyD: 'right', ArrowLeft: 'turnLeft', ArrowRight: 'turnRight', ShiftLeft: 'sneak', ShiftRight: 'sneak', Space: 'jump' }
 
 export function makeVisitor(canvas: HTMLCanvasElement, hooks: Hooks) {
@@ -32,6 +36,8 @@ export function makeVisitor(canvas: HTMLCanvasElement, hooks: Hooks) {
   /** Something to stand still and look down into, and how far you are up on your toes. */
   let stare: (Spot & { h: number }) | null = null, toes = 0
   let tapped = -9, running = false, leap = false
+  /** The camera: whether it is up, how far it is zoomed, and how far it is about to be. */
+  const lens = { up: false, zoom: 1, want: 1 }
   const pace = { x: 0, z: 0, now: 0, stride: 0 }, P = new Vector3(), N = new Vector3(), E = new Vector3(), S = new Vector3(), dir = new Vector3(), q = new Quaternion(), turned = new Quaternion(), m = new Matrix4(), to = new Vector3()
   let on = false, busy: (Spot & { size: number; sit: number }) | null = null, target: Target | null = null, goal: (Spot & { left: number; then?: Target }) | null = null, pointer: { x: number; y: number } | null = null, moved = 0, since = 0, canLock = true
   const fingers = new Map<number, { x: number; y: number }>(), locked = () => document.pointerLockElement === canvas
@@ -43,14 +49,14 @@ export function makeVisitor(canvas: HTMLCanvasElement, hooks: Hooks) {
   }
   function look(dx: number, dy: number) {
     if (busy || stare) return
-    me.yaw += dx; me.pitch = clamp(me.pitch + dy, -1.25, 1.1)
+    me.yaw += dx / lens.zoom; me.pitch = clamp(me.pitch + dy / lens.zoom, -1.25, 1.1)
   }
   function lock() {
     if (!canLock || locked()) return
     try { void Promise.resolve(canvas.requestPointerLock()).catch(() => { canLock = false }) } catch { canLock = false }
   }
   const free = () => { if (locked()) document.exitPointerLock(); held.clear() }
-  function act(t = target) { if (t && !busy && !stare) hooks.act(t) }
+  function act(t = target) { if (lens.up) { hooks.shoot(); return } if (t && !busy && !stare) hooks.act(t) }
 
   const keydown = (e: KeyboardEvent) => {
     if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest?.('input, dialog, webview')) return
@@ -69,6 +75,7 @@ export function makeVisitor(canvas: HTMLCanvasElement, hooks: Hooks) {
   function step(dt: number) {
     if (!on) return
     since += dt
+    lens.zoom += (lens.want - lens.zoom) * (1 - Math.exp(-dt * 11)); if (Math.abs(lens.zoom - lens.want) < 0.004) lens.zoom = lens.want
     const turn = (held.has('turnLeft') ? 1 : 0) - (held.has('turnRight') ? 1 : 0)
     if (turn) look(turn * dt * 2.1, 0)
     let f = (held.has('on') ? 1 : 0) - (held.has('back') ? 1 : 0), s = (held.has('right') ? 1 : 0) - (held.has('left') ? 1 : 0)
@@ -125,7 +132,7 @@ export function makeVisitor(canvas: HTMLCanvasElement, hooks: Hooks) {
   /** Puts the eye in place and looks for something to reach for. */
   function see() {
     pose(P, turned)
-    if (busy) { target = null; hooks.aim(null, 0, 0); return }
+    if (busy || lens.up) { target = null; hooks.aim(null, 0, 0); return }
     const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1, aim = locked() || !pointer ? { x: w / 2, y: h / 2 } : pointer, tall = Math.tan((LENS * Math.PI) / 360)
     dir.set(((aim.x / w) * 2 - 1) * tall * (w / h), (1 - (aim.y / h) * 2) * tall, -1).normalize().applyQuaternion(turned)
     target = hooks.seek(P, dir)
@@ -146,19 +153,23 @@ export function makeVisitor(canvas: HTMLCanvasElement, hooks: Hooks) {
   }
 
   return {
-    me, pace, body, step,
+    me, pace, body, step, lens, room: (x: number, z: number, r: number) => solid.free(x, z, r) && Math.hypot(x - me.x, z - me.z) > r + 0.3,
+    /** Raises the camera to your eye, or puts it away. */
+    raise(up: boolean) { if (up && (!on || busy || stare)) return; lens.up = up; lens.want = 1; goal = null },
+    zoom(by: number) { if (lens.up) lens.want = clamp(lens.want * by, 1, ZOOM) },
     pose, act, free, lock,
     get on() { return on },
     /** Whether you point with the middle of the view, not with a free mouse. */
     get centred() { return locked() || !pointer },
     enter(at: Spot, yaw: number) {
       Object.assign(me, open(at), { yaw, pitch: -0.08 }); me.up = floorAt(me.x, me.z)
+      Object.assign(lens, { up: false, zoom: 1, want: 1 })
       on = true; busy = goal = pointer = stare = null; toes = 0; pace.x = pace.z = pace.now = 0; held.clear(); since = 0; tapped = -9; running = leap = false; Object.assign(body, { air: 0, rise: 0, duck: 0, dip: 0, lift: 0, sway: 0 })
       addEventListener('keydown', keydown); addEventListener('keyup', keyup); addEventListener('blur', drop)
       lock()
     },
     leave() {
-      on = false; busy = goal = target = stare = null; free(); fingers.clear()
+      lens.up = false; on = false; busy = goal = target = stare = null; free(); fingers.clear()
       removeEventListener('keydown', keydown); removeEventListener('keyup', keyup); removeEventListener('blur', drop)
       hooks.aim(null, 0, 0)
     },
@@ -179,6 +190,7 @@ export function makeVisitor(canvas: HTMLCanvasElement, hooks: Hooks) {
     },
     up(e: PointerEvent) {
       if (!fingers.delete(e.pointerId) || e.type !== 'pointerup' || moved > 6 || busy) return
+      if (lens.up) { hooks.shoot(); if (e.pointerType === 'mouse') lock(); return }
       if (locked()) { act(); return }
       const b = canvas.getBoundingClientRect()
       pointer = { x: e.clientX - b.left, y: e.clientY - b.top }; see()

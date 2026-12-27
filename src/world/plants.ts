@@ -76,6 +76,9 @@ function pear() {
 type Put = { m: Matrix4; start: number; tint?: Color }
 export type Tree = { x: number; z: number; r: number }
 export const TREES: Tree[] = []
+/** What a plant is drawn from. `petals` take a colour of their own. */
+export type Part = { g: BufferGeometry; mat: ReturnType<typeof material>; shadow?: ReturnType<typeof shadowMaterial>; petals?: boolean }
+export type GardenParts = Record<'flower' | 'bush' | 'tree', Part[][]>
 
 export function makePlants() {
   TREES.length = 0
@@ -203,5 +206,9 @@ export function makePlants() {
   spawn(f.petals, grassy, petals, undefined, 70)
   spawn(f.stems, grassy, petals.map(({ m, start }) => ({ m, start })), undefined, 38)
   spawn(reeds(4, 0.52, 0.085, 0.4, '#ececec', '#ffffff', 9), grassy, grass, undefined, 90)
+  // the same plants, for the ones you put in the ground yourself
+  const grew = (m: Model): Part[] => [{ g: m.middle, mat: leafy, shadow: leafyShadow }, { g: m.leaf!, mat: loose }, { g: m.sprigs!, mat: dainty }, { g: m.wood, mat: barky, shadow: barkyShadow }]
+  const shrub = (n: number): Part[] => [{ g: core(shrubs[n].on, shrubs[n].low, shrubs[n].high, 40 + n, 0.86), mat: leafy, shadow: leafyShadow }, { g: leaves(shrubs[n].on, 520, shrubs[n].leaf, shrubs[n].low, shrubs[n].high, 40 + n), mat: loose }]
+  group.userData.garden = { flower: [[{ g: f.petals, mat: grassy, petals: true }, { g: f.stems, mat: grassy }]], bush: [shrub(2), shrub(3), shrub(0)], tree: [grew(kinds.blossom[0]), grew(kinds.oak[1]), grew(kinds.blossom[1])] } satisfies GardenParts
   return group
 }

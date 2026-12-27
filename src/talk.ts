@@ -1,9 +1,13 @@
 // What the people of a city have to say. It depends on how far their city has healed, what you have done, and whether you have met.
-import { ASK, DREAMS, KID_DREAMS, KID_NATURES, KID_STORIES, KID_TOPICS, MORE_NAMES, NATURES, STORIES, TOPICS, WORK, type Topic } from './lives.ts'
+import { FAVOURS, JOB_ASK, KID_LEADS, KID_MEETINGS, KID_SCENES, LEADS, MEETINGS, PHRASES, SCENES, type Favour, type Meeting, type Scene, type Step } from './scenes.ts'
+import { DREAMS, KID_DREAMS, KID_NATURES, KID_STORIES, KID_TOPICS, MORE_NAMES, NATURES, STORIES, TOPICS, WORK, type Topic } from './lives.ts'
 
-export type Place = { city: string; next: string | null; heal: number /* 0..1 */; cleared: number; left: number; litter: number /* bits you picked up here */; mode: 'idle' | 'focus' | 'paused' | 'break'; home: string[] /* animals that came back */ }
+export type Place = { city: string; next: string | null; heal: number /* 0..1 */; cleared: number; left: number; litter: number /* bits you picked up here */; mode: 'idle' | 'focus' | 'paused' | 'break'; home: string[] /* animals that came back */; errand?: Errand | null; helped?: string[] /* who you have already done a favour for */ }
+/** A favour you said yes to. `key` is whose it is, `i` which one, and `left` how much is still to do. */
+export type Errand = { key: string; i: number; left: number }
 /** `then` works out what they answer once you have said it, so a talk can go anywhere. */
-export type Line = { text: string; replies: { say: string; then: (() => Line) | null }[] }
+export type Line = { text: string; replies: { say: string; then: (() => Line) | null }[]; /** How many seeds they give you along with these words. */ gift?: number; /** You have just agreed to do this favour, or finished it. */ took?: { key: string; i: number }; paid?: string }
+export const keyOf = (city: string, id: number) => `${city}|${id}`
 
 const NAMES = ['Remy', 'Noor', 'Sasha', 'Ari', 'Kai', 'Marlow', 'Indra', 'Robin', 'Jun', 'Nico', 'Amari', 'Billie', 'Charlie', 'Dara', 'Ellis', 'Frankie', 'Gabi', 'Harper', 'Imani', 'Jules', 'Kiran', 'Lou', 'Mika', 'Nima', 'Ollie', 'Paz', 'Quinn', 'Rio', 'Sam', 'Toni', 'Uma', 'Vale', 'Wren', 'Yael', 'Zuri', 'Bo', 'Cleo', 'Dev', 'Emery', 'Lupe', 'Teo', ...MORE_NAMES]
 const JOBS = ['baker', 'fisher', 'gardener', 'teacher', 'boat builder', 'postal worker', 'beekeeper', 'potter', 'bookseller', 'nurse', 'painter', 'clock mender', 'cook', 'tailor', 'bird watcher', 'lighthouse keeper', 'carpenter', 'music teacher', 'florist', 'ferry pilot']
@@ -119,19 +123,33 @@ const fits = (o: Opening, p: Place) => { const t = words(o); return p.heal >= o.
 
 /** What each person said last, and what was heard lately from anybody, so nothing comes twice in a row. */
 const last = new Map<string, { met: number; o: Opening }>(), heard: Opening[] = []
-/** What each person has told you already, and at which meeting, so they pick up where you left off. */
-const told = new Map<string, Map<string, number>>()
 /** The last person who gave you a view on something, so you can bring it up with the next. */
 const views = new Map<string, { view: number; name: string; key: string }>()
 
+/** Everything anybody can get into, one for each person of a city: life stories and scenes by turns. */
+const all = (kid: boolean): Scene[] => {
+  const stories = kid ? KID_STORIES : STORIES, leads = kid ? KID_LEADS : LEADS, scenes = kid ? KID_SCENES : SCENES
+  return stories.flatMap(([text, a, b, end], i): Scene[] => {
+    const last: Step[] = end ? [[PHRASES.end[i % PHRASES.end.length], end]] : []
+    // some let you ask both things, some only one
+    return [[leads[i], text, i % 3 ? a as Step : [...a, [...b, ...last]] as unknown as Step, [...b, ...last] as Step], scenes[i]]
+  })
+}
+const THINGS = all(false), KID_THINGS = all(true)
+
+const firsts = (from: Meeting[], who: Opening['who']) => from.map(([text, a, b]): Opening => ({ from: -1, to: 2, who, first: true, text, replies: [a, b] }))
+const FIRST = firsts(MEETINGS, 'adult'), KID_FIRST = firsts(KID_MEETINGS, 'kid')
+
 export function chat(id: number, kid: boolean, place: Place, met: number): Line {
-  const key = `${place.city}|${id}`, before = last.get(key), mine = list.filter((o) => (o.who === 'kid') === kid && fits(o, place)), me = townOf(place.city) + id * 131
-  let o = before?.met === met && mine.includes(before.o) ? before.o : undefined
+  const key = keyOf(place.city, id), before = last.get(key), mine = list.filter((o) => (o.who === 'kid') === kid && fits(o, place)), me = townOf(place.city) + id * 131
+  let o = before?.met === met && (mine.includes(before.o) || (!before.o.mode && before.o.from < 0)) ? before.o : undefined
   if (!o) {
     // strangers introduce themselves; if you are in the middle of something they usually mention that
     let some = mine.filter((o) => !!o.first === (met === 0) && o !== before?.o)
     const now = some.filter((o) => o.mode)
     if (now.length && mixed(me, met + 7) % 2) some = now
+    // no two neighbours introduce themselves with the same words; only a few talk about the state of the city first
+    else if (!met && mixed(me, 61) % 8) some = (kid ? KID_FIRST : FIRST).slice((nth(id, kid) + townOf(place.city)) % (kid ? 12 : 36)).slice(0, 1)
     if (!some.length) some = mine.filter((o) => o !== before?.o)
     const fresh = some.filter((o) => !heard.includes(o)), from = fresh.length ? fresh : some
     o = from[mixed(me, met + 100) % from.length]
@@ -139,57 +157,75 @@ export function chat(id: number, kid: boolean, place: Place, met: number): Line 
     heard.push(o); if (heard.length > 5) heard.shift()
   }
   const say = (t: string) => fill(t, id, kid, place, met), n = nth(id, kid), h = townOf(place.city), { name, job } = who(id, kid, place.city)
-  const pick = <T,>(from: T[], salt: number) => from[mixed(me, salt + met * 31) % from.length]
-  const nature = kid ? KID_NATURES[(n * 2 + h) % KID_NATURES.length] : NATURES[(n * 5 + h + Math.floor(n / 6)) % NATURES.length], story = kid ? KID_STORIES[(n * 5 + h) % KID_STORIES.length] : STORIES[(n * 13 + h) % STORIES.length]
-  const dream = (kid ? KID_DREAMS : DREAMS)[(n * 5 + h) % (kid ? KID_DREAMS : DREAMS).length], topics = kid ? KID_TOPICS : TOPICS
-  const known = told.get(key) ?? new Map<string, number>(); told.set(key, known)
-  const patience = nature.long[0] + (mixed(me, met + 900) % (nature.long[1] - nature.long[0] + 1))
+  const nature = kid ? KID_NATURES[(n * 2 + h) % KID_NATURES.length] : NATURES[(n * 5 + h + Math.floor(n / 6)) % NATURES.length]
+  let used = 0
+  const pick = (from: string[]) => from[(n * 5 + h + met * 3 + used++ * 7) % from.length]
 
   type Choice = Line['replies'][number]
-  const line = (text: string, replies: Choice[]): Line => ({ text: say(text), replies })
-  const goodbye = (salt: number): Choice => ({ say: pick(ASK.bye, salt), then: null })
-  /** Where the talk can go from here. `left` is how many more things they have time for, and `done` is what has come up already. */
-  function next(left: number, done: string[], most = 4): Choice[] {
-    const at = done.length * 17
-    if (left <= 0) return [{ say: pick(ASK.nice, at), then: () => line(pick(nature.bye, at + 1), [goodbye(at + 2)]) }, { say: 'One more question?', then: () => line(pick(nature.last, at + 3), [goodbye(at + 4)]) }, goodbye(at + 2)]
-    const old = (k: string) => (known.get(k) ?? met) < met, open = ['story', 'work', 'dream', 'how', ...topics.map((_, i) => `t${i}`)].filter((k) => !done.includes(k) && !old(k))
-    // their story early on, and never more than two questions about what they think
-    const rank = (k: string) => (mixed(me, at + 50 + [...k].reduce((s, c) => s * 7 + c.charCodeAt(0), 0)) % 1000) - (k === 'story' ? 550 : 0)
-    let asked = 0
-    const some = open.sort((a, b) => rank(a) - rank(b)).filter((k) => k[0] !== 't' || asked++ < 2).slice(0, most)
-    return [...some.map((k) => about(k, left - 1, [...done, k])), goodbye(at + 2)]
-  }
-  function about(k: string, left: number, done: string[]): Choice {
-    const at = done.length * 17 + 5, on = (say: string, then: () => Line): Choice => ({ say, then: () => { known.set(k, met); return then() } })
-    if (k === 'how') return on(pick(ASK.how, at), () => line(pick(nature.how, at), next(left, done)))
-    if (k === 'work') return on(pick(ASK.work, at), () => line(WORK[job][0], [{ say: pick(ASK.secret, at), then: () => line(WORK[job][1], next(left, done)) }, ...next(left, done, 2)]))
-    if (k === 'dream') return on(pick(ASK.dream, at), () => line(dream[0], [{ say: pick(ASK.more, at), then: () => line(dream[1], next(left, done)) }, ...next(left, done, 2)]))
-    if (k === 'story') {
-      const [open, a, b, end] = story, after = (): Choice[] => (end ? [{ say: pick(ASK.end, at), then: () => line(end, next(left, done)) }, ...next(left, done, 2)] : next(left, done))
-      return on(pick(kid ? ASK.story.slice(0, 2) : ASK.story, at), () => line(open, [a, b].map(([ask, answer]) => ({ say: ask, then: () => line(answer, after()) }))))
-    }
-    const topic: Topic = topics[Number(k.slice(1))], v = mixed(me, 300 + Number(k.slice(1))) % topic.views.length, [view, why] = topic.views[v], id2 = `${kid}${k}`
-    return on(topic.ask, () => {
+  const line = (text: string, replies: Choice[], more: Partial<Line> = {}): Line => { const gift = text.includes('{seed}'); return { text: say(text.replace(' {seed}', '')), replies: replies.filter((r, i) => replies.findIndex((q) => q.say === r.say) === i), ...(gift ? { gift: 1 } : {}), ...more } }
+  const bye = (): Choice => ({ say: pick(PHRASES.bye), then: null })
+  /** The end of a talk is somebody's own, too: some just let you go, some have a last word. */
+  const close = (): Choice[] => ((n + met + used) % 3 ? [bye()] : [{ say: pick(PHRASES.thanks), then: () => line(nature.bye[(n + met) % nature.bye.length], [bye()]) }, bye()])
+
+  // what this person has to offer today: a thing of their own, and then perhaps their work, an opinion or a hope
+  const pool = kid ? KID_THINGS : THINGS, scene = pool[(n * (kid ? 5 : 5) + h + met * (kid ? 7 : 25)) % pool.length], busy = o.mode === 'focus'
+  const shape = busy ? 1 : (n + Math.floor(n / 6) + met) % 6, extra = [[], [], ['work'], ['view'], ['view', 'work'], ['dream']][shape]
+  const works = (left: string[]) => (s: Step): Choice => { const [ask, answer, ...more] = s; return { say: say(ask), then: () => line(answer, more.length ? more.map(works(left)) : after(left)) } }
+  const after = (left: string[]): Choice[] => (left.length ? [...left.map((k) => about(k, left.filter((o) => o !== k))), bye()] : close())
+  const main = (left: string[]) => (): Line => { const steps = scene.slice(2) as Step[]; return line(scene[1], steps.filter((s) => fitsNow(s)).map(works(left))) }
+  const fitsNow = (s: Step) => { const t = JSON.stringify(s); return (!t.includes('{left}') || place.left > 1) && (!t.includes('{cleared}') || place.cleared > 1) }
+  function about(k: string, left: string[]): Choice {
+    if (k === 'work') return { say: JOB_ASK[job], then: () => line(WORK[job][0], [{ say: pick(PHRASES.secret), then: () => line(WORK[job][1], after(left)) }, ...(left.length ? after(left) : [bye()])]) }
+    if (k === 'dream') { const all = kid ? KID_DREAMS : DREAMS, d = all[(n * 5 + h + met) % all.length]; return { say: pick(PHRASES.dream), then: () => line(d[0], [{ say: pick(PHRASES.more), then: () => line(d[1], after(left)) }]) } }
+    const topics = kid ? KID_TOPICS : TOPICS, t = (n * 5 + h + met) % topics.length, topic: Topic = topics[t], v = mixed(me, 300 + t) % topic.views.length, [view, why] = topic.views[v], id2 = `${kid}${t}`
+    return { say: topic.ask, then: () => {
       const was = views.get(id2), other = was && was.view !== v && was.key !== key ? was.name : null
       if (!was || was.key !== key) views.set(id2, other || !was ? { view: v, name, key } : was)
-      const answer = (from: string[], salt: number) => () => line(pick(from, at + salt).replaceAll('{other}', other ?? ''), next(left, done))
-      return line(view, [
-        { say: pick(ASK.why, at), then: () => line(why, [{ say: pick(ASK.yes, at), then: answer(nature.yes, 1) }, { say: pick(ASK.no, at), then: answer(nature.no, 2) }, ...next(left, done, 1)]) },
-        { say: pick(ASK.yes, at + 3), then: answer(nature.yes, 1) }, { say: pick(ASK.no, at + 3), then: answer(nature.no, 2) },
-        ...(other ? [{ say: `${other} sees it differently`, then: answer(nature.other, 4) }] : []), goodbye(at)])
-    })
+      const say = (from: string[], answers: string[]): Choice => ({ say: pick(from), then: () => line(answers[(n + met + used) % answers.length].replaceAll('{other}', other ?? ''), after(left)) })
+      // some only want to be asked why, some want a side taken, and some want both
+      const sides = [say(PHRASES.yes, nature.yes), say(PHRASES.no, nature.no)], ask: Choice = { say: pick(PHRASES.why), then: () => line(why, n % 2 ? sides : after(left)) }
+      return line(view, [...[[ask], sides, [ask, ...sides]][n % 3], ...(other ? [{ say: `${other} sees it differently`, then: () => line(nature.other[(n + met) % nature.other.length].replaceAll('{other}', other), after(left)) }] : [])])
+    } }
   }
-  const busy = o.mode === 'focus'
-  const replies = (r: Reply[], top = false): Choice[] => {
-    const own: Choice[] = r.map(([s, answer, more]) => ({ say: say(s), then: answer ? () => line(answer, more ? replies(more) : next(busy ? 1 : patience, [])) : null }))
-    return top && !busy ? [...own, ...next(patience, [], 2).slice(0, -1)] : own // or go straight to what you want to know
+  const lead: Choice = { say: scene[0], then: main(extra) }
+
+  // ---- favours
+  const on = place.errand, f = on?.key === key ? FAVOURS[on.i] : null
+  if (on && f) {
+    if (on.left <= 0) return line(f.done, [{ say: f.thanks, then: main(extra) }, bye()], { gift: f.pay, paid: key })
+    return line(f.wait.replaceAll('{k}', `${on.left}`), [{ say: scene[0], then: main([]) }, bye()])
   }
-  return line(o.text, replies(o.replies, true))
+  const favour = favourOf(id, kid, place)
+  if (favour !== null && !on && !busy && met < 6) {
+    const f: Favour = FAVOURS[favour]
+    // a stranger says hello first
+    const ask = () => line(f.ask, [{ say: f.yes, then: () => line(kid ? 'YES! Go go go! I will be around here.' : FAR[n % FAR.length], [bye()], { took: { key, i: favour } }) }, { say: f.no, then: () => line(f.fine, [lead, bye()]) }])
+    if (met % 2) return ask()
+    const own: Choice[] = o.replies.map(([s, answer]) => ({ say: say(s), then: answer ? () => line(answer, [{ say: kid ? 'What are you waiting for?' : NEEDS[n % NEEDS.length], then: ask }, bye()]) : null }))
+    return line(o.text, own)
+  }
+
+  // ---- everybody begins in their own way: some with small talk, some with whatever is on their mind
+  if (shape === 0 && !o.mode) { const g = kid ? KID_GREET : GREET; return line(g[(n + met) % g.length], [lead, ...((n + met) % 2 ? [about('view', [])] : []), bye()]) }
+  const replies = (r: Reply[]): Choice[] => r.map(([s, answer, more]) => ({ say: say(s), then: answer ? () => line(answer, more ? replies(more) : busy ? [bye()] : [lead, ...(shape === 4 ? [about('work', [])] : []), ...(shape % 2 ? [bye()] : [])]) : null }))
+  return line(o.text, [...replies(o.replies), ...(shape === 1 && !busy ? [lead] : [])])
+}
+/** Some people don't start a talk. They only look up. */
+const GREET = ['*looks up* Oh. Hello.', 'Mm?', 'Ah, there you are. Or is that somebody else?', '*humming, and then not humming* You heard that, did you?', 'Careful, I bite. I do not. Hello.', 'You have that look. Go on, ask.', '*waves without looking up*', 'If it is about the noise, it was not me.', 'Good timing. I had just run out of things to look at.', '{name}. {job}. In that order, on a good day.', 'Well, look what the tide brought in.'], KID_GREET = ['What?', 'I was here first. But you can stay.', '*stares at your shoes*', 'Guess what. No, you have to guess.', 'I can see you!']
+const FAR = ['You would? I will be somewhere around here. I always am.', 'Bless you. Come and find me when it is done.', 'Ha! I knew I had asked the right person. I will keep an eye out for you.', 'Take your time. I am not going anywhere faster than this.']
+const NEEDS = ['Do you need a hand with something?', 'You were about to ask me something', 'Can I help with anything?', 'What is on your mind?']
+/** The favour somebody would ask of you, or null. About one in five has one, and only once. */
+export function favourOf(id: number, kid: boolean, place: Place): number | null {
+  const key = keyOf(place.city, id), n = mixed(townOf(place.city) + id * 131, 77)
+  if (n % 5 || place.helped?.includes(key)) return null
+  const can = FAVOURS.map((f, i) => ({ f, i })).filter(({ f }) => (f.who === 'kid') === kid && (f.what !== 'photo' || place.home.length > 1))
+  return can.length ? can[Math.floor(n / 5) % can.length].i : null
 }
 
 /** How somebody holds themselves while they say this. The numbers are the gestures in people.ts. */
 export type Feel = 'think' | 'hips' | 'shrug' | 'heart' | 'point' | 'laugh' | 'cross' | 'clap' | 'talk'
 export function feelOf(text: string): Feel {
+  text = text.replaceAll('’', "'")
   if (/\bHa!|High five|Hooray|Wonderful|YES|KNEW/.test(text)) return /YES|Hooray|High five/.test(text) ? 'clap' : 'laugh'
   if (/^(Hmph|Wrong|Right\.|Fine\.)/.test(text)) return 'cross'
   if (/^(Hm|Mm|Perhaps|Maybe|Interesting|Honestly)|^\.\.\./.test(text)) return 'think'

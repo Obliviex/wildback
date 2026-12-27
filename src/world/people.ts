@@ -360,7 +360,7 @@ export function makePeople() {
       ways.setXYZW(i, w.act, w.into, w.lean, w.nod)
       mood.setXYZW(i, w.sit, clamp(w.wave * 3), w.look, w.held)
       const far = w.talk > 0.3 && !w.quiet && said < 14 ? toWorld(w.x, w.z, y + (guest ? 2.12 : 2.35) * w.size, p).distanceTo(eye.position) : 99
-      if (far < 95 && !(guest && far < 5 && everyone.some((o) => o.host))) bubbles.setMatrixAt(said++, m.compose(p, q.copy(eye.quaternion), one.setScalar(clamp(w.talk * 1.2 - 0.2) * 0.52 * (guest ? clamp(far / 12, 0.34, 1) : 1))))
+      if (far < 95 && !(guest && far < 5 && everyone.some((o) => o.host))) bubbles.setMatrixAt(said++, m.compose(p, q.copy(eye.quaternion), one.setScalar(clamp(w.talk * 1.2 - 0.2) * 0.52 * (guest ? clamp((far - 2.2) / 1.5) : 1) * (guest ? clamp(far / 12, 0.34, 1) : 1))))
     })
     let blown = 0
     for (const o of puffs) {

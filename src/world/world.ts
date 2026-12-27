@@ -1,6 +1,6 @@
 // Puts the planet together, moves the camera, and turns minutes of focus into a cleaner bay.
 import type { Feel } from '../talk.ts'
-import { Color, ConeGeometry, DirectionalLight, Group, HemisphereLight, type InstancedMesh, Mesh, MeshBasicMaterial, PCFShadowMap, PerspectiveCamera, Quaternion, Raycaster, Scene, Vector2, Vector3, WebGLRenderer } from 'three'
+import { Color, ConeGeometry, DirectionalLight, Group, HemisphereLight, type InstancedMesh, DoubleSide, Mesh, MeshBasicMaterial, PCFShadowMap, RingGeometry, PerspectiveCamera, Quaternion, Raycaster, Scene, Vector2, Vector3, WebGLRenderer } from 'three'
 import { makeBins } from './bins.ts'
 import { makeTown } from './buildings.ts'
 import { makeCreatures, RETURNS, type Species } from './creatures.ts'
@@ -12,17 +12,23 @@ import { BINS, FACTORY, floorAt, OBSTACLES, GIFT, JUNK, ROADS, nextPiece, PIECES
 import { makeJunk, models } from './junk.ts'
 import { makeLawn, paintGround, paintTall } from './lawn.ts'
 import { plan } from './plan.ts'
+import { frameOf, makeFraming, makePeek } from './framing.ts'
 import { makeSight } from './sight.ts'
 import { makeStreets } from './street.ts'
 import { makePlants, TREES } from './plants.ts'
 import { makeWater } from './water.ts'
+import { makeGarden, MOST, refuse, type Plant, type Planted } from './garden.ts'
 import { makeHand } from './hand.ts'
 import { makeJoy } from './joy.ts'
 import { detailAll, detail, forget, plainer, sortByDistance, sparser } from './detail.ts'
-import { setCleared } from './walk.ts'
+import { newMaps, setCleared } from './walk.ts'
 import { LENS, makeShift, makeVisitor, type Target } from './visitor.ts'
 
 export type Someone = ReturnType<typeof makeCreatures>['people']['everyone'][number]
+/** What you can do with seeds: plant something, or feed the animals. */
+export type Tool = Plant | 'treat'
+/** A spot you could put it, or why you can't. */
+export type Sown = { what: Tool; x: number; z: number; why: string }
 export type Mode = 'idle' | 'focus' | 'paused' | 'break'
 type Events = {
   popped(j: Junk, count: number): void
@@ -40,6 +46,10 @@ type Events = {
   /** On foot: a trash can opens, something lands in it, or it falls shut. */
   can?(what: 'open' | 'drop' | 'shut'): void
   stepped?(): void; jumped?(): void
+  /** Something was held out over a spot on the ground, and let go. */
+  sowed?(what: Tool, at: { x: number; z: number }): void
+  /** The camera is up and the shutter was pressed. */
+  shoot?(): void
 }
 
 /** `page` is for the website: the world sits behind a scrolling page, so it leaves scrolling and zooming alone. */
@@ -58,7 +68,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   scene.add(sun, sun.target, sky)
 
   const T0 = performance.now(), took = (n: string) => { if (import.meta.env.DEV) (globalThis as { took?: string[] }).took = [...((globalThis as { took?: string[] }).took ?? []), `${n} ${Math.round(performance.now() - T0)}`] }
-  clearLand(); forget(); mixPaints()
+  clearLand(); forget(); newMaps(); mixPaints()
   const lawn = makeLawn()
   const town = makeTown(); took('town')
   const streets = makeStreets(); took('streets')
@@ -66,10 +76,10 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   paintGround(); took('paint')
   const junk = makeJunk(), water = makeWater([town.group, streets.group], town.derrick), air = makeSky(), life = makeCreatures(), fx = makeEffects(), clouds = makeClouds(), cities = makeFarCities()
   took('rest'); paintTall(); took('tall')
-  const joy = makeJoy()
+  const joy = makeJoy(), garden = makeGarden(plants.userData.garden)
   const sight = makeSight([town.group]); took('sight')
   water.sun.copy(sunDir); air.u.uSun.value.copy(sunDir)
-  scene.add(air.sky, makeGround(), water.group, cities.group, town.group, streets.group, plants, lawn, junk.group, junk.all, junk.litter, life.group, clouds.group, fx.group, joy.group, air.air)
+  scene.add(air.sky, makeGround(), water.group, cities.group, town.group, streets.group, plants, lawn, junk.group, junk.all, junk.litter, life.group, clouds.group, fx.group, joy.group, air.air, garden.group)
   for (const g of [junk.group, junk.all, junk.litter, life.group]) detailAll(g)
   for (const m of [...plants.children] as InstancedMesh[]) if (m.userData.blades) detail(m, sparser(m.geometry, 3, 1.75), m.userData.blades, true); else if (m.userData.crown) detail(m, plainer(m.geometry, 0.14), 9)
   took('detail')
@@ -129,7 +139,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     camera.up.copy(N)
     camera.lookAt(look)
     camera.near = clamp(cam.dist * 0.03, 0.3, 40); camera.fov = wide
-    if (visit.on) { visit.pose(camera.position, camera.quaternion); camera.fov = LENS; camera.near = 0.06 }
+    if (visit.on) { visit.pose(camera.position, camera.quaternion); camera.fov = visit.lens.zoom === 1 ? LENS : (Math.atan(Math.tan((LENS * Math.PI) / 360) / visit.lens.zoom) * 360) / Math.PI; camera.near = 0.06 }
     if (shift.moving) { camera.near = 0.06; shift.blend() }
     // leave room for the panel along the bottom
     const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1
@@ -222,12 +232,12 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     town.wheels.forEach((w) => { w.m.rotation.z -= d * w.speed * (still() ? 0.2 : 1) * smooth(0.1, 0.6, clear) })
     town.boats.forEach((b, i) => { toWorld(b.x, b.z, Math.sin(time * 1.1 + i * 2) * 0.14 - 0.05, b.m.position); b.m.quaternion.copy(b.m.userData.home as Quaternion); b.m.rotateZ(Math.sin(time * 0.9 + i) * 0.06); b.m.rotateX(Math.sin(time * 0.7 + i * 3) * 0.04) })
     life.step(still() ? d * 0.4 : d, count(), uniforms.uPointer.value.y > -900 ? { x: uniforms.uPointer.value.x, z: uniforms.uPointer.value.z } : null, camera, visit.on ? visit.me : null)
-    joy.step(dt, camera.position)
+    joy.step(dt, camera.position); garden.step(dt)
     fx.step(dt, (hard) => on.touched('ball', hard))
 
     shift.step(dt)
     uniforms.uLens.value += ((visit.on ? 0.85 : 1) - uniforms.uLens.value) * Math.min(1, dt * 3)
-    hand.group.visible = visit.on && !shift.moving
+    hand.group.visible = visit.on && !shift.moving && !visit.lens.up
     if (visit.on) {
       visit.step(dt); point(clock)
       hand.step(dt, { pace: visit.pace.now, stride: visit.pace.stride, aim: reachable?.kind === 'bit' ? 1 : 0 }); pour(dt)
@@ -254,14 +264,14 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
 
   const shade = new Vector3()
   let sharp = 1.6, shaded = 0
-  const draw = () => { sortByDistance(camera); renderer.render(scene, camera) }
+  const draw = () => { sortByDistance(camera, visit.on ? visit.lens.zoom : 1); renderer.render(scene, camera) }
   function render() {
-    const space = placeCamera(), ahead = visit.on ? 20 : Math.min(22, cam.dist * 0.42), way = visit.on ? -1 : 1
+    const space = placeCamera(), reachOut = visit.on ? Math.min(50, (visit.lens.zoom - 1) * 9) : 0, ahead = visit.on ? 20 + reachOut : Math.min(22, cam.dist * 0.42), way = visit.on ? -1 : 1
     uniforms.uLawn.value.set(cam.x + Math.sin(cam.yaw) * ahead * way, cam.z + Math.cos(cam.yaw) * ahead * way, 32, smooth(92, 60, cam.dist))
     lawn.visible = cam.dist < 92 && compare === null
     // on foot the shadows are drawn finer, over the stretch you are looking at
     const size = visit.on ? 26 : clamp(cam.dist * 1.15, 20, 88)
-    if (visit.on) toWorld(cam.x - Math.sin(cam.yaw) * 17, cam.z - Math.cos(cam.yaw) * 17, height(cam.x, cam.z), shade); else shade.copy(T)
+    if (visit.on) toWorld(cam.x - Math.sin(cam.yaw) * (17 + reachOut), cam.z - Math.cos(cam.yaw) * (17 + reachOut), height(cam.x, cam.z), shade); else shade.copy(T)
     sun.target.position.copy(shade)
     sun.position.copy(shade).addScaledVector(sunDir, 150)
     const sc = sun.shadow.camera
@@ -379,18 +389,33 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     cans.step(dt)
   }
   const point = (t: number) => {
-    signs.visible = visit.on && hand.full >= 0.999 && !hand.tipping
+    signs.visible = visit.on && !visit.lens.up && hand.full >= 0.999 && !hand.tipping
     if (signs.visible) BINS.forEach((b, i) => { const m = signs.children[i]; stand(b.x, b.z, height(b.x, b.z) + 1.75 + (still() ? 0 : Math.sin(t * 3.2 + i) * 0.09), still() ? 0 : t * 1.4).decompose(m.position, m.quaternion, m.scale); m.rotateX(Math.PI) })
   }
-  let reachable: Target | null = null
+  let reachable: Target | null = null, tool: Tool | null = null
+  // a ring on the ground shows where it would go
+  const ring = new Mesh(new RingGeometry(0.82, 1, 40).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: '#ffd24a', transparent: true, opacity: 0.92, side: DoubleSide, depthWrite: false }))
+  ring.visible = false; ring.renderOrder = 5; scene.add(ring)
+  /** Where you are pointing on the ground, a few steps away at most. */
+  const aimAt = (eye: Vector3, dir: Vector3): Target => {
+    const { x: mx, z: mz } = visit.me
+    let x = mx, z = mz
+    for (let t = 0.6; t < 5; t += 0.08) { const p = toThing.copy(eye).addScaledVector(dir, t); [x, z] = fromWorld(p); if (p.sub(centre).length() - R < Math.max(0, height(x, z)) + 0.04) break }
+    const why = tool === 'treat' ? (Math.hypot(x - mx, z - mz) < 0.7 ? 'A bit further away' : visit.room(x, z, 0.1) ? '' : 'No room here') : garden.list.length >= MOST ? 'This city is full of your plants' : Math.hypot(x - mx, z - mz) < 0.75 ? 'A bit further away' : refuse(tool!, { x, z }, visit.room, garden.list)
+    const r = { treat: 0.45, flower: 0.3, bush: 0.6, tree: 0.95 }[tool!]
+    stand(x, z, height(x, z) + 0.06, 0, r, 1, r).decompose(ring.position, ring.quaternion, ring.scale)
+    ;(ring.material as MeshBasicMaterial).color.set(why ? '#ff6a4d' : '#ffd24a')
+    return { kind: 'spot', id: 0, name: tool!, at: toWorld(x, z, height(x, z) + 0.25, aimed), thing: { what: tool!, x, z, why } satisfies Sown }
+  }
   // drawn in the nearest slice of depth, so your arm never pokes into a wall
   hand.group.traverse((o) => { if (!(o instanceof Mesh)) return; o.onBeforeRender = () => renderer.getContext().depthRange(0, 0.05); o.onAfterRender = () => renderer.getContext().depthRange(0, 1) })
   scene.add(camera); camera.add(hand.group); hand.group.visible = false
   const visit = makeVisitor(canvas, {
-    still, ground, others: life.people.everyone, stepped: () => on.stepped?.(), jumped: () => on.jumped?.(),
-    aim(t, x, y) { reachable = t; on.aim?.(t, x, y) },
+    still, ground, others: life.people.everyone, stepped: () => on.stepped?.(), jumped: () => on.jumped?.(), shoot: () => on.shoot?.(),
+    aim(t, x, y) { reachable = t; ring.visible = t?.kind === 'spot'; on.aim?.(t, x, y) },
     seek(eye, dir) {
       if (cans.busy) return null
+      if (tool) return aimAt(eye, dir)
       let best: Target | null = null, least = 1
       const { x: mx, z: mz } = visit.me
       const consider = (kind: Target['kind'], id: number, name: string, x: number, z: number, h: number, reach: number, loose: number, thing: unknown) => {
@@ -409,7 +434,8 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
       return best
     },
     act(t) {
-      if (t.kind === 'person') { life.people.hail(t.thing as Someone, visit.me); hand.wave(); visit.face(t.thing as Someone); on.met?.(t.thing as Someone) }
+      if (t.kind === 'spot') { const s = t.thing as Sown; if (!s.why) on.sowed?.(s.what, { x: s.x, z: s.z }) }
+      else if (t.kind === 'person') { life.people.hail(t.thing as Someone, visit.me); hand.wave(); visit.face(t.thing as Someone); on.met?.(t.thing as Someone) }
       else if (t.kind === 'animal') { const b = t.thing as Someone; b.hop = 1; on.touched(t.name as Species); if (!still()) fx.burst(t.at.clone(), 7, 2.2, [PARTY[1], PARTY[0]], 0.12) }
       else if (t.kind === 'junk') { choose(t.thing as Junk); on.placed(work); on.touched('junk') }
       else if (t.kind === 'bin') {
@@ -430,6 +456,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
       }
     },
   })
+  const peek = makePeek(scene, renderer), framing = makeFraming(life.flocks, peek)
   let dragging = false, moved = 0
   const fingers = new Map<number, { x: number; y: number }>()
   const touch = () => { lastTouch = clock }
@@ -472,7 +499,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   canvas.addEventListener('pointerup', lifted); canvas.addEventListener('pointercancel', lifted)
   canvas.addEventListener('pointerleave', () => { uniforms.uPointer.value.y = -999 })
   canvas.addEventListener('contextmenu', (e) => e.preventDefault())
-  if (!page) canvas.addEventListener('wheel', (e) => { e.preventDefault(); if (!visit.on) zoom(Math.exp(clamp(e.deltaY, -60, 60) * (e.ctrlKey ? 0.012 : 0.0032))) }, { passive: false })
+  if (!page) canvas.addEventListener('wheel', (e) => { e.preventDefault(); if (visit.on) visit.zoom(Math.exp(-clamp(e.deltaY, -60, 60) * (e.ctrlKey ? 0.012 : 0.004))); else zoom(Math.exp(clamp(e.deltaY, -60, 60) * (e.ctrlKey ? 0.012 : 0.0032))) }, { passive: false })
 
   function tap(cx: number, cy: number) {
     if (cam.dist > 600 && page) return
@@ -541,7 +568,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
         shift.from(still() || far)
         visit.enter(start, to ? Math.atan2(start.x - to.x, start.z - to.z) : cam.yaw)
       },
-      leave() { if (!visit.on) return; if (cans.busy) { hand.settle(); cans.shut() } signs.visible = false; shift.from(still()); visit.leave() },
+      leave() { if (!visit.on) return; tool = null; ring.visible = false; if (cans.busy) { hand.settle(); cans.shut() } signs.visible = false; shift.from(still()); visit.leave() },
       act: visit.act,
       get centred() { return visit.centred },
       /** Lets the mouse go, so buttons can be used. */
@@ -550,12 +577,41 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
       say(w: Someone, seconds: number, feel?: Feel) { life.people.speak(w, seconds, feel) },
       bye(w: Someone) { if (!still()) joy.heart(toWorld(w.x, w.z, floorAt(w.x, w.z) + w.size * 2, new Vector3()), 0.3, 0.4); life.people.bye(w); hand.wave(); visit.face(null) },
       set sack(v: number) { hand.full = v },
+      /** What you hold out over the ground, ready to let go of. */
+      get tool() { return tool },
+      set tool(v: Tool | null) { tool = v; if (!v) ring.visible = false },
+      plant(p: Planted) { garden.add(p); hand.wave(); if (!still()) fx.burst(toWorld(p.x, p.z, height(p.x, p.z) + 0.3, new Vector3()), 14, 2.4, LEAF, 0.12) },
+      /** Throws down some seeds. Says how many animals are coming for them. */
+      feed(at: { x: number; z: number }) { const n = life.invite(at, 75); if (n) { garden.scatter(visit.me, at, 75); hand.wave() } return n },
+      /** How far a spot is, and how much to turn right to face it. */
+      way(b: { x: number; z: number }) { const { x, z, yaw } = visit.me, dx = b.x - x, dz = b.z - z, s = Math.sin(yaw), c = Math.cos(yaw); return { far: Math.hypot(dx, dz), turn: Math.atan2(dx * c - dz * s, -dx * s - dz * c) } },
+      /** Somebody in this city, by their number. */
+      person: (id: number) => life.people.everyone.find((w) => w.id === id),
       /** The nearest trash can: how far, and how much to turn right to face it. */
       get bin() {
         const { x, z, yaw } = visit.me, b = BINS.reduce<(typeof BINS)[number] | null>((a, o) => (!a || Math.hypot(o.x - x, o.z - z) < Math.hypot(a.x - x, a.z - z) ? o : a), null)
         if (!b) return null
         const dx = b.x - x, dz = b.z - z, s = Math.sin(yaw), c = Math.cos(yaw)
         return { far: Math.hypot(dx, dz), turn: Math.atan2(dx * c - dz * s, -dx * s - dz * c) }
+      },
+      /** The camera in your hands. */
+      lens: {
+        get up() { return visit.lens.up },
+        get zoom() { return visit.lens.zoom },
+        raise(up: boolean) { if (!up || !(hand.tipping || cans.busy || shift.moving)) visit.raise(up); if (!visit.lens.up) peek.stop() },
+        turn: visit.zoom,
+        /** The animal in the frame, if there is one. */
+        subject: () => (visit.lens.up ? framing(camera, canvas.clientWidth, canvas.clientHeight, clock) : null),
+        /** Draws what is in the frame once more, extra sharp, on a picture of its own. */
+        snap() {
+          const w = canvas.clientWidth, h = canvas.clientHeight, f = frameOf(w, h), ratio = renderer.getPixelRatio(), fine = clamp(1500 / f.w, ratio, 2.5)
+          renderer.setPixelRatio(fine); renderer.setSize(w, h, false); shaded = 0; render()
+          const photo = document.createElement('canvas'), k = canvas.width / w
+          photo.width = Math.min(1500, Math.round(f.w * k)); photo.height = Math.round(photo.width / 1.5)
+          photo.getContext('2d')!.drawImage(canvas, f.x * k, f.y * k, f.w * k, f.h * k, 0, 0, photo.width, photo.height)
+          renderer.setPixelRatio(ratio); renderer.setSize(w, h, false); render()
+          return photo
+        },
       },
       me: visit.me, debug: visit, reach: () => reachable,
     },
@@ -587,6 +643,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
       life.flocks.forEach((f) => f.list.forEach((b) => { b.shown = count() >= f.at ? 1 : 0 }))
       current = nextPiece(cleared, work)
     },
+    garden: { set: garden.set, get list() { return garden.list }, set focused(v: number) { garden.focused = v } },
     fly: go,
     /** Sets how much of the bay is healed, working outwards from the middle of the beach. Pieces in `kept` stay cleared. */
     grow(n: number, kept: ReadonlySet<number>) {
@@ -670,7 +727,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     get count() { return count() },
     cities: cities.count,
     get place() { return work },
-    debug: { home: HOME, scene, loose: junk.loose, people: life.people.everyone, draw: () => { frames++; render() }, cam, goal, go, renderer, get frames() { return frames } },
+    debug: { home: HOME, scene, loose: junk.loose, people: life.people.everyone, flocks: life.flocks, draw: () => { frames++; render() }, cam, goal, go, renderer, get frames() { return frames } },
   }
 }
 export type World = ReturnType<typeof createWorld>

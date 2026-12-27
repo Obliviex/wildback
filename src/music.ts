@@ -350,6 +350,8 @@ export function makeSound() {
       else if (what === 'drop') { const f = 0.8 + Math.random() * 0.6; tone(sfx, t, 150 * f, 'sine', 0.09, 0.003, 0, 0.09, 0.15, 0, 0.6); tone(sfx, t, (Math.random() < 0.4 ? 2300 : 900) * f, 'triangle', 0.02, 0.001, 0, 0.06, 0.25) }
       else { tone(sfx, t, 105, 'sine', 0.24, 0.003, 0.01, 0.2, 0.2, 0, 0.5); for (const f of [310, 720, 1330]) tone(sfx, t, f, 'square', 0.014, 0.002, 0, 0.12, 0.25); marimba(sfx, t + 0.28, 81, 0.09); marimba(sfx, t + 0.38, 86, 0.09) }
     }),
+    /** A camera's shutter: open, shut. */
+    shutter: () => play((t) => { for (const [at, f] of [[0, 1], [0.07, 0.8]]) { tone(sfx, t + at, 1900 * f, 'square', 0.03, 0.001, 0, 0.018, 0.05); tone(sfx, t + at, 4300 * f, 'sawtooth', 0.016, 0.001, 0, 0.012, 0.05); tone(sfx, t + at, 240 * f, 'sine', 0.09, 0.001, 0, 0.04, 0.05) } }),
     clank: () => play((t) => { for (const f of [523, 1240, 2110]) tone(sfx, t, f * (0.9 + Math.random() * 0.2), 'square', 0.014, 0.002, 0, 0.14, 0.2) }),
     bounce: (hard: number) => play((t) => { tone(sfx, t, 150 + hard * 60, 'sine', 0.05 + hard * 0.2, 0.003, 0, 0.16, 0.1, 0, 1.7) }),
     hello: (big: boolean) => play((t) => { const f = big ? 420 : 900 + Math.random() * 400; tone(sfx, t, f, 'triangle', 0.09, 0.01, 0.02, 0.12, 0.4, 0, 1.5); tone(sfx, t + 0.15, f * 1.25, 'triangle', 0.09, 0.01, 0.02, 0.15, 0.4, 0, 1.4) }),

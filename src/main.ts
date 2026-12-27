@@ -4,9 +4,10 @@ import './style.css'
 import { BookOpen, Check, ChevronsLeftRight, Globe, Layers, Minus, Music, Pause, Play, Plus, Settings, SkipForward, Square, Trash2, X } from 'lucide'
 import { $, duration, h, plural, svg } from './dom.ts'
 import { playFilm, SHOTS } from './film.ts'
+import { makePhotos } from './photos.ts'
 import { makeSound } from './music.ts'
 import { SONGS } from './songs.ts'
-import { LITTER, dayKey, lastWeek, load, save, streak, travel, type Pad } from './store.ts'
+import { LITTER, dayKey, focusedInAll, lastWeek, load, save, streak, travel, type Pad } from './store.ts'
 import { makeStroll } from './stroll.ts'
 import { makeUpdates } from './update.ts'
 import { clock, finished, idle, MINUTE, pause, remaining, resume, settle, start } from './timer.ts'
@@ -52,6 +53,8 @@ const makeWorld = () => createWorld($<HTMLCanvasElement>('#world'), {
   met: (w) => stroll.talk(w),
   picked: (id, name) => stroll.picked(id, name),
   full: () => stroll.full(), emptied: () => stroll.emptied(), can: (what) => sound.can(what),
+  sowed: (what, at) => stroll.sowed(what, at),
+  shoot: () => void photos.shoot(),
   stepped: () => sound.step(), jumped: () => sound.jump(),
   placed(place) { data.bay.at = place; save(data); if (data.timer.phase !== 'break') toast('Cleaning here next', 'spot') },
 }, still)
@@ -60,10 +63,11 @@ let world = makeWorld()
 const setSpeed = () => { world.speed = document.hasFocus() || data.speed === 30 ? data.speed : 30 }
 setSpeed()
 addEventListener('focus', setSpeed); addEventListener('blur', () => setTimeout(setSpeed))
+const photos = makePhotos({ world: () => world, data, sound, still, city: here, cleared: () => data.bay.cleared.length, save: () => save(data), toast: (words) => toast(words), panel: (title, ...body) => panel(title, ...body) })
 const stroll = makeStroll({
-  world: () => world, data, sound, still,
+  world: () => world, data, sound, still, photos,
   place: () => ({ city: here(), next: data.planet.healed < CITIES - 1 ? cityName(data.planet.healed + 1) : null, heal: heal(), cleared: data.bay.cleared.length, left: PIECES - data.bay.cleared.length, litter: data.litter.ids.length, mode: data.timer.phase === 'idle' ? 'idle' : data.timer.running ? data.timer.phase : 'paused', home: stroll.home(data.bay.cleared.length) }),
-  changed: () => { shown = ''; draw() }, save: () => save(data),
+  changed: () => { shown = ''; draw() }, save: () => save(data), toast: (words) => toast(words),
 })
 /** Swaps the city on screen for another one. Everything else, floating windows included, stays as it is. */
 function raise(city: number) {
@@ -90,7 +94,7 @@ const sign = h('div', { class: 'sign' }, h('b', {}, here()), h('div', { class: '
 const round = (label: string, icon: typeof X, go: () => void, id?: string) => h('button', { class: 'round', id, 'aria-label': label, 'data-tip': label, onclick: () => { sound.click(); go() } }, svg(icon))
 let inSpace = false
 const planet = round('See the planet', Globe, () => { if (stroll.on) stroll.leave(); inSpace = !inSpace; if (inSpace) world.space(); else world.home() })
-$('#top').append(sign, h('div', { class: 'tools' }, round('Walk around', stroll.icon, () => { inSpace = false; stroll.toggle() }, 'walk'), planet, round('Before and after', ChevronsLeftRight, compare), round('Launch pads', Layers, openPads), round('Journal', BookOpen, openJournal), round('Music and sound', Music, openSound), round('Settings', Settings, openSettings)))
+$('#top').append(sign, h('div', { class: 'tools' }, round('Walk around', stroll.icon, () => { inSpace = false; stroll.toggle() }, 'walk'), planet, round('Before and after', ChevronsLeftRight, compare), round('Launch pads', Layers, openPads), round('Journal', BookOpen, openJournal), round('Wildlife book', photos.icon, () => void photos.openBook()), round('Music and sound', Music, openSound), round('Settings', Settings, openSettings)))
 const updates = makeUpdates({ toast: (words) => toast(words), click: () => sound.click(), before: () => save(data) })
 function refreshTop() {
   const n = data.bay.cleared.length
@@ -216,6 +220,7 @@ function count() {
   data.bay.ms += earned
   const day = dayKey(Date.now())
   data.days[day] = (data.days[day] ?? 0) + earned
+  world.garden.focused = focusedInAll(data.days)
   while (data.bay.cleared.length < Math.min(PIECES, Math.floor(data.bay.ms / MINUTE))) {
     const id = world.clearOne()
     if (id === null) break
@@ -311,19 +316,20 @@ function openSettings() {
     speedRow(),
     updates.row(),
     h('div', { class: 'row' }, h('span', {}, 'Opening film', h('small', {}, data.timer.phase === 'idle' ? 'See how it all began' : 'You can watch it when your session ends')), h('button', { class: 'plain', disabled: data.timer.phase !== 'idle', onclick: () => { shut(); setTimeout(() => void film(), 200) } }, 'Watch again')),
-    h('div', { class: 'keys' }, h('h3', {}, 'Keys'), ...[['Space', 'Start or pause'], ['F', 'Walk around'], ['W A S D', 'Walk, once you are down there. Tap W twice to run'], ['Space', 'Jump, on foot'], ['Shift', 'Sneak, on foot'], ['T', 'Start or pause, on foot'], ['Arrows', 'Look around'], ['+  −', 'Zoom'], ['G', 'See the planet'], ['M', 'Music on or off'], ['Shift + drag', 'Move across the bay']].map(([k, v]) => h('p', {}, h('kbd', {}, k), v))))
+    h('div', { class: 'keys' }, h('h3', {}, 'Keys'), ...[['Space', 'Start or pause'], ['F', 'Walk around'], ['W A S D', 'Walk, once you are down there. Tap W twice to run'], ['Space', 'Jump, on foot'], ['Shift', 'Sneak, on foot'], ['T', 'Start or pause, on foot'], ['C', 'Camera, on foot. Scroll to zoom'], ['1 – 4', 'Use your seeds, on foot. Empty your bag in a trash can to get some'], ['B', 'Wildlife book'], ['Arrows', 'Look around'], ['+  −', 'Zoom'], ['G', 'See the planet'], ['M', 'Music on or off'], ['Shift + drag', 'Move across the bay']].map(([k, v]) => h('p', {}, h('kbd', {}, k), v))))
 }
 function openJournal() {
   const week = lastWeek(data.days, Date.now()), most = Math.max(MINUTE * 30, ...week.map((d) => d.ms)), total = Object.values(data.days).reduce((a, b) => a + b, 0), run = streak(data.days, Date.now()), n = data.bay.cleared.length, all = data.planet.healed * PIECES + n
   const stat = (v: string, l: string, c: string) => h('div', { class: 'stat', style: `--c:${c}` }, h('b', {}, v), l)
-  panel('Journal',
-    h('div', { class: 'stats' }, stat(String(run), run === 1 ? 'day in a row' : 'days in a row', '#ff8f6b'), stat(duration(total), 'focused in all', '#ffc93c'), stat(String(n), 'junk cleared', '#8fce4e')),
+  const { shut } = panel('Journal',
+    h('div', { class: 'stats' }, stat(String(run), run === 1 ? 'day in a row' : 'days in a row', '#ff8f6b'), stat(duration(total), 'focused in all', '#ffc93c'), stat(String(n), 'junk cleared', '#8fce4e'), stat(String(data.planted), data.planted === 1 ? 'thing planted' : 'things planted', '#a78be0')),
     h('div', { class: 'week', role: 'img', 'aria-label': `Last 7 days: ${week.map((d) => `${new Date(d.t).toLocaleDateString('en', { weekday: 'long' })} ${duration(d.ms)}`).join(', ')}` }, ...week.map((d, i) => h('div', { class: i === 6 ? 'today' : '' }, h('span', {}, d.ms >= MINUTE ? duration(d.ms) : ''), h('i', { style: `height:${d.ms ? Math.max(5, (d.ms / most) * 84) : 3}px` }), new Date(d.t).toLocaleDateString('en', { weekday: 'short' })))),
     h('h3', {}, 'The whole planet'),
     h('div', { class: 'meter', role: 'img', 'aria-label': `${all} of ${WORLD} pieces cleared` }, h('i', { style: `width:${Math.max(all ? 1.5 : 0, (all / WORLD) * 100)}%` })),
     h('p', { class: 'whole' }, `${data.planet.healed + (whole() ? 1 : 0)} of ${CITIES} cities healed. ${all.toLocaleString('en')} of ${WORLD.toLocaleString('en')} pieces, one a minute, so about ${Math.ceil((WORLD - all) / 60)} hours to go.`),
     h('h3', {}, 'Who has come home'),
     h('div', { class: 'animals' }, ...RETURNS.map((r) => h('span', { class: n >= r.at ? 'here' : '' }, n >= r.at ? svg(Check) : null, n >= r.at ? r.name : `At ${r.at} pieces`))),
+    h('button', { type: 'button', class: 'plain wide', onclick: () => { shut(); setTimeout(() => void photos.openBook(), 200) } }, svg(photos.icon), 'Open your wildlife book'),
     h('h3', {}, 'Sessions'),
     data.sessions.length ? h('ul', { class: 'sessions' }, ...data.sessions.slice(0, 40).map((s) => h('li', {}, h('span', {}, s.task || 'Focus', h('small', {}, new Date(s.at).toLocaleString('en', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))), h('b', {}, s.ms < MINUTE ? 'Under 1m' : duration(s.ms))))) : h('p', { class: 'none' }, 'Your first session will show up here.'))
 }
@@ -368,6 +374,7 @@ addEventListener('keydown', (e) => {
   if (stroll.on ? e.key.toLowerCase() === 't' : e.key === ' ' && !at.closest?.('button')) { e.preventDefault(); if (e.repeat) return; if (data.timer.phase === 'idle') begin(); else toggle() }
   else if (e.key === 'g') planet.click()
   else if (e.key === 'f' && !e.repeat) { sound.click(); inSpace = false; stroll.toggle() }
+  else if (e.key === 'b' && !e.repeat) { sound.click(); void photos.openBook() }
   else if (e.key === 'm') { data.music = data.music ? 0 : 0.6; sound.wake(); sound.set({ volume: data.music }); save(data); toast(data.music ? 'Music on' : 'Music off') }
   else if (world.key(e.key)) e.preventDefault()
 })
@@ -397,6 +404,8 @@ function settleIn(fromSpace: boolean) {
   if (data.litter.city !== data.planet.healed || data.litter.v !== LITTER) data.litter = { city: data.planet.healed, ids: [], total: data.litter.total, v: LITTER }
   world.load(data.bay.cleared, data.bay.at)
   world.litter.taken = data.litter.ids
+  world.garden.set(data.garden[data.planet.healed] ?? [], focusedInAll(data.days))
+  if (data.errand && !data.errand.key.startsWith(`${here()}|`)) data.errand = null // they stayed behind in the city before
   world.minute = (data.bay.ms % MINUTE) / MINUTE
   shown = ''
   sound.set({ volume: data.music, sounds: data.sounds, heal: heal(), mood: 'idle' })

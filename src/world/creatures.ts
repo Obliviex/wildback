@@ -170,7 +170,7 @@ export const models: Record<Species, () => Beast> = {
   },
 }
 
-type Being = { x: number; z: number; tx: number; tz: number; turn: number; wait: number; step: number; hop: number; home: Spot; seed: number; shown: number; moving: number; feed: number; look: number; shy: number; play: number; spin: number; high: number; path: number[] | null; time: number; last: number; near: Map<Spot, number>; slot: number }
+type Being = { x: number; z: number; tx: number; tz: number; turn: number; wait: number; step: number; hop: number; home: Spot; seed: number; shown: number; moving: number; feed: number; look: number; shy: number; play: number; spin: number; high: number; path: number[] | null; time: number; last: number; near: Map<Spot, number>; slot: number; /** Food it has seen, or the way back home. */ lure: (Spot & { until: number; food: boolean; /** Which way round it is passing something. */ side: number }) | null }
 type Flock = { kind: Species; mesh: InstancedMesh; step: InstancedBufferAttribute; going: InstancedBufferAttribute; leaning: InstancedBufferAttribute; lean: number; sink: number; list: Being[]; size: number; at: number }
 /** `scale` turns a model into real size (1 unit is about 1.35 m), `size` is how tall that makes it, `stride` the ground covered by one full stride, `bob` how far its back rises, and `feeds` how often it puts its head down. */
 type Life = { n: number; scale: number; size: number; speed: number; stride: number; bob: number; rock: number; feeds: number; long: number }
@@ -199,7 +199,7 @@ export function makeCreatures() {
     group.add(mesh)
     const list = Array.from({ length: n }, (_, i): Being => {
       const b = being(i)
-      return { tx: b.x, tz: b.z, turn: rand() * 6.28, wait: 0.5 + rand() * 6, step: rand(), hop: 0, home: { x: b.x, z: b.z }, seed: rand(), shown: 0, moving: 0, feed: 0, look: 0, slot: -1, shy: rand() * 0.2, play: 0, spin: 1, high: 0, path: null, time: 0, last: 0, near: new Map(), ...b }
+      return { tx: b.x, tz: b.z, turn: rand() * 6.28, wait: 0.5 + rand() * 6, step: rand(), hop: 0, home: { x: b.x, z: b.z }, seed: rand(), shown: 0, moving: 0, feed: 0, look: 0, slot: -1, shy: rand() * 0.2, play: 0, spin: 1, high: 0, path: null, time: 0, last: 0, near: new Map(), lure: null, ...b }
     })
     flocks.push({ kind, mesh, step, going, leaning, lean: s.lean, sink: s.lean * s.hips * scale, list, size, at })
   }
@@ -227,13 +227,25 @@ export function makeCreatures() {
     const off = from ? Math.atan2(b.z - from.z, b.x - from.x) : 0
     for (let k = 0; k < 10; k++) {
       const a = from ? off + (Math.random() - 0.5) * 2.6 : Math.random() * 6.283, r = from ? 1.2 + Math.random() * 1.6 : 1.5 + Math.random() * 4.5, at = from ? b : b.home, x = at.x + Math.cos(a) * r, z = at.z + Math.sin(a) * r, far = Math.hypot(x - b.x, z - b.z), hops = Math.ceil(far / 0.4)
-      if (far < 0.8 || far > 9 || !wants[kind]!(x, z, coast(x) - z)) continue
+      if (far < 0.8 || far > 9 || (!wants[kind]!(x, z, coast(x) - z) && wants[kind]!(b.x, b.z, coast(b.x) - b.z))) continue
       let free = true
       for (let n = 1; n <= hops && free; n++) free = ok(b.x + ((x - b.x) * n) / hops, b.z + ((z - b.z) * n) / hops)
       if (free) { b.tx = x; b.tz = z; return true }
     }
     return false
   }
+  /** One leg of the way to something it wants, round whatever stands between. */
+  const toward = (b: Being, to: NonNullable<Being['lure']>) => {
+    const d = Math.hypot(to.x - b.x, to.z - b.z), way = Math.atan2(to.z - b.z, to.x - b.x)
+    for (const far of [5, 2.4, 1.1].map((v) => Math.min(v, d))) for (const bend of [0, 0.35, 0.8, 1.3, 1.9, -0.35, -0.8, -1.3, -1.9]) {
+      const turn = bend * to.side, x = b.x + Math.cos(way + turn) * far, z = b.z + Math.sin(way + turn) * far, hops = Math.ceil(far / 0.4)
+      let free = true
+      for (let n = 1; n <= hops && free; n++) free = ok(b.x + ((x - b.x) * n) / hops, b.z + ((z - b.z) * n) / hops, 0.2)
+      if (free) { if (bend < 0) to.side = -to.side; b.tx = x; b.tz = z; return true }
+    }
+    return false
+  }
+  const SNACKS: Species[] = ['rabbit', 'squirrel', 'deer', 'fox', 'cat']
   group.add(people.group)
   for (const f of flocks) if (LAND[f.kind]) for (const at of f.list) people.animals.push({ at, long: LAND[f.kind]!.long * 0.5 })
 
@@ -354,8 +366,11 @@ export function makeCreatures() {
           if (b.shy <= 0) {
             b.shy = 0.15 + b.seed * 0.1
             const o = people.everyone.find((o) => { const now = Math.hypot(o.x - b.x, o.z - b.z), was = b.near.get(o); if (now < 2.6) b.near.set(o, now); else if (was !== undefined) b.near.delete(o); return now < 1.7 + life.long * 0.5 && was !== undefined && was - now > 0.03 })
-            if (o && (b.wait > 0 || Math.hypot(b.tx - o.x, b.tz - o.z) < 1.2) && choose(f.kind, b, o)) b.wait = 0
+            if (o && !b.lure?.food && (b.wait > 0 || Math.hypot(b.tx - o.x, b.tz - o.z) < 1.2) && choose(f.kind, b, o)) b.wait = 0
           }
+          if (b.lure && time > b.lure.until) b.lure = b.lure.food && Math.hypot(b.home.x - b.x, b.home.z - b.z) > 7 ? { ...b.home, until: time + 70, food: false, side: 1 } : null
+          const near = b.lure ? Math.hypot(b.lure.x - b.x, b.lure.z - b.z) < 0.7 : false, speed = life.speed * (b.lure?.food && !near ? 1.8 : 1), eating = near && b.lure!.food
+          if (near && !eating) b.lure = null
           let dx = b.tx - b.x, dz = b.tz - b.z, want = 0, feeding = 0
           const d = Math.hypot(dx, dz)
           if (b.play > 0) {
@@ -374,18 +389,19 @@ export function makeCreatures() {
             leap = Math.max(0, swing) * high * life.size * ease; long = swing * 0.15 * ease; whip = 0.55 * ease
           } else if (b.wait > 0) {
             b.wait -= dt
-            feeding = b.wait > 0.9 && b.wait < 7 && b.seed * 7 % 1 < life.feeds ? 1 : 0
-            if (b.wait <= 0 && !choose(f.kind, b)) b.wait = 1 + Math.random() * 2
-          } else if (d < 0.18 || d > 9) { b.wait = 2 + Math.random() * 9; b.tx = b.x; b.tz = b.z }
+            feeding = eating ? 1 : b.wait > 0.9 && b.wait < 7 && b.seed * 7 % 1 < life.feeds ? 1 : 0
+            if (eating) b.wait = 0.5
+            else if (b.wait <= 0 && !(b.lure ? toward(b, b.lure) : choose(f.kind, b))) b.wait = 1 + Math.random() * 2
+          } else if (d < 0.18 || d > 9) { b.wait = b.lure ? 0.05 : 2 + Math.random() * 9; b.tx = b.x; b.tz = b.z }
           else {
             // it turns to face where it is going, and only ever moves the way it faces
             let da = Math.atan2(dx, dz) - b.turn
             da = Math.atan2(Math.sin(da), Math.cos(da))
-            const quick = (1.6 + life.speed * 1.4) * dt
+            const quick = (1.6 + speed * 1.4) * dt
             b.turn += clamp(da * 6 * dt, -quick, quick)
             const facing = clamp((Math.cos(da) - 0.55) / 0.4)
             want = facing > 0 ? Math.max(0.3, facing) * clamp(d * 1.6 + 0.25, 0, 1) : 0.28 // small steps on the spot while it turns
-            const go = life.speed * b.moving * facing
+            const go = speed * b.moving * facing
             const x = b.x + Math.sin(b.turn) * go * dt, z = b.z + Math.cos(b.turn) * go * dt
             const into = (o: Spot, r: number) => { const near = Math.hypot(o.x - x, o.z - z); return near < r && near < Math.hypot(o.x - b.x, o.z - b.z) }
             if (f.list.some((o) => o !== b && o.shown > 0 && into(o, life.long * 1.1 + 0.15)) || people.everyone.some((o) => into(o, life.long * 0.5 + 0.6))) { b.wait = 0.4 + Math.random(); b.tx = b.x; b.tz = b.z } // never through each other, or anybody
@@ -395,7 +411,7 @@ export function makeCreatures() {
           b.moving += clamp(want - b.moving, -dt * 3.5, dt * 2.5)
           b.feed += clamp(feeding - b.feed, -dt * 1.6, dt * 0.9)
           // a resting animal lifts its head and watches whoever comes close
-          const ex = eye.position.x - b.x, ez = eye.position.z - b.z, face = Math.atan2(ex, ez) - b.turn, aside = Math.atan2(Math.sin(face), Math.cos(face)), watch = b.play <= 0 && b.moving < 0.3 && Math.hypot(ex, ez, eye.position.y - 1) < 7 && Math.abs(aside) < 2
+          const ex = eye.position.x - b.x, ez = eye.position.z - b.z, face = Math.atan2(ex, ez) - b.turn, aside = Math.atan2(Math.sin(face), Math.cos(face)), watch = !eating && b.play <= 0 && b.moving < 0.3 && Math.hypot(ex, ez, eye.position.y - 1) < 7 && Math.abs(aside) < 2
           if (watch) { b.look += (clamp(aside, -1.15, 1.15) - b.look) * Math.min(1, dt * 7); b.feed = Math.max(0, b.feed - dt * 2.6) }
           else b.look += (Math.sin(time * 0.31 + b.seed * 60) * Math.sin(time * 0.13 + b.seed * 90) * 1.1 * (1 - b.moving) - b.look) * Math.min(1, dt * 1.5)
           beat = b.step; much = b.moving
@@ -429,6 +445,19 @@ export function makeCreatures() {
   }
   return {
     group, step, flocks, people, celebrate,
+    /** Food on the ground: the nearest few animals come for it. Says how many. */
+    invite(at: Spot, seconds: number) {
+      const close = flocks.filter((f) => SNACKS.includes(f.kind)).flatMap((f) => f.list.filter((b) => b.shown > 0.9).map((b) => ({ b, long: LAND[f.kind]!.long, d: Math.hypot(b.x - at.x, b.z - at.z) }))).filter((o) => o.d < 38).sort((a, b) => a.d - b.d).slice(0, 5)
+      close.forEach(({ b, long }, i) => {
+        // each gets a side of its own, somewhere it can stand
+        const r = long * 0.55 + 0.35, first = Math.atan2(close[0].b.z - at.z, close[0].b.x - at.x) + (i * TAU) / close.length
+        let a = first
+        for (let k = 0; k < 9 && !ok(at.x + Math.cos(a) * r, at.z + Math.sin(a) * r, 0.2); k++) a = first + ((k % 2 ? 1 : -1) * (k + 2) * 0.17)
+        b.lure = { x: at.x + Math.cos(a) * r, z: at.z + Math.sin(a) * r, until: uniforms.uTime.value + seconds, food: true, side: b.seed > 0.5 ? 1 : -1 }
+        b.play = 0; if (b.wait > 0) b.wait = 0.1 + i * 0.25
+      })
+      return close.length
+    },
     /** The animal or person nearest a point on screen, measured by `project`. */
     pick(project: (p: Vector3) => number) {
       let best: { kind: Species | 'person'; tall: number; being: { x: number; z: number; hop: number } } | null = null, near = 30

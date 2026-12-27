@@ -48,7 +48,7 @@ export function sparser(g: BufferGeometry, every: number, wide: number) {
   return join(g, corners, (from, _k, v) => { const m = middle.get(root(spot[from]))!; v.set(m.x + (p.getX(from) - m.x) * wide, p.getY(from), m.z + (p.getZ(from) - m.z) * wide) })
 }
 
-type Pair = { from: InstancedMesh; near: InstancedMesh; far: InstancedMesh; names: string[]; radius: number; limit: number; fixed: boolean; seen: number; count: number; eye: Vector3 }
+type Pair = { from: InstancedMesh; near: InstancedMesh; far: InstancedMesh; names: string[]; radius: number; limit: number; fixed: boolean; seen: number; count: number; eye: Vector3; zoom: number }
 const pairs: Pair[] = []
 /** The original mesh keeps the list of what stands where, and two others draw it: one for what is near, one for the rest.
     `limit` is a distance, or how many times its own size away something may be when `fixed` is off. */
@@ -69,7 +69,7 @@ export function detail(from: InstancedMesh, made: ReturnType<typeof join>, limit
     return m
   }
   from.layers.disableAll() // it is never drawn itself
-  pairs.push({ from, near: copy(false), far: copy(true), names, radius: g.boundingSphere!.radius, limit, fixed, seen: -1, count: -1, eye: new Vector3(1e9, 0, 0) })
+  pairs.push({ from, near: copy(false), far: copy(true), names, radius: g.boundingSphere!.radius, limit, fixed, seen: -1, count: -1, eye: new Vector3(1e9, 0, 0), zoom: 1 })
 }
 /** Everything solid under `on` with a shape worth simplifying. */
 export function detailAll(on: Object3D, limit = 34) {
@@ -78,18 +78,18 @@ export function detailAll(on: Object3D, limit = 34) {
   for (const m of found) detail(m, plainer(m.geometry), limit)
 }
 export const forget = () => { pairs.length = 0 }
-/** Called before every picture. Lists that have not changed are left alone. */
-export function sortByDistance(camera: Camera) {
+/** Called before every picture. Lists that have not changed are left alone. `zoom` is how many times closer things look than they are. */
+export function sortByDistance(camera: Camera, zoom = 1) {
   const e = camera.position
   for (const t of pairs) {
     const { from, near, far } = t, version = from.instanceMatrix.version, n = from.visible ? from.count : 0
     if (!n) { near.count = far.count = 0; near.visible = far.visible = false; t.seen = -1; continue }
-    if (version === t.seen && n === t.count && t.eye.distanceToSquared(e) < 1) continue
-    t.seen = version; t.count = n; t.eye.copy(e)
+    if (version === t.seen && n === t.count && t.zoom === zoom && t.eye.distanceToSquared(e) < 1) continue
+    t.seen = version; t.count = n; t.zoom = zoom; t.eye.copy(e)
     const m = from.instanceMatrix.array, c = from.instanceColor?.array, to = [near, far], used = [0, 0]
     for (let i = 0; i < n; i++) {
       const k = i * 16, sx = Math.hypot(m[k], m[k + 1], m[k + 2]), sy = Math.hypot(m[k + 4], m[k + 5], m[k + 6]), d = Math.hypot(m[k + 12] - e.x, m[k + 13] - e.y, m[k + 14] - e.z)
-      const w = d > (t.fixed ? t.limit : t.limit * t.radius * Math.max(sx, sy)) ? 1 : 0, o = to[w], j = used[w]++
+      const w = d / zoom > (t.fixed ? t.limit : t.limit * t.radius * Math.max(sx, sy)) ? 1 : 0, o = to[w], j = used[w]++
       for (let q = 0; q < 16; q++) o.instanceMatrix.array[j * 16 + q] = m[k + q]
       if (c) for (let q = 0; q < 3; q++) o.instanceColor!.array[j * 3 + q] = c[i * 3 + q]
       for (const name of t.names) { const a = from.geometry.attributes[name] as InstancedBufferAttribute, b = o.geometry.attributes[name] as InstancedBufferAttribute, s = a.itemSize; for (let q = 0; q < s; q++) b.array[j * s + q] = a.array[i * s + q] }
