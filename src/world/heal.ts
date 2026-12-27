@@ -24,6 +24,11 @@ function grain() {
 export const uniforms = {
   uHeal: { value: map() as Texture },
   uTime: { value: 0 },
+  /** 1 while your eyes are under water. */
+  uUnder: { value: 0 },
+  /** How alive the sea is as a whole, and where it has been woken up by hand. */
+  uPure: { value: 1 }, uWake: { value: map() as Texture },
+  uSunDir: { value: new Vector3(-0.42, 0.66, 0.66).normalize() },
   uWind: { value: 1 },
   /** How far from the eye plants keep clear, as a share of the usual. Smaller when you are on foot. */
   uLens: { value: 1 },
@@ -140,6 +145,8 @@ export function clearLand() {
   for (const t of [healed, untouched, wide]) { t.dispose(); t.needsUpdate = true }
 }
 const frustum = new Frustum(), both = new Matrix4(), ball = new Sphere(), seenFrom = new Vector3(0, 1e9, 0), seenTurn = new Quaternion(), eye = new Vector3()
+/** Something that was hidden is shown again, so the lists need rebuilding. */
+export const lookAgain = () => { stale = true }
 let stale = true, room = 12, seenLens = 0
 /** Whether something is on screen, or close enough to it that its shadow might be. */
 export const inView = (p: Vector3, r = 0) => { ball.center.copy(p); ball.radius = room + r; return frustum.intersectsSphere(ball) }
@@ -153,6 +160,7 @@ export function lookFrom(camera: PerspectiveCamera, dist: number) {
   room = 11 + dist * 0.09
   frustum.setFromProjectionMatrix(both.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
   for (const t of thins) {
+    if (t.mesh.parent?.visible === false) continue
     let n = 0
     const to = t.mesh.instanceMatrix.array as Float32Array, far = t.reach * t.reach, close = t.from * t.from
     for (const i of t.alive) {
@@ -197,6 +205,28 @@ vec3 hazed(vec3 c, float d){
   float l = dot(c, vec3(.2126, .7152, .0722)); c = mix(vec3(l), c, .84); c += uHaze * vec3(.022, .024, .042) * (1. - smoothstep(0., .22, l));
   return mix(c, uHaze, (1. - exp(-pow(d * uHazeAmount, 1.35))) * .93); }`
 
+/** Light under water. Far things melt into a glowing blue, brighter towards the sun; sunlight dances on whatever faces up. */
+export const DEEP_VIEW = /* glsl */ `
+uniform float uUnder, uPure; uniform vec3 uSunDir; uniform sampler2D uWake;
+vec3 seaUp(){ return normalize(cameraPosition + vec3(0., ${R.toFixed(1)}, 0.)); }
+float wakeOf(vec2 q){ return max(uPure, texture2D(uWake, clamp(q / ${(PATCH * 2).toFixed(1)} + .5, 0., 1.)).r); }
+vec3 seaGlow(vec3 d){
+  float u = dot(d, seaUp()), s = max(dot(d, uSunDir), 0.);
+  vec3 c = mix(vec3(.020,.420,.780), vec3(.008,.165,.440), smoothstep(.02, -.75, u)); c = mix(c, vec3(.070,.620,.920), smoothstep(-.10, .5, u) * .75);
+  c += vec3(.22,.42,.30) * pow(s, 4.) * .6; vec2 flat_ = normalize(d.xz + 1e-4); c = mix(c, c * vec3(.8,1.10,.92), .3 + .3 * sin(flat_.x * 1.7 + 1.));
+  return mix(vec3(.075,.150,.130) * (.75 + .5 * smoothstep(-.6, .6, u)), c, .42 + .58 * uPure); }
+`
+export const DEEP_GLSL = DEEP_VIEW + /* glsl */ `
+float caustic(vec2 q, float t){ vec2 w = vec2(soft(q * .7 + t * .13), soft(q * .7 - t * .11 + 9.)) * 1.5; float a = abs(soft(q * .95 + w + t * .16) - .5), b = abs(soft(q * 1.35 - w - t * .19 + 31.) - .5); return smoothstep(.10, .0, a) * .75 + smoothstep(.08, .0, b) * .6; }
+vec3 sunk(vec3 c, vec3 at){
+  vec3 to = at - cameraPosition; float d = length(to), deep = max(0., ${R.toFixed(1)} - length(at + vec3(0., ${R.toFixed(1)}, 0.)));
+  if (d < 45.) { vec3 n = normalize(cross(dFdx(at), dFdy(at))); if (dot(n, to) > 0.) n = -n; float up = smoothstep(.15, .85, dot(n, seaUp()));
+    c *= 1. + up * smoothstep(45., 12., d) * (caustic(townXZ(at), uTime) * mix(1.15, .55, smoothstep(2., 11., deep)) - .16); }
+  c *= mix(vec3(1.22,1.2,1.14), vec3(.98,1.06,1.14), smoothstep(0., 11., deep)); // red goes first
+  c = max(mix(vec3(dot(c, vec3(.25,.6,.15))), c, 1.22), 0.);
+  c = mix(c, c * vec3(.42,.98,1.12), 1. - exp(-d * .03));
+  return mix(c, seaGlow(to / max(d, 1e-3)), 1. - exp(-pow(d / mix(17., 33., uPure), 1.45))); }`
+
 type Kind = {
   /** plant: grows as the ground under it heals. litter: shrinks as it heals. */
   grows?: 'plant' | 'litter'
@@ -221,6 +251,10 @@ type Kind = {
   own?: keyof typeof OWN
   /** Bare rock. */
   rock?: boolean
+  /** Things that belong on the sea floor: stone with a green lid, weed and coral that are pale until the sea wakes, and what gives light of its own. */
+  reef?: 'stone' | 'weed' | 'glow'
+  /** How far the swell carries the tips of it. */
+  swell?: number
   /** Billows, bright on top and blue underneath. */
   cloud?: boolean
   /** Always shown at its real colours. */
@@ -399,6 +433,7 @@ function patch(m: Material, k: Kind) {
     if (k.grows === 'litter') body += 'transformed *= 1. - smoothstep(.12, .55, healOf(rootXZ));\n'
     if (k.sway) body += `float near = smoothstep(7., 0., distance(rootXZ, uPointer.xz)); float sw = pow(max(transformed.y, 0.), 1.25) * ${k.sway.toFixed(3)} * uWind;
       transformed.x += sin(uTime * 1.25 + rootXZ.x * .17 + rootXZ.y * .11) * sw + sin(uTime * 9. + rootXZ.x) * sw * near * 1.6; transformed.z += cos(uTime * .95 + rootXZ.y * .19) * sw * .7;\n`
+    if (k.swell) body += `{ float sy = max(transformed.y, 0.), sm = ${k.swell.toFixed(3)} * pow(sy, 1.2); transformed.x += (sin(uTime * .9 + rootXZ.x * .21 + rootXZ.y * .16 - sy * .7) + .35 * sin(uTime * 2.1 + rootXZ.y - sy * 1.6)) * sm; transformed.z += cos(uTime * .7 + rootXZ.x * .13 - sy * .6) * sm * .8; }\n`
     if (k.fine) body += `float fr = smoothstep(${(k.fine * 0.7).toFixed(1)}, ${k.fine.toFixed(1)}, distance(cameraPosition, (modelMatrix * instanceMatrix * vec4(0., 0., 0., 1.)).xyz)); transformed -= normal * fr * .3;\n`
     if (k.leaves) body += 'transformed += normal * sin(uTime * 2.1 + position.x * 3. + position.z * 2.) * .03 * uWind;\n'
     if (k.lawn) {
@@ -418,8 +453,8 @@ function patch(m: Material, k: Kind) {
       .replace('#include <begin_vertex>', body)
       .replace('#include <project_vertex>', '#include <project_vertex>\nvec4 atW = vec4(transformed, 1.);\n#ifdef USE_INSTANCING\natW = instanceMatrix * atW;\n#endif\nvAt = (modelMatrix * atW).xyz;')
     if (m instanceof MeshDepthMaterial) return
-    s.fragmentShader = s.fragmentShader.replace('void main() {', `${QUICK}\n${HAZE_GLSL}\n${k.skin || k.rock ? CLOSE : ''}\nvarying vec3 vAt;\nvoid main() {`)
-      .replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb = hazed(gl_FragColor.rgb, length(vViewPosition));\n#include <tonemapping_fragment>')
+    s.fragmentShader = s.fragmentShader.replace('void main() {', `${QUICK}\n${HAZE_GLSL}\n${DEEP_GLSL}\n${k.skin || k.rock ? CLOSE : ''}\nvarying vec3 vAt;\nvoid main() {`)
+      .replace('#include <tonemapping_fragment>', `${k.reef === 'glow' ? 'gl_FragColor.rgb = max(gl_FragColor.rgb, diffuseColor.rgb * (.35 + .5 * wakeOf(townXZ(vAt))));' : ''} gl_FragColor.rgb = uUnder > .5 ? sunk(gl_FragColor.rgb, vAt) : hazed(gl_FragColor.rgb, length(vViewPosition));\n#include <tonemapping_fragment>`)
     if (k.skin) s.fragmentShader = s.fragmentShader.replace('void main() {', 'varying vec3 vSurf;\nvoid main() {')
     // light falls in two clear tones, and shade leans cool, like gouache
     s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
@@ -431,7 +466,7 @@ function patch(m: Material, k: Kind) {
       #endif`)
     // added first so that it ends up last: grime goes over everything else
     if (!k.clean) s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-      vec2 atXZ = townXZ(vAt); float hl = smoothstep(.05, .7, length(atXZ) > 146. ? wideOf(vAt) : healOf(atXZ));
+      vec2 atXZ = townXZ(vAt); float hl = smoothstep(.05, .7, length(atXZ) > 146. ? wideOf(vAt) : healOf(atXZ)); if (uUnder > .5) hl = max(hl, wakeOf(atXZ) * .75 + .25);
       ${k.far ? 'if (length(atXZ) > 146.) diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.13, .22, .05), vec3(.27, .33, .09), smoothstep(.35, .65, soft(atXZ * .12))), hl * .78);' : ''}
       if (hl < .995) { float lum = dot(diffuseColor.rgb, vec3(.3, .55, .15));
       float stain = length(atXZ) > 146. ? .6 : soft(atXZ * .34 + vAt.y * .12) * .75 + soft(atXZ * 1.3) * .25;
@@ -521,7 +556,23 @@ function patch(m: Material, k: Kind) {
           g *= 1. + foul * fine * ((soft(gq * 31.) - .5) * .34 + (speck(floor(gq * 95.)) - .5) * .2);
         }
         diffuseColor.rgb = g; }
-      diffuseColor.rgb *= mix(vec3(1.), vec3(.60, .60, .66), smoothstep(0., 1., ly.a) * .75);`)
+      diffuseColor.rgb *= mix(vec3(1.), vec3(.60, .60, .66), smoothstep(0., 1., ly.a) * .75);
+      float alt = length(vAt + vec3(0., ${R.toFixed(1)}, 0.)) - ${R.toFixed(1)}; if (uUnder > .5 && alt < -.5) { // the sea floor: pale sand paths between soft green hills
+        float md = smoothstep(.40, .56, vColor.r + (soft(gq * 1.2) - .5) * .42 + (soft(gq * 4.6) - .5) * .26), wk = wakeOf(gq), cl = smoothstep(.10, .02, gw);
+        vec3 sa = mix(vec3(.47,.58,.47), vec3(.74,.76,.57), soft(gq * .33 + 3.) * .6 + soft(gq * 1.1) * .4); float rp = sin(gq.y * 5.2 + gq.x * 1.3 + soft(gq * .7) * 8.); sa *= 1. + (rp * .045 + (soft(gq * 17.) - .5) * .10) * cl;
+        { vec2 c = floor(gq * 3.1), f = fract(gq * 3.1) - .5 - (vec2(speck(c + 3.), speck(c + 5.)) - .5) * .4; float k = speck(c + 8.), r = .07 + .16 * speck(c + 2.), e = length(f * vec2(1., 1.35)), on = step(.78, k) * cl; sa *= 1. - .3 * on * smoothstep(r * 1.6, r, length((f + vec2(.04, .07)) * vec2(1., 1.35))); sa = mix(sa, mix(vec3(.26,.34,.36), vec3(.78,.78,.68), speck(c + 11.)), on * smoothstep(r, r * .75, e)); }
+        vec3 gr = mix(vec3(.030,.160,.105), vec3(.185,.400,.060), smoothstep(-10., -4.6, alt + (soft(gq * .5) - .5) * 4.)); gr *= .82 + .36 * soft(gq * vec2(8., 3.)) + .22 * (soft(gq * 2.) - .5);
+        vec3 fl = mix(sa, gr, md); fl = mix(fl, vec3(.13,.19,.22) * (.7 + .6 * soft(gq * 2.4)), vColor.g * (1. - md * .6)); float lm = dot(fl, vec3(.3,.55,.15));
+        fl = mix(mix(vec3(lm), vec3(.25,.26,.20), .45) * (.75 + .35 * soft(gq * .8)), fl, .28 + .72 * smoothstep(.05, .75, wk));
+        diffuseColor.rgb = mix(diffuseColor.rgb, fl, smoothstep(-.5, -1.3, alt)); }`)
+    if (k.reef) s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      { vec2 rq = townXZ(vAt); float wk = wakeOf(rq), fw = length(fwidth(vAt)), det = smoothstep(.09, .015, fw); vec3 b = diffuseColor.rgb;
+      ${k.reef === 'stone' ? `vec3 gn = normalize(cross(dFdx(vAt), dFdy(vAt))); if (dot(gn, vAt - cameraPosition) > 0.) gn = -gn; float up = dot(gn, seaUp()); vec2 p = abs(up) > .7 ? vAt.xz : vec2(vAt.x + vAt.z, vAt.y);
+        float lay = soft(vec2((vAt.x + vAt.z) * .16, vAt.y * 1.5 + soft(p * .5) * 1.6)), big = soft(p * .42 + 3.) * .65 + soft(p * 1.5) * .35; b *= .74 + .34 * lay + .3 * big;
+        b = mix(b, b * vec3(.72,.95,1.12), smoothstep(.2, -.5, up)); float cr = abs(soft(p * .9 + 7.) * .7 + soft(p * 3.3) * .3 - .5); b *= 1. - det * .15 * smoothstep(.014, .002, cr); b *= 1. + det * ((soft(p * 7.) - .5) * .22 + (soft(p * 19.) - .5) * .15);
+        float lid = smoothstep(.42, .70, up + (soft(vAt.xz * 1.1) - .5) * .55 + (soft(vAt.xz * 4.3) - .5) * .22); vec3 moss = mix(vec3(.05,.20,.09), vec3(.24,.44,.07), smoothstep(.35, .75, soft(vAt.xz * .5 + 5.) * .6 + soft(vAt.xz * vec2(7., 3.)) * .4)); b = mix(b, moss, lid * (.25 + .75 * wk));`
+      : `b *= 1. + det * ((soft(vAt.xz * 9. + vAt.y * 6.) - .5) * .3 + (soft(vec2(vAt.x + vAt.z, vAt.y) * 31.) - .5) * .2);`}
+      float lum = dot(b, vec3(.3, .55, .15)); diffuseColor.rgb = mix(mix(vec3(lum), vec3(.34,.36,.31), .4), b, .3 + .7 * smoothstep(.05, .75, wk)); }`)
     if (k.cloud) s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_end>', '').replace('#include <opaque_fragment>', `
       { vec3 cu = normalize(vAt + vec3(0., ${R.toFixed(1)}, 0.)), cn = normalize((vec4(normalize(vNormal), 0.) * viewMatrix).xyz); float high = dot(cn, cu), sun = 0.;
       #if NUM_DIR_LIGHTS > 0

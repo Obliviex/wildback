@@ -1,8 +1,9 @@
 // Walking through the city yourself, at eye height: where you stand, where you look and what is within reach.
 import { Matrix4, Quaternion, Vector3, type PerspectiveCamera } from 'three'
-import { R, clamp, dirAt, smooth, toWorld } from './globe.ts'
+import { R, bed, clamp, coast, dirAt, smooth, toWorld } from './globe.ts'
 import type { Body } from './creatures.ts'
 import { floorAt, type Spot } from './layout.ts'
+import { ease } from './reef.ts'
 import { obstacles } from './walk.ts'
 
 /** Something you could reach for. `at` is where it is in the world. */
@@ -19,12 +20,16 @@ type Hooks = {
   beasts(at: Spot): Body[]
   stepped(): void
   jumped(): void
+  /** In or out of the water: you start to swim or stand up again, your head goes under or comes up, or you push off with your arms. */
+  wet(what: 'in' | 'out' | 'under' | 'up' | 'stroke' | 'gasp'): void
   /** Takes a photo, while the camera is up. */
   shoot(): void
 }
 const EYE = 1.17, SLIM = 0.24, WALK = 2.7, RUN = 4.8, SNEAK = 1.15, CROUCH = 0.42, STRIDE = 1.45
 /** How fast you leave the ground, and how fast you are pulled back to it. A jump is about knee high. */
 const SPRING = 3.6, PULL = 10.5
+/** Swimming: how fast, how fast after a good run-up, how high your eyes float, how deep it has to be, and how many seconds a breath lasts. */
+const SWIM = 2.9, GLIDE = 4.6, FLOAT = 0.27, WADE = -0.92, BREATH = 75
 /** How wide you see when walking, in degrees. */
 export const LENS = 60
 /** How far the camera zooms. */
@@ -36,6 +41,10 @@ export function makeVisitor(canvas: HTMLCanvasElement, hooks: Hooks) {
   /** How high off the ground you are, how fast you rise, how far you duck (0 to 1) and how much the landing bends your knees.
    *  Your eyes follow all that softly: `lift` is where they are and `sway` how fast they move, so no landing or leap jerks the view. */
   const body = { air: 0, rise: 0, duck: 0, dip: 0, lift: 0, sway: 0 }
+  /** In the water. `y` is how high your eyes are over the surface, `v*` how you are drifting, `air` what is left of your breath, `arms` where your arms are in their stroke. */
+  const swim = { on: false, y: 0, vx: 0, vy: 0, vz: 0, air: 1, arms: 0, push: 0, long: 0 }
+  /** How high your feet stand: on the sea floor while you wade. */
+  const footing = (x: number, z: number) => (coast(x) - z < 1 ? Math.min(0.14, bed(x, z)) : floorAt(x, z))
   /** Something to stand still and look down into, and how far you are up on your toes. */
   let stare: (Spot & { h: number }) | null = null, toes = 0
   let tapped = -9, running = false, leap = false
@@ -52,7 +61,7 @@ export function makeVisitor(canvas: HTMLCanvasElement, hooks: Hooks) {
   }
   function look(dx: number, dy: number) {
     if (busy || stare) return
-    me.yaw += dx / lens.zoom; me.pitch = clamp(me.pitch + dy / lens.zoom, -1.25, 1.1)
+    me.yaw += dx / lens.zoom; me.pitch = clamp(me.pitch + dy / lens.zoom, swim.on ? -1.45 : -1.25, swim.on ? 1.45 : 1.1)
   }
   function lock() {
     if (!canLock || locked()) return
@@ -75,10 +84,49 @@ export function makeVisitor(canvas: HTMLCanvasElement, hooks: Hooks) {
   const keyup = (e: KeyboardEvent) => { const k = MOVES[e.code]; if (!k) return; held.delete(k); if (k === 'on') running = false }
   const drop = () => { held.clear(); running = false }
 
+  /** One moment of swimming. You go where you look; Space takes you up and Shift takes you down. */
+  function paddle(dt: number) {
+    const turn = (held.has('turnLeft') ? 1 : 0) - (held.has('turnRight') ? 1 : 0)
+    if (turn) look(turn * dt * 2.1, 0)
+    goal = null; leap = false
+    const under = swim.y < 0, f = (held.has('on') ? 1 : 0) - (held.has('back') ? 0.7 : 0), s = ((held.has('right') ? 1 : 0) - (held.has('left') ? 1 : 0)) * 0.8
+    const steep = under || me.pitch < -0.42 ? me.pitch : 0, c = Math.cos(steep), sn = Math.sin(me.yaw), cs = Math.cos(me.yaw), l = Math.max(1, Math.hypot(f, s))
+    swim.long = f > 0 ? swim.long + dt : 0
+    const fast = SWIM + (GLIDE - SWIM) * smooth(1.2, 3.4, swim.long)
+    let wx = ((-sn * f * c + cs * s) / l) * fast, wz = ((-cs * f * c - sn * s) / l) * fast, wy = ((Math.sin(steep) * f) / l) * fast + ((held.has('jump') ? 1 : 0) - (held.has('sneak') ? 1 : 0)) * 2.3
+    if (swim.air <= 0) wy = 3.2 // out of breath: up you go
+    if (busy || stare) wx = wz = wy = 0
+    const k = 1 - Math.exp(-dt * 2.6)
+    swim.vx += (wx - swim.vx) * k; swim.vz += (wz - swim.vz) * k; swim.vy += (wy - swim.vy) * k
+    const was = { x: me.x, z: me.z }, wasY = swim.y
+    // the pull of each stroke
+    const pull = hooks.still() ? 1 : 1 + 0.16 * Math.sin(swim.arms * 6.283 - 1.2) * Math.min(1, l * Math.abs(f))
+    me.x += swim.vx * dt * pull; me.z += swim.vz * dt * pull; swim.y += swim.vy * dt
+    // at the surface you bob; you only go under when you mean to
+    if (!under && wy >= -0.2) { swim.y += (FLOAT + (hooks.still() ? 0 : Math.sin(since * 1.7) * 0.035) - swim.y) * (1 - Math.exp(-dt * 6)); swim.vy = Math.max(swim.vy, 0) * 0.5 }
+    if (swim.y > -0.3 && swim.y < 0.2 && Math.abs(swim.vy) > 0.05) swim.y += Math.sign(swim.vy) * dt * 2.4 // never half in and half out for long
+    swim.y = Math.min(swim.y, FLOAT + 0.05)
+    if (swim.y > -1.1) { const to = { x: me.x, z: me.z }; Object.assign(me, was); if (!solid.move(me, to.x - was.x, to.z - was.z, SLIM, 'sea') && !solid.move(me, to.x - was.x, 0, SLIM, 'sea')) solid.move(me, 0, to.z - was.z, SLIM, 'sea') }
+    const p = { x: me.x, y: swim.y, z: me.z }; ease(p, 0.42)
+    if (p.y !== swim.y || p.x !== me.x) { me.x = p.x; me.z = p.z; swim.y = Math.min(p.y, FLOAT) }
+    const r = Math.hypot(me.x, me.z); if (r > 106) { me.x *= 106 / r; me.z *= 106 / r }
+    const floor = bed(me.x, me.z)
+    if (swim.y < floor + 0.5) { if (floor + 0.5 > FLOAT) { swim.y = FLOAT } else swim.y += (floor + 0.5 - swim.y) * (1 - Math.exp(-dt * 14)) }
+    if ((wasY < 0) !== (swim.y < 0)) { hooks.wet(swim.y < 0 ? 'under' : 'up'); if (swim.y >= 0 && swim.air < 0.3) hooks.wet('gasp') }
+    swim.air = clamp(swim.air + (swim.y < 0 ? -dt / BREATH : dt / 2.2))
+    const go = Math.hypot(swim.vx, swim.vz, swim.vy), beat = swim.arms
+    swim.push += (clamp(go / SWIM, 0, 1.4) - swim.push) * Math.min(1, dt * 5)
+    swim.arms += dt * (0.16 + 0.62 * Math.min(1.2, swim.push))
+    if (Math.floor(beat + 0.55) !== Math.floor(swim.arms + 0.55) && swim.push > 0.35) hooks.wet('stroke')
+    pace.now = 0; pace.x = pace.z = 0; body.air = body.rise = body.dip = body.duck = body.lift = body.sway = 0
+    if (floor > WADE + 0.12 && swim.y > -0.1) { swim.on = false; me.up = floor; body.lift = swim.y - floor - EYE; me.pitch = clamp(me.pitch, -1.25, 1.1); hooks.wet('out') }
+    see()
+  }
   function step(dt: number) {
     if (!on) return
     since += dt
     lens.zoom += (lens.want - lens.zoom) * (1 - Math.exp(-dt * 11)); if (Math.abs(lens.zoom - lens.want) < 0.004) lens.zoom = lens.want
+    if (swim.on) { paddle(dt); return }
     const turn = (held.has('turnLeft') ? 1 : 0) - (held.has('turnRight') ? 1 : 0)
     if (turn) look(turn * dt * 2.1, 0)
     let f = (held.has('on') ? 1 : 0) - (held.has('back') ? 1 : 0), s = (held.has('right') ? 1 : 0) - (held.has('left') ? 1 : 0)
@@ -90,13 +138,13 @@ export function makeVisitor(canvas: HTMLCanvasElement, hooks: Hooks) {
       else { const h = { x: dx / d, z: dz / d }; solid.steer(me, h, SLIM, 1.1); wx = h.x; wz = h.z }
     }
     if (busy || stare) wx = wz = 0
-    const l = Math.hypot(wx, wz), fast = l ? (held.has('sneak') ? SNEAK : running ? RUN : WALK) / Math.max(1, l) : 0, k = 1 - Math.exp(-dt * (body.air ? 3 : 11))
+    const l = Math.hypot(wx, wz), fast = l ? ((held.has('sneak') ? SNEAK : running ? RUN : WALK) * (1 - 0.45 * smooth(-0.15, -0.8, me.up))) / Math.max(1, l) : 0, k = 1 - Math.exp(-dt * (body.air ? 3 : 11))
     pace.x += (wx * fast - pace.x) * k; pace.z += (wz * fast - pace.z) * k
     const wasX = me.x, wasZ = me.z
     for (let i = 0; i < 2; i++) {
       const dx = (pace.x * dt) / 2, dz = (pace.z * dt) / 2
       if (Math.hypot(dx, dz) < 1e-5) break
-      if (!solid.move(me, dx, dz, SLIM) && !solid.move(me, dx, 0, SLIM)) solid.move(me, 0, dz, SLIM)
+      if (!solid.move(me, dx, dz, SLIM, 'sea') && !solid.move(me, dx, 0, SLIM, 'sea')) solid.move(me, 0, dz, SLIM, 'sea')
     }
     for (const o of hooks.others) { // people are solid too
       const dx = me.x - o.x, dz = me.z - o.z, d = Math.hypot(dx, dz)
@@ -130,7 +178,12 @@ export function makeVisitor(canvas: HTMLCanvasElement, hooks: Hooks) {
     body.sway = (body.sway - stiff * carry) * ease; body.lift = want + (gap + carry) * ease
     body.dip *= Math.exp(-dt * 9); body.duck += ((sneaking ? 1 : 0) - body.duck) * (1 - Math.exp(-dt * 12))
     pace.now += (clamp(went / Math.max(dt, 0.001) / WALK, 0, 1.4) - pace.now) * Math.min(1, dt * 9)
-    me.up += (floorAt(me.x, me.z) - me.up) * (1 - Math.exp(-dt * 13))
+    const feet = footing(me.x, me.z)
+    me.up += (feet - me.up) * (1 - Math.exp(-dt * 13))
+    if (feet < WADE && !busy && !stare) { // out of your depth
+      Object.assign(swim, { on: true, y: Math.max(0.1, me.up + EYE + body.lift), vx: pace.x, vz: pace.z, vy: 0, air: 1, long: 0, push: 0.5 }); running = leap = false
+      if (body.air > 0) hooks.wet('under'); hooks.wet('in')
+    }
     toes += ((stare ? 0.3 : 0) - toes) * (1 - Math.exp(-dt * 7))
     if (stare) { // step up to it and lean over
       const dx = stare.x - me.x, dz = stare.z - me.z, d = Math.max(0.3, Math.hypot(dx, dz)), a = Math.atan2(-dx, -dz) - me.yaw, e = 1 - Math.exp(-dt * 8), go = clamp((d - 0.85) * 5, -1.2, 2) * dt
@@ -163,16 +216,20 @@ export function makeVisitor(canvas: HTMLCanvasElement, hooks: Hooks) {
     q.setFromUnitVectors(to.set(0, 1, 0), N)
     E.set(1, 0, 0).applyQuaternion(q); S.set(0, 0, 1).applyQuaternion(q)
     const calm = hooks.still() ? 0 : Math.min(1, pace.now), c = Math.cos(me.pitch), sn = Math.sin(me.yaw), cs = Math.cos(me.yaw)
-    toWorld(me.x, me.z, me.up + EYE + toes + body.lift - body.duck * CROUCH + Math.cos(pace.stride * 2) * 0.02 * calm, at)
+    if (swim.on) toWorld(me.x, me.z, swim.y, at); else toWorld(me.x, me.z, me.up + EYE + toes + body.lift - body.duck * CROUCH + Math.cos(pace.stride * 2) * 0.02 * calm, at)
     at.addScaledVector(E, cs * Math.sin(pace.stride) * 0.012 * calm).addScaledVector(S, -sn * Math.sin(pace.stride) * 0.012 * calm)
     dir.copy(E).multiplyScalar(-sn * c).addScaledVector(S, -cs * c).addScaledVector(N, Math.sin(me.pitch))
     turn.setFromRotationMatrix(m.lookAt(at, to.copy(at).add(dir), N))
+    if (swim.on && !hooks.still()) turn.multiply(q.setFromAxisAngle(to.set(0, 0, 1), clamp((swim.vx * cs - swim.vz * sn) * -0.022, -0.09, 0.09) + Math.sin(swim.arms * 6.283) * 0.006 * swim.push)) // you lean into it
   }
 
   return {
     /** How much you startle animals. */
-    get noise() { return body.duck > 0.5 ? 0.4 : pace.now < 0.12 ? 0.6 : running ? 1.35 : 1 },
-    me, pace, body, step, lens, room: (x: number, z: number, r: number) => solid.free(x, z, r) && Math.hypot(x - me.x, z - me.z) > r + 0.3,
+    get noise() { return swim.on ? 0.7 : body.duck > 0.5 ? 0.4 : pace.now < 0.12 ? 0.6 : running ? 1.35 : 1 },
+    me, pace, body, step, lens, swim,
+    /** Whether your eyes are under the surface. */
+    get under() { return on && swim.on && swim.y < 0 },
+    room: (x: number, z: number, r: number) => solid.free(x, z, r) && Math.hypot(x - me.x, z - me.z) > r + 0.3,
     /** Raises the camera to your eye, or puts it away. */
     raise(up: boolean) { if (up && (!on || busy || stare)) return; lens.up = up; lens.want = 1; goal = null },
     zoom(by: number) { if (lens.up) lens.want = clamp(lens.want * by, 1, ZOOM) },
@@ -181,14 +238,14 @@ export function makeVisitor(canvas: HTMLCanvasElement, hooks: Hooks) {
     /** Whether you point with the middle of the view, not with a free mouse. */
     get centred() { return locked() || !pointer },
     enter(at: Spot, yaw: number) {
-      Object.assign(me, open(at), { yaw, pitch: -0.08 }); me.up = floorAt(me.x, me.z)
+      Object.assign(me, open(at), { yaw, pitch: -0.08 }); me.up = floorAt(me.x, me.z); Object.assign(swim, { on: false, y: 0, air: 1, push: 0 })
       Object.assign(lens, { up: false, zoom: 1, want: 1 })
       on = true; busy = goal = pointer = stare = null; toes = 0; pace.x = pace.z = pace.now = 0; held.clear(); since = 0; tapped = -9; running = leap = false; Object.assign(body, { air: 0, rise: 0, duck: 0, dip: 0, lift: 0, sway: 0 })
       addEventListener('keydown', keydown); addEventListener('keyup', keyup); addEventListener('blur', drop)
       lock()
     },
     leave() {
-      lens.up = false; on = false; busy = goal = target = stare = null; free(); fingers.clear()
+      lens.up = false; on = false; swim.on = false; busy = goal = target = stare = null; free(); fingers.clear()
       removeEventListener('keydown', keydown); removeEventListener('keyup', keyup); removeEventListener('blur', drop)
       hooks.aim(null, 0, 0)
     },
@@ -215,7 +272,7 @@ export function makeVisitor(canvas: HTMLCanvasElement, hooks: Hooks) {
       pointer = { x: e.clientX - b.left, y: e.clientY - b.top }; see()
       if (target) act()
       else if (e.pointerType === 'mouse' && canLock) lock()
-      else { const g = hooks.ground(e.clientX, e.clientY); if (g) goal = { ...g, left: Math.min(14, 1.5 + Math.hypot(g.x - me.x, g.z - me.z) / WALK) } }
+      else if (!swim.on) { const g = hooks.ground(e.clientX, e.clientY); if (g) goal = { ...g, left: Math.min(14, 1.5 + Math.hypot(g.x - me.x, g.z - me.z) / WALK) } }
       if (e.pointerType !== 'mouse') pointer = null
     },
   }

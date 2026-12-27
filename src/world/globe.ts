@@ -77,6 +77,19 @@ function townHeight(x: number, z: number) {
   const s = Math.abs(x - streamX(z))
   return h - smooth(4.4, 1.4, s) * Math.min(1.1, h + 0.4)
 }
+/** The sandy path that winds over the bottom of the bay. */
+export const channel = (z: number) => 7 + 9 * Math.sin(z * 0.06 + plan.phase + 0.6) + 3 * Math.sin(z * 0.13 + plan.lean)
+/** How high the sea floor really is. `height` stays the gentle shelf that the waves are worked out from. */
+export function bed(x: number, z: number) {
+  const h = height(x, z), out = z - coast(x), r = Math.hypot(x, z)
+  if (out <= 1 || r > 137) return h
+  const drop = smooth(4, 30, out), hills = 5.6 * smooth(0.4, 0.74, noise(x * 0.052 + 7 + plan.shift, 5, z * 0.052)) + 1.5 * noise(x * 0.16, 9, z * 0.16) - 0.6
+  const path = smooth(7, 2.2, Math.abs(x - channel(z))), low = -0.24 * Math.min(out, 6) - 9.6 * drop
+  let b = Math.min(-0.2, mix(low + hills * drop, low - 0.7 * drop, path))
+  // the lighthouse rock goes all the way down
+  if (plan.islet && Math.hypot(x - plan.light.x, z - plan.light.z) < 16) b = Math.max(b, h < -2 ? h + (h + 2) * 1.4 : h)
+  return r > 100 ? mix(b, h, smooth(100, 137, r)) : b
+}
 const dv = new Vector3()
 export function height(x: number, z: number) {
   const r = Math.hypot(x, z)

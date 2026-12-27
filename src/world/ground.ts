@@ -1,7 +1,7 @@
 // The ground, the sky, and the rest of the still-choked planet.
 import { AdditiveBlending, BackSide, BufferAttribute, BufferGeometry, Color, Group, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, ShaderMaterial, Vector3 } from 'three'
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
-import { PATCH, R, clamp, coast, fromWorld, height, noise, smooth, stand, streamX, toWorld } from './globe.ts'
+import { PATCH, R, bed, channel, clamp, coast, fromWorld, height, noise, smooth, stand, streamX, toWorld } from './globe.ts'
 import { material, setWide, thin } from './heal.ts'
 import { CITIES, PLAZA, roadDistance } from './layout.ts'
 import { plan, raw } from './plan.ts'
@@ -57,9 +57,17 @@ export function sheet(cells: number, h: (x: number, z: number) => number, each: 
   return g
 }
 
+/** How green and how stony the sea floor is at a spot. */
+export function floorOf(x: number, z: number, b = bed(x, z)): [number, number] {
+  const steep = Math.hypot(bed(x + 0.8, z) - b, bed(x, z + 0.8) - b) / 0.8, out = z - coast(x)
+  return [smooth(2.6, 6, Math.abs(x - channel(z))) * smooth(7, 15, out) * (0.25 + 0.75 * smooth(0.3, 0.55, noise(x * 0.07 + 60 + plan.shift, 2, z * 0.07))), smooth(0.75, 1.2, steep)]
+}
 export function makeGround() {
   const group = new Group(), cells = 240, colors = new Float32Array((cells + 1) ** 2 * 3), c = new Color()
-  const g = sheet(cells, height, (x, z, k) => groundColor(x, z, height(x, z), c).toArray(colors, k * 3))
+  const g = sheet(cells, bed, (x, z, k) => {
+    const b = bed(x, z)
+    if (b < -1) { c.setRGB(...floorOf(x, z, b), 0); c.toArray(colors, k * 3) } else groundColor(x, z, height(x, z), c).toArray(colors, k * 3)
+  })
   g.setAttribute('color', new BufferAttribute(colors, 3))
   const near = new Mesh(g, material({ ground: true }))
   near.receiveShadow = true
@@ -70,7 +78,7 @@ export function makeGround() {
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i)
     const [x, z] = fromWorld(v), h = height(x, z), r = Math.hypot(x, z)
-    toWorld(x, z, r < REACH - 26 ? -16 : h, v)
+    toWorld(x, z, r < REACH - 26 ? -26 : h, v)
     p.setXYZ(i, v.x, v.y, v.z)
     groundColor(x, z, h, c).toArray(fc, i * 3)
   }

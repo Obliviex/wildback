@@ -132,9 +132,16 @@ export function makeWater(town: Object3D[], skip: Object3D) {
         }
         // the water stands a little darker just ahead of each wave
         c *= 1. - smoothstep(.9, 1., behind) * smoothstep(12., 4., out_) * smoothstep(.0, .5, dep) * .13 * strong * (1. - smoothstep(.2, .6, thick));
+        // with your chin in the water you look down through it, at light dancing below
+        float low = smoothstep(1.1, .5, length(cameraPosition + vec3(0., 680., 0.)) - 680.) * hl * smoothstep(45., 3., vFar);
+        if (low > .01) {
+          float down = smoothstep(.015, .24, max(dot(v, up), 0.)); vec2 lq = q + (vec2(w, soft(q * .8 + 7.)) - .5) * .8, la = cells(lq * 3.1 + t * .09), lb = cells(lq * 1.7 - t * .07 + 9.);
+          vec3 clear = mix(vec3(.10,.60,.60), vec3(.02,.36,.50), smoothstep(.2, 2.2, dep)); clear += vec3(.16,.26,.22) * (smoothstep(.13, .0, la.y) * .34 + smoothstep(.10, .0, lb.y) * .42) * smoothstep(14., 2., vFar) * (.35 + .65 * down); clear *= .9 + .22 * soft(q * vec2(.7, 1.6) + t * .1);
+          c = mix(c, clear, low * mix(.45, .84, down) * (1. - smoothstep(.2, .6, thick)));
+        }
         // glitter under the sun
         vec3 hv = normalize(v + uSun); float spark = pow(max(dot(n, hv), 0.), 90.) * smoothstep(.62, .7, soft(q * vec2(2., 5.) + t * .9));
-        c += vec3(1.,.97,.88) * spark * hl * 1.6 * near;
+        c += vec3(1.,.97,.88) * spark * hl * 1.6 * near * (1. - .8 * low);
         c *= .3 + .75 * smoothstep(-.25, .5, dot(up, uSun));
         gl_FragColor = vec4(hazed(c, vFar), 1.);
         #include <colorspace_fragment>

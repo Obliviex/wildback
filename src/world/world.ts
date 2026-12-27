@@ -4,8 +4,9 @@ import { Color, ConeGeometry, DirectionalLight, Group, HemisphereLight, type Ins
 import { makeBins } from './bins.ts'
 import { makeTown } from './buildings.ts'
 import { makeCreatures, RETURNS, type Species } from './creatures.ts'
+import { UNDER } from '../wildlife.ts'
 import { LEAF, makeClouds, PUFF_HIDES, makeEffects, PARTY } from './effects.ts'
-import { R, clamp, coast, dirAt, fromWorld, height, mix, smooth, stand, toWorld } from './globe.ts'
+import { R, bed, clamp, coast, dirAt, fromWorld, height, mix, smooth, stand, toWorld } from './globe.ts'
 import { clearness, makeFarCities, makeGround, mixPaints, makeSky } from './ground.ts'
 import { clearLand, healAt, healed, lookFrom, material, setGift, setHealed, showEverything, stepHeal, uniforms, untouched } from './heal.ts'
 import { BINS, FACTORY, floorAt, OBSTACLES, GIFT, JUNK, ROADS, nextPiece, PIECES, type Junk } from './layout.ts'
@@ -14,6 +15,7 @@ import { makeLawn, paintGround, paintTall } from './lawn.ts'
 import { plan } from './plan.ts'
 import { frameOf, makeFraming, makePeek } from './framing.ts'
 import { makeSight } from './sight.ts'
+import { makeReef, SUNK } from './reef.ts'
 import { makeStreets } from './street.ts'
 import { makePlants, TREES } from './plants.ts'
 import { makeWater } from './water.ts'
@@ -46,6 +48,8 @@ type Events = {
   /** On foot: a trash can opens, something lands in it, or it falls shut. */
   can?(what: 'open' | 'drop' | 'shut'): void
   stepped?(): void; jumped?(): void
+  /** On foot: something to do with water. `woke` is a patch of sea floor that got its colours back. */
+  wet?(what: 'in' | 'out' | 'under' | 'up' | 'stroke' | 'gasp' | 'breathe' | 'woke' | 'vent' | 'seabed' | 'seal'): void
   /** Something was held out over a spot on the ground, and let go. */
   sowed?(what: Tool, at: { x: number; z: number }): void
   /** The camera is up and the shutter was pressed. */
@@ -74,12 +78,16 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   const streets = makeStreets(); took('streets')
   const plants = makePlants(); took('plants')
   paintGround(); took('paint')
-  const junk = makeJunk(), water = makeWater([town.group, streets.group], town.derrick), air = makeSky(), life = makeCreatures(), fx = makeEffects(), clouds = makeClouds(), cities = makeFarCities()
+  const junk = makeJunk(), reef = makeReef(junk.loose.kinds); took('reef')
+  const water = makeWater([town.group, streets.group], town.derrick), air = makeSky(), life = makeCreatures(), fx = makeEffects(), clouds = makeClouds(), cities = makeFarCities()
   took('rest'); paintTall(); took('tall')
   const joy = makeJoy(), garden = makeGarden(plants.userData.garden)
   const sight = makeSight([town.group]); took('sight')
   water.sun.copy(sunDir); air.u.uSun.value.copy(sunDir)
-  scene.add(air.sky, makeGround(), water.group, cities.group, town.group, streets.group, plants, lawn, junk.group, junk.all, junk.litter, life.group, clouds.group, fx.group, joy.group, air.air, garden.group)
+  scene.add(reef.group, air.sky, makeGround(), water.group, cities.group, town.group, streets.group, plants, lawn, junk.group, junk.all, junk.litter, life.group, clouds.group, fx.group, joy.group, air.air, garden.group)
+  uniforms.uSunDir.value.copy(sunDir)
+  /** What can't be seen from under water, so it isn't drawn then. */
+  const dry = [plants, streets.group, clouds.group, cities.group, junk.litter, garden.group, air.air, water.group, life.people.group]
   for (const g of [junk.group, junk.all, junk.litter, life.group]) detailAll(g)
   for (const m of [...plants.children] as InstancedMesh[]) if (m.userData.blades) detail(m, sparser(m.geometry, 3, 1.75), m.userData.blades, true); else if (m.userData.crown) detail(m, plainer(m.geometry, 0.14), 9)
   took('detail')
@@ -163,6 +171,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     sun.color.copy(dirtySun).lerp(cleanSun, c)
     sun.intensity = mix(2, 2.55, c)
     sky.intensity = mix(0.95, 1.02, c)
+    if (uniforms.uUnder.value) { sky.intensity = 1.62; sky.color.set('#d6fbff'); sky.groundColor.set('#7fb9b0'); sun.intensity = 3.1; sun.color.set('#fff6d8') } else { sky.color.set('#f4f5f2'); sky.groundColor.set('#d8d0ca') }
     air.u.uClear.value = c
     water.flow.value = m[0]
     const wind = m[2], back = (v: number) => (v <= 0 ? 0.0001 : 1 + 2.5 * (v - 1) ** 3 + 1.5 * (v - 1) ** 2)
@@ -231,7 +240,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     town.turbines.forEach((t, i) => { t.rotor.rotation.z -= d * (1.1 + i * 0.13) * (still() ? 0.15 : 1) })
     town.wheels.forEach((w) => { w.m.rotation.z -= d * w.speed * (still() ? 0.2 : 1) * smooth(0.1, 0.6, clear) })
     town.boats.forEach((b, i) => { toWorld(b.x, b.z, Math.sin(time * 1.1 + i * 2) * 0.14 - 0.05, b.m.position); b.m.quaternion.copy(b.m.userData.home as Quaternion); b.m.rotateZ(Math.sin(time * 0.9 + i) * 0.06); b.m.rotateX(Math.sin(time * 0.7 + i * 3) * 0.04) })
-    life.step(still() ? d * 0.4 : d, count(), uniforms.uPointer.value.y > -900 ? { x: uniforms.uPointer.value.x, z: uniforms.uPointer.value.z } : null, camera, visit.on ? { x: visit.me.x, z: visit.me.z, noise: visit.noise } : null)
+    life.step(still() ? d * 0.4 : d, count(), uniforms.uPointer.value.y > -900 ? { x: uniforms.uPointer.value.x, z: uniforms.uPointer.value.z } : null, camera, visit.on ? { x: visit.me.x, z: visit.me.z, noise: visit.noise, deep: visit.swim.on ? visit.swim.y : undefined } : null)
     joy.step(dt, camera.position); garden.step(dt)
     fx.step(dt, (hard) => on.touched('ball', hard))
 
@@ -240,7 +249,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     hand.group.visible = visit.on && !shift.moving && !visit.lens.up
     if (visit.on) {
       visit.step(dt); point(clock)
-      hand.step(dt, { pace: visit.pace.now, stride: visit.pace.stride, aim: reachable?.kind === 'bit' ? 1 : 0 }); pour(dt)
+      hand.step(dt, { pace: visit.pace.now, stride: visit.pace.stride, aim: reachable?.kind === 'bit' ? 1 : 0, swim: visit.swim.on, under: visit.under, arms: visit.swim.arms, push: visit.swim.push }); pour(dt); dive(dt)
       // the view from above waits right behind you, for when you step out again
       Object.assign(cam, { x: visit.me.x, z: visit.me.z, yaw: visit.me.yaw, pitch: 0.24, dist: 15 }); Object.assign(goal, cam)
       spin.yaw = spin.pitch = roam = 0; lastTouch = clock
@@ -268,10 +277,12 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   function render() {
     const space = placeCamera(), reachOut = visit.on ? Math.min(50, (visit.lens.zoom - 1) * 9) : 0, ahead = visit.on ? 20 + reachOut : Math.min(22, cam.dist * 0.42), way = visit.on ? -1 : 1
     uniforms.uLawn.value.set(cam.x + Math.sin(cam.yaw) * ahead * way, cam.z + Math.cos(cam.yaw) * ahead * way, 32, smooth(92, 60, cam.dist))
-    lawn.visible = cam.dist < 92 && compare === null
+    const under = shift.moving ? Math.hypot(camera.position.x, camera.position.y + R, camera.position.z) < R : visit.under // on the way up you are still in it for a moment
+    if (reef.group.visible !== under) { reef.show(under); for (const g of dry) g.visible = !under }
+    lawn.visible = cam.dist < 92 && compare === null && !under
     // on foot the shadows are drawn finer, over the stretch you are looking at
     const size = visit.on ? 26 : clamp(cam.dist * 1.15, 20, 88)
-    if (visit.on) toWorld(cam.x - Math.sin(cam.yaw) * (17 + reachOut), cam.z - Math.cos(cam.yaw) * (17 + reachOut), height(cam.x, cam.z), shade); else shade.copy(T)
+    if (visit.on) toWorld(cam.x - Math.sin(cam.yaw) * (17 + reachOut), cam.z - Math.cos(cam.yaw) * (17 + reachOut), under ? bed(cam.x, cam.z) : height(cam.x, cam.z), shade); else shade.copy(T)
     sun.target.position.copy(shade)
     sun.position.copy(shade).addScaledVector(sunDir, 150)
     const sc = sun.shadow.camera
@@ -380,12 +391,32 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   for (const _ of BINS) signs.add(new Mesh(pointer, gold))
   signs.visible = false; scene.add(signs)
   const cans = makeBins((what) => { on.can?.(what); if (what === 'shut') visit.peer(null) }), spout = new Vector3()
+  const WOKEN = ['#fff7a8', '#aef3ff', '#ffd2c4'].map((c) => new Color(c))
   let load: number[] = [], fallen = 0
+  /** The last things that went into the sack, wherever they came from. */
+  let lately: number[] = []
+  const takeUp = (id: number) => (id >= SUNK ? reef.take(id) : junk.loose.take(id))
+  let breath = 0
+  const eyes = new Vector3()
+  /** Your own bubbles, and the reef around you. */
+  const dive = (dt: number) => {
+    reef.healed = count() / PIECES
+    if (!reef.group.visible) return
+    camera.getWorldPosition(eyes); reef.step(dt, eyes, visit.me, renderer.domElement.height / 2)
+    breath += dt
+    if (breath > 3.6) { breath = 0; on.wet?.('breathe'); bubble(9, 0.05) }
+    // fresh air from the cracks in the sand
+    const { me, swim } = visit, spring = reef.vents.find((v) => Math.hypot(v.x - me.x, v.z - me.z) < 1.5 && swim.y > v.y)
+    if (spring) { swim.air = Math.min(1, swim.air + dt * 0.4); on.wet?.('vent') }
+    if (swim.y < -7.5 && swim.y < bed(me.x, me.z) + 1.5) on.wet?.('seabed')
+    if (life.flocks.some((f) => f.kind === 'seal' && f.list.some((b) => b.feed > 0.85))) on.wet?.('seal')
+  }
+  const bubble = (n: number, big: number) => { const { x, z, yaw } = visit.me; for (let i = 0; i < n; i++) { const side = (Math.random() - 0.5) * 0.5, far = 0.45 + Math.random() * 0.35; reef.drift.blow(x - Math.sin(yaw) * far + Math.cos(yaw) * side, visit.swim.y - 0.3 - Math.random() * 0.25, z - Math.cos(yaw) * far - Math.sin(yaw) * side, big * (0.15 + Math.random() ** 2 * 0.6)) } }
   scene.add(cans.group)
   /** Drops what was picked up last into the open can, a piece at a time. */
   const pour = (dt: number) => {
     if (!cans.busy) return
-    for (const want = Math.ceil(hand.poured * load.length); fallen < want; fallen++) cans.drop(junk.loose.take(load[fallen]), hand.mouth(spout))
+    for (const want = Math.ceil(hand.poured * load.length); fallen < want; fallen++) cans.drop(takeUp(load[fallen]), hand.mouth(spout))
     cans.step(dt)
   }
   const point = (t: number) => {
@@ -411,11 +442,18 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   hand.group.traverse((o) => { if (!(o instanceof Mesh)) return; o.onBeforeRender = () => renderer.getContext().depthRange(0, 0.05); o.onAfterRender = () => renderer.getContext().depthRange(0, 1) })
   scene.add(camera); camera.add(hand.group); hand.group.visible = false
   const visit = makeVisitor(canvas, {
-    still, ground, others: life.people.everyone, beasts: life.bodies, stepped: () => on.stepped?.(), jumped: () => on.jumped?.(), shoot: () => on.shoot?.(),
+    still, ground, others: life.people.everyone, beasts: life.bodies, stepped: () => on.stepped?.(), jumped: () => on.jumped?.(),
+    wet(what) {
+      on.wet?.(what)
+      if (still()) return
+      if (what === 'in' || what === 'up') life.splash(visit.me.x - Math.sin(visit.me.yaw) * 0.9, visit.me.z - Math.cos(visit.me.yaw) * 0.9, what === 'in' ? 0.7 : 0.5)
+      if (what === 'under') { breath = 0; bubble(46, 0.075) }
+      if (what === 'stroke' && visit.under) bubble(3, 0.03)
+    }, shoot: () => on.shoot?.(),
     aim(t, x, y) { reachable = t; ring.visible = t?.kind === 'spot'; on.aim?.(t, x, y) },
     seek(eye, dir) {
       if (cans.busy) return null
-      if (tool) return aimAt(eye, dir)
+      if (tool && !visit.swim.on) return aimAt(eye, dir)
       let best: Target | null = null, least = 1
       const { x: mx, z: mz } = visit.me
       const consider = (kind: Target['kind'], id: number, name: string, x: number, z: number, h: number, reach: number, loose: number, thing: unknown) => {
@@ -428,7 +466,8 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
       if (hand.full > 0 && !hand.tipping) BINS.forEach((b, i) => consider('bin', i, '', b.x, b.z, height(b.x, b.z) + 0.75, 3, 0.34, b))
       if (best && hand.full >= 0.999) return best // with a full sack, a trash can comes before anything else
       life.people.everyone.forEach((w, i) => { if (w.shown) consider('person', i, '', w.x, w.z, floorAt(w.x, w.z) + w.size * (w.sit ? 1.1 : 1.45), 3.1, 0.24, w) })
-      for (const f of life.flocks) f.list.forEach((b, i) => { if (b.shown > 0.5) consider('animal', i, f.kind, b.x, b.z, Math.max(0, height(b.x, b.z)) + f.size * 0.5, 3.4, 0.16, b) })
+      for (const f of life.flocks) f.list.forEach((b, i) => { if (b.shown > 0.5) consider('animal', i, f.kind, b.x, b.z, UNDER.has(f.kind) ? b.high : Math.max(0, height(b.x, b.z)) + f.size * 0.5, 3.4, 0.16, b) })
+      if (visit.swim.on) for (const b of reef.near(mx, visit.swim.y, mz, 3.4)) consider('bit', b.id, b.name, b.x, b.z, b.y + b.size * 0.5, 3.1, 0.3, b)
       for (const b of junk.loose.near(mx - Math.sin(visit.me.yaw) * 0.9, mz - Math.cos(visit.me.yaw) * 0.9, 1.7)) consider('bit', b.id, b.name, b.x, b.z, b.h + b.size * 0.3, 2.3, 0.26, b)
       for (const j of JUNK) if (!cleared.has(j.id)) consider('junk', j.id, KINDS[j.kind], j.x, j.z, j.h + 0.5, 3.6, 0.3, j)
       return best
@@ -442,15 +481,17 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
         if (hand.tipping || cans.busy) return
         if (still()) { on.can?.('shut'); on.emptied?.(); return }
         const top = cans.open(t.id, camera.position), [x, z] = fromWorld(top)
-        load = junk.loose.last(16); fallen = 0
+        load = lately.length ? lately.slice(-16).reverse() : junk.loose.last(16); lately = []; fallen = 0
         visit.peer({ x, z, h: height(x, z) + 0.8 })
         hand.tip(() => on.emptied?.())
       }
       else if (hand.tipping) return
       else if (hand.full >= 0.999) on.full?.()
       else {
-        const bit = t.thing as { id: number; name: string; x: number; z: number; h: number; size: number }, piece = junk.loose.take(bit.id)
-        stand(bit.x, bit.z, bit.h + bit.size * 0.3, 0).decompose(piece.position, piece.quaternion, piece.scale)
+        const bit = t.thing as { id: number; name: string; x: number; z: number; h: number; size: number }, piece = takeUp(bit.id)
+        lately.push(bit.id); if (lately.length > 25) lately.shift()
+        if (bit.id >= SUNK) { on.wet?.('woke'); if (!still()) fx.burst(toWorld(bit.x, bit.z, bed(bit.x, bit.z) + 0.5, new Vector3()), 16, 1.6, WOKEN, 0.05) }
+        else stand(bit.x, bit.z, bit.h + bit.size * 0.3, 0).decompose(piece.position, piece.quaternion, piece.scale)
         scene.add(piece)
         hand.grab(piece, () => { piece.removeFromParent(); (piece as Mesh).geometry?.dispose(); on.picked?.(bit.id, bit.name) })
       }
@@ -613,9 +654,11 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
           return photo
         },
       },
+      /** In the water: whether you swim, whether your head is under, and how much breath is left. */
+      get swim() { return { on: visit.swim.on, under: visit.under, air: visit.swim.air, left: reef.left } },
       me: visit.me, debug: visit, reach: () => reachable,
     },
-    litter: { total: junk.loose.total, set taken(ids: number[]) { junk.loose.setTaken(ids); setHealed(cleared, true) } },
+    litter: { total: junk.loose.total, set taken(ids: number[]) { junk.loose.setTaken(ids); reef.setTaken(ids); setHealed(cleared, true) } },
     /** Hands the camera to the opening film, one frame at a time; null hands it back. */
     film(k: Partial<typeof HOME> | null) {
       film = !!k
@@ -727,7 +770,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     get count() { return count() },
     cities: cities.count,
     get place() { return work },
-    debug: { home: HOME, scene, loose: junk.loose, people: life.people.everyone, flocks: life.flocks, draw: () => { frames++; render() }, cam, goal, go, renderer, get frames() { return frames } },
+    debug: { home: HOME, scene, loose: junk.loose, reef, people: life.people.everyone, flocks: life.flocks, draw: () => { frames++; render() }, cam, goal, go, renderer, get frames() { return frames } },
   }
 }
 export type World = ReturnType<typeof createWorld>

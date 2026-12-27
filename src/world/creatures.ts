@@ -1,6 +1,6 @@
 // People, animals, birds and sea life. Animals come home in groups as the bay heals.
 import { Float32BufferAttribute, Group, IcosahedronGeometry, InstancedBufferAttribute, InstancedMesh, Matrix4, Vector3, type Quaternion } from 'three'
-import { clamp, coast, height, R, rng, stand, streamX, toWorld } from './globe.ts'
+import { bed, channel, clamp, coast, height, R, rng, stand, streamX, toWorld } from './globe.ts'
 import { plan } from './plan.ts'
 import { healAt, inView, material, shadowMaterial, uniforms } from './heal.ts'
 import { BENCHES } from './buildings.ts'
@@ -8,14 +8,16 @@ import { blocked, JUNK, LIGHTHOUSE, nearPier, OBSTACLES, PLAZA, type Spot } from
 import { Beast, type Gait, type Ring } from './beast.ts'
 import { makePeople } from './people.ts'
 import { TREES } from './plants.ts'
+import { ease, roomFor } from './reef.ts'
 import { ground } from './walk.ts'
 
-export type Species = 'rabbit' | 'cat' | 'gull' | 'songbird' | 'fox' | 'deer' | 'turtle' | 'dolphin' | 'flamingo' | 'whale' | 'squirrel' | 'duck' | 'heron'
+export type Species = 'rabbit' | 'cat' | 'gull' | 'songbird' | 'fox' | 'deer' | 'turtle' | 'dolphin' | 'flamingo' | 'whale' | 'squirrel' | 'duck' | 'heron' | 'jellyfish' | 'ray' | 'seal'
 /** How many pieces have to be cleared before each animal comes home. */
 export const RETURNS: { kind: Species; at: number; name: string }[] = [
   { kind: 'gull', at: 12, name: 'Seagulls' }, { kind: 'rabbit', at: 30, name: 'Rabbits' }, { kind: 'songbird', at: 50, name: 'Songbirds' }, { kind: 'cat', at: 65, name: 'Cats' },
   { kind: 'squirrel', at: 80, name: 'Red squirrels' }, { kind: 'fox', at: 100, name: 'Foxes' }, { kind: 'deer', at: 120, name: 'Deer' }, { kind: 'turtle', at: 135, name: 'Sea turtles' },
   { kind: 'duck', at: 145, name: 'Ducks' }, { kind: 'heron', at: 155, name: 'Herons' }, { kind: 'dolphin', at: 165, name: 'Dolphins' }, { kind: 'flamingo', at: 180, name: 'Flamingos' }, { kind: 'whale', at: 200, name: 'A whale' },
+  { kind: 'jellyfish', at: 4, name: 'Jellyfish' }, { kind: 'ray', at: 20, name: 'Rays' }, { kind: 'seal', at: 40, name: 'Seals' },
 ]
 
 const eyes = (b: Beast, x: number, y: number, z: number, r: number, color = '#241c20') => b.pair((s) => { b.ball(color, x * s, y, z, r * 0.7, r, r, 6); b.ball('#fff8ee', x * s + s * r * 0.45, y + r * 0.45, z + r * 0.4, r * 0.26, r * 0.26, r * 0.26, 4) })
@@ -168,6 +170,32 @@ export const models: Record<Species, () => Beast> = {
     b.pair((s) => { b.loft(d, [[s * 0.05, 0.1, -4.9, 0.4, 0.09], [s * 0.8, 0.1, -5.25, 0.34, 0.06], [s * 1.6, 0.1, -5.75, 0.05, 0.02]], 9, 3); b.loft((up) => (up > 0 ? d : w), [[s * 1.2, -0.5, 2.1, 0.42, 0.12], [s * 2.1, -0.95, 1.5, 0.36, 0.08], [s * 2.9, -1.25, 0.7, 0.24, 0.05], [s * 3.3, -1.35, 0.2, 0.05, 0.02]], 9, 3) })
     return eyes(b, 1.02, -0.2, 3.65, 0.07)
   },
+  jellyfish() { // a round golden dome in a wide pale brim, with short purple-tipped arms
+    const b = new Beast(), w = '#e9e2cf', y = '#f0a531', p = '#8f63d6'
+    b.loft((_u, t) => (t > 0.62 ? y : t > 0.45 ? '#f3c873' : w), [[0, 0.0, 0, 0.3, 0.3], [0, 0.015, 0, 0.36, 0.36], [0, 0.06, 0, 0.33, 0.33], [0, 0.085, 0, 0.21, 0.21], [0, 0.15, 0, 0.17, 0.17], [0, 0.2, 0, 0.1, 0.1], [0, 0.215, 0, 0.01, 0.01]], 22, 2)
+    b.loft('#d8cdb8', [[0, 0.02, 0, 0.29, 0.29], [0, -0.03, 0, 0.16, 0.16], [0, -0.09, 0, 0.12, 0.12], [0, -0.13, 0, 0.02, 0.02]], 14, 1)
+    for (let i = 0; i < 17; i++) { const a = i * 2.4, o = 0.05 + 0.2 * Math.sqrt(i / 17), x = Math.cos(a) * o, z = Math.sin(a) * o, l = 0.16 + (i % 5) * 0.045; b.tail([-0.02, z], 0.7, 1.5 + (i % 3) * 0.3).loft((_u, t) => (t > 0.72 ? p : '#e7d8ea'), [[x, -0.03, z, 0.018, 0.018], [x * 1.1, -0.03 - l * 0.5, z * 1.1, 0.013, 0.013], [x * 1.18, -0.03 - l, z * 1.18, 0.02, 0.02], [x * 1.18, -0.05 - l, z * 1.18, 0.004, 0.004]], 5, 1) }
+    return b.still()
+  },
+  ray() {
+    const b = new Beast(), a = '#54708c', d = '#3d566f', w = '#e9efe9'
+    b.loft((up, t, x) => (up < -0.1 ? w : Math.sin(t * 40) * Math.sin(x * 9) > 0.72 ? '#a9d3e6' : a), [[0, 0, -0.62, 0.05, 0.03], [0, 0.005, -0.4, 0.22, 0.07], [0, 0.01, -0.05, 0.36, 0.1], [0, 0.01, 0.3, 0.32, 0.09], [0, 0.005, 0.55, 0.17, 0.055], [0, 0, 0.68, 0.03, 0.02]], 18)
+    b.pair((s) => { b.wing(s, 0, -0.02, 1.05, 1.0, a, d); b.wing(s, -0.022, -0.02, 1.0, 0.94, w, '#c9d6d6') })
+    b.tail([0.01, -0.55], 0.24, 1.3).loft(d, [[0, 0.01, -0.55, 0.045, 0.03], [0, 0.015, -1.0, 0.022, 0.018], [0, 0.02, -1.6, 0.012, 0.01], [0, 0.02, -2.1, 0.004, 0.004]], 7)
+    return eyes(b.still(), 0.17, 0.085, 0.4, 0.028)
+  },
+  seal() { // round, spotted and curious
+    const b = new Beast().swim(0.1, -1.1, 0.16, 5.2), a = '#6f7f8b', d = '#55646f', w = '#dfe3dc', k = '#2c2f36'
+    b.loft((up, t, x) => (up < -0.35 ? w : Math.sin(t * 47 + x * 3) * Math.sin(x * 11 + t * 9) > 0.62 ? d : a), [[0, 0, -0.98, 0.05, 0.04], [0, 0, -0.8, 0.12, 0.1], [0, 0, -0.45, 0.24, 0.215], [0, 0, 0, 0.32, 0.29], [0, 0.01, 0.35, 0.28, 0.255], [0, 0.03, 0.62, 0.19, 0.18], [0, 0.045, 0.78, 0.165, 0.16], [0, 0.05, 0.93, 0.15, 0.14], [0, 0.03, 1.03, 0.09, 0.08], [0, 0.03, 1.07, 0.02, 0.02]], 18)
+    b.pair((s) => { b.loft(d, [[s * 0.03, 0, -0.93, 0.05, 0.03], [s * 0.14, 0, -1.13, 0.075, 0.022], [s * 0.24, 0, -1.32, 0.03, 0.012]], 8, 2) }).still()
+    b.pair((s) => { b.flipper(s, 0.24, 0.3, s > 0 ? 0 : 0.12, 0.5).loft(d, [[s * 0.22, -0.13, 0.33, 0.1, 0.035], [s * 0.38, -0.21, 0.2, 0.085, 0.024], [s * 0.5, -0.26, 0.05, 0.03, 0.01]], 8, 2) }).still()
+    b.pair((s) => { b.ball(w, s * 0.045, 0.005, 1.02, 0.055, 0.045, 0.05, 8); for (const y of [-0.012, 0.004, 0.02]) b.loft(w, [[s * 0.08, y, 1.03, 0.0035, 0.0035], [s * 0.15, y * 2.2, 1.04, 0.0025, 0.0025], [s * 0.21, y * 4 - 0.01, 1.0, 0.001, 0.001]], 4, 1) }).ball(k, 0, 0.045, 1.065, 0.026, 0.019, 0.016, 7)
+    return eyes(b, 0.1, 0.095, 0.95, 0.034)
+  },
+}
+/** Animals that live under the surface, and how they get about: how many, how big, how fast, how deep they like to be and how wide their rounds are. */
+const DEEP: Partial<Record<Species, { n: number; size: number; scale: number; speed: number; deep: [number, number]; round: [number, number]; body: number }>> = {
+  jellyfish: { n: 22, size: 0.5, scale: 1.5, speed: 0.1, deep: [-1.6, -7], round: [1, 3], body: 0.7 }, ray: { n: 4, size: 0.6, scale: 1.25, speed: 0.95, deep: [-3.5, -9], round: [6, 13], body: 1.3 }, seal: { n: 5, size: 0.7, scale: 1.05, speed: 1.5, deep: [-1.8, -8], round: [5, 11], body: 1 },
 }
 
 type Being = { x: number; z: number; tx: number; tz: number; turn: number; wait: number; step: number; hop: number; home: Spot; seed: number; shown: number; moving: number; feed: number; look: number; shy: number; play: number; spin: number; high: number; path: number[] | null; time: number; last: number; near: Map<Spot, number>; slot: number; /** Running from you, and how long until it looks up again. */ run: boolean; alarm: number; /** Food it has seen, or the way back home. */ lure: (Spot & { until: number; food: boolean; /** Which way round it is passing something. */ side: number }) | null }
@@ -190,7 +218,7 @@ export const WIDE: Partial<Record<Species, number>> = { rabbit: 0.1, squirrel: 0
 /** An animal's body: a line of `half` its length each way along `turn`, `wide` to each side of it. */
 export type Body = Spot & { turn: number; wide: number; half: number; tall: number }
 /** You, on foot. `noise` is 1 when you walk, more when you run and less when you sneak or stand still. */
-export type Caller = Spot & { noise: number }
+export type Caller = Spot & { noise: number; /** How far below the surface your eyes are, as a number under 0; nothing on land. */ deep?: number }
 const LEAPS = new Set<Species>(['rabbit', 'squirrel']), WADES = new Set<Species>(['flamingo', 'heron'])
 
 /** Animals that race round in a circle when they are happy: how many bounds a second, and how high. */
@@ -229,7 +257,23 @@ export function makeCreatures() {
     rabbit: (_x, _z, d) => d > 12 && d < 45, cat: (_x, _z, d) => d > 10 && d < 40, fox: (_x, _z, d) => d > 34 && d < 84, deer: (_x, _z, d) => d > 40 && d < 92, turtle: (_x, _z, d) => d > 1.5 && d < 8, flamingo: (x, _z, d) => d > -1.6 && d < 0.6 && Math.abs(x - streamX(20)) < 13 && !nearPier(x, 3),
   }
   for (const r of RETURNS) {
-    const land = LAND[r.kind]
+    const land = LAND[r.kind], deep = DEEP[r.kind]
+    if (deep) { // each keeps to a round of its own, clear of the cliffs
+      make(r.kind, models[r.kind](), deep.n, deep.size, deep.scale, r.at, () => {
+        let o = { x: 0, z: 0, rx: 1, rz: 1, y: -3 }
+        for (let i = 0; i < 3000; i++) {
+          const z = plan.mid + 11 + rand() * 62, x = channel(z) + (rand() - 0.5) * (i < 2000 ? 44 : 90), rx = deep.round[0] + rand() * (deep.round[1] - deep.round[0]), rz = deep.round[0] + rand() * (deep.round[1] - deep.round[0])
+          let floor = -99, open = true
+          for (let a = 0; a < TAU; a += 0.35) { const px = x + Math.cos(a) * rx, pz = z + Math.sin(a) * rz; floor = Math.max(floor, bed(px, pz)); if (Math.hypot(px, pz) > 106 || pz - coast(px) < 7) open = false }
+          const low = Math.max(deep.deep[1], floor + deep.body + 0.6), y = low + rand() * (deep.deep[0] - low)
+          if (!open || low > deep.deep[0]) continue
+          for (let a = 0; a < TAU && open; a += 0.3) open = roomFor(x + Math.cos(a) * rx, y, z + Math.sin(a) * rz, deep.body + 0.3)
+          if (open) { o = { x, z, rx, rz, y }; break }
+        }
+        return { x: o.x, z: o.z, path: [o.x, o.z, o.rx, o.rz, o.y], spin: rand() < 0.5 ? -1 : 1, high: o.y }
+      })
+      continue
+    }
     if (land) make(r.kind, models[r.kind](), land.n, land.size, land.scale, r.at, () => find(wants[r.kind]!))
     else make(r.kind, models[r.kind](), { gull: 16, songbird: 22, dolphin: 4, whale: 1 }[r.kind as 'gull']!, { gull: 0.5, songbird: 0.3, dolphin: 1, whale: 3 }[r.kind as 'gull']!, r.kind === 'songbird' ? 1.5 : 1, r.at, () => ({ x: 0, z: 0 }))
   }
@@ -381,6 +425,32 @@ export function makeCreatures() {
           if (b.high * high < 0 && b.shown > 0.5 && dt > 0) splash(b.x, b.z, (big ? 2 : leaps ? 1.5 : 0.8) * (high < 0 ? 1 : 0.6))
           b.high = high
           stand(b.x, b.z, high + b.hop * 2, Math.atan2(-Math.sin(a) * rx, Math.cos(a) * rz), size, size, size, m).multiply(pitch.makeRotationX(-climb))
+        } else if (DEEP[f.kind]) {
+          const d = DEEP[f.kind]!, [cx, cz, rx, rz, cy] = b.path!, jelly = f.kind === 'jellyfish', pulse = Math.sin(time * 1.5 + b.seed * 40)
+          b.time += (dt * d.speed * b.spin * (jelly ? 0.4 + 0.6 * Math.max(0, pulse) : 1 + 0.35 * Math.sin(time * 0.4 + b.seed * 9))) / ((rx + rz) / 2)
+          let x = cx + Math.cos(b.time + b.seed * TAU) * rx, z = cz + Math.sin(b.time + b.seed * TAU) * rz, y = cy + Math.sin(time * (jelly ? 0.35 : 0.5) + b.seed * 30) * 0.45 + b.hop * 0.5
+          // a seal can't leave you alone: it comes over and swims rings round you
+          const down = visitor?.deep ?? 0
+          if (f.kind === 'seal') {
+            const near = visitor && down < 0 ? Math.hypot(visitor.x - b.x, visitor.z - b.z, down - b.high) : 99, keen = near < 15 && f.list.filter((o) => o !== b && o.feed > 0.5).length < 2 && b.shy <= 0
+            b.feed = clamp(b.feed + (keen ? dt * 0.45 : -dt * 0.5)); b.last += keen ? dt : 0
+            if (b.last > 16) { b.last = 0; b.shy = 14 } else if (b.shy > 0) b.shy -= dt
+            if (b.feed > 0 && visitor) { const k = b.feed * b.feed * (3 - 2 * b.feed), a = time * 0.62 * b.spin + b.seed * TAU; x += (visitor.x + Math.cos(a) * 2.9 - x) * k; z += (visitor.z + Math.sin(a) * 2.9 - z) * k; y += (Math.max(bed(x, z) + 0.7, Math.min(-0.7, down + Math.sin(a * 0.7) * 0.6)) - y) * k }
+          }
+          const was = [b.x, b.z, b.high], p = { x: b.x + (x - b.x) * (1 - Math.exp(-dt * 4)), y: b.high + (y - b.high) * (1 - Math.exp(-dt * 3)), z: b.z + (z - b.z) * (1 - Math.exp(-dt * 4)) }
+          if (Math.hypot(x - b.x, z - b.z) > 40) Object.assign(p, { x, y, z })
+          ease(p, d.body * 0.5); p.y = Math.max(p.y, bed(p.x, p.z) + d.body * 0.5)
+          b.x = p.x; b.z = p.z; b.high = p.y
+          const go = Math.hypot(b.x - was[0], b.z - was[1])
+          if (go > 1e-5 && dt > 0) { const turn = Math.atan2(b.x - was[0], b.z - was[1]) - b.turn, by = Math.atan2(Math.sin(turn), Math.cos(turn)); b.turn += by * Math.min(1, dt * 5); b.look += (clamp(by * 1.4 + b.spin * -0.25, -0.7, 0.7) - b.look) * Math.min(1, dt * 3) }
+          const climb = go > 1e-5 && !jelly ? clamp((b.high - was[2]) / go, -0.6, 0.6) : 0
+          stand(b.x, b.z, b.high, b.turn, size * (jelly ? 1 + pulse * 0.09 : 1), size * (jelly ? 1 - pulse * 0.12 : 1), size * (jelly ? 1 + pulse * 0.09 : 1), m).multiply(pitch.makeRotationX(-climb + (jelly ? 0.25 : 0)))
+          if (!jelly) m.multiply(pitch.makeRotationZ(b.look * 0.5))
+          b.step += dt * (f.kind === 'ray' ? 0.36 : 0.7); b.moving = 1
+          beat = b.step; much = f.kind === 'ray' ? 0.62 : 1
+          if (!inView(point.setFromMatrixPosition(m), 2)) return
+          b.slot = n; f.step.setXYZW(n, beat, much, 0, b.seed); f.going.setXYZ(n, 0, 0, 0); f.leaning.setXYZ(n, 0, 0, 0); f.mesh.setMatrixAt(n++, m)
+          return
         } else {
           const life = LAND[f.kind]!, leaps = LEAPS.has(f.kind)
           if (scare && f.kind !== 'cat' && Math.hypot(scare.x - b.x, scare.z - b.z) < 2.4 && b.wait > 0.2) b.wait = 0.05
@@ -486,7 +556,7 @@ export function makeCreatures() {
     if (up) drops.instanceMatrix.needsUpdate = true
   }
   return {
-    group, step, flocks, people, celebrate,
+    group, step, flocks, people, celebrate, splash,
     /** Every animal on the ground right next to a spot, as something to bump into. */
     bodies(at: Spot): Body[] {
       const near: Body[] = []

@@ -16,12 +16,17 @@ export const PAGES: Record<Species, Page> = {
   heron: { name: 'Heron', where: 'Standing at the edge of the water.', fact: 'A heron can stand still for minutes, then catch a fish in a flash.', moments: { eat: 'Fishing', walk: 'Wading', look: 'Looking at you' } },
   dolphin: { name: 'Dolphin', where: 'Out at sea. Stand on the beach and zoom in.', fact: 'Every bottlenose dolphin has a whistle of its own, a bit like a name.', moments: { leap: 'Leaping', group: 'Two in one photo' } },
   flamingo: { name: 'Flamingo', where: 'In the shallow water where the stream meets the sea.', fact: 'Flamingos hatch grey. The food they eat slowly turns them pink.', moments: { eat: 'Sipping', walk: 'Wading', group: 'Two in one photo' } },
+  jellyfish: { name: 'Fried egg jellyfish', where: 'Under water, drifting in the bay. Swim slowly.', fact: 'This jellyfish really looks like a fried egg. Little fish hide between its arms.', moments: { walk: 'Drifting', group: 'Two in one photo' } },
+  ray: { name: 'Eagle ray', where: 'Deep in the bay, over the sand.', fact: 'Rays fly through the water by flapping their fins like wings.', moments: { walk: 'Gliding', look: 'Looking at you' } },
+  seal: { name: 'Monk seal', where: 'Out in the bay, under water. It may come to you.', fact: 'The Mediterranean monk seal is one of the rarest seals in the world, and it sleeps in sea caves.', moments: { walk: 'Swimming', look: 'Looking at you', group: 'Two in one photo' } },
   whale: { name: 'Whale', where: 'Far out at sea. Zoom in and wait for it to come up.', fact: 'A whale breathes air, just like you, so it always has to come back up.', moments: { leap: 'Coming up for air' } },
 }
+/** The ones that live under water never stand still. */
+export const UNDER = new Set<Species>(['jellyfish', 'ray', 'seal'])
 /** What an animal is up to. `gaze` is how far its eyes are turned from you, and `far` how far away it is. */
 export function doing(kind: Species, b: { play: number; feed: number; moving: number; high: number; path: number[] | null }, gaze: number, far: number): Moment[] {
   const can = PAGES[kind].moments, now: Record<Moment, boolean> = {
-    play: b.play > 0, eat: b.feed > 0.6, walk: b.play <= 0 && b.moving > 0.45, look: gaze < 0.4 && far < 12 && b.moving < 0.4 && b.play <= 0,
+    play: b.play > 0, eat: b.feed > 0.6, walk: b.play <= 0 && b.moving > 0.45, look: (gaze < 0.4 || (UNDER.has(kind) && gaze < 1)) && far < 12 && (b.moving < 0.4 || UNDER.has(kind)) && b.play <= 0,
     fly: kind !== 'gull' || b.path !== null, rest: kind === 'gull' && b.path === null, leap: b.high > 0.35, group: false,
   }
   return (Object.keys(can) as Moment[]).filter((m) => now[m])

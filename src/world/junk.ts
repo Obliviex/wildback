@@ -465,7 +465,7 @@ export function makeJunk() {
   for (const b of bits) { const k = square(Math.floor(b.x / CELL), Math.floor(b.z / CELL)), l = squares.get(k); if (l) l.push(b); else squares.set(k, [b]) }
   const bare = material({ clean: true, skin: true, worn: true })
   const loose = {
-    total: bits.length,
+    total: bits.length, kinds,
     /** What lies within `reach` and can still be picked up, nearest first. */
     near(x: number, z: number, reach: number): Bit[] {
       const found: [number, Loose][] = []

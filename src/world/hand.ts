@@ -181,6 +181,9 @@ export function makeHand() {
   const other = put(group, forearm(false)), waving = put(group, limb)
   put(greet, palm())
   group.add(arm, bag, greet)
+  // bare arms for swimming
+  const strokes = [1, -1].map((side) => { const hold = new Group(), h = put(hold, palm()), l = put(group, forearm(false)); h.scale.x = side; hold.visible = l.visible = false; group.add(hold); return { side, hold, l } })
+  let soak = 0
 
   // round white puffs jump out of the sack when something lands in it
   const puffs = [[0.5, 1, 0.026], [1.7, 0.75, 0.02], [2.9, 1.1, 0.03], [4.2, 0.8, 0.018], [5.4, 0.95, 0.024]].map(([turn, far, r]) => { const m = put(bag, PUFF); m.visible = false; return { m, turn, far, r } })
@@ -207,7 +210,7 @@ export function makeHand() {
     group,
     /** 0..1, how full the sack looks. */
     full: 0,
-    step(dt: number, s: { pace: number; stride: number; aim: number }) {
+    step(dt: number, s: { pace: number; stride: number; aim: number; swim?: boolean; under?: boolean; arms?: number; push?: number }) {
       dt = Math.min(dt, 0.1); clock += dt
       const soft = (rate: number) => 1 - Math.exp(-dt * rate)
       pace += (clamp(s.pace) - pace) * soft(7); shown += (clamp(hand.full) - shown) * soft(5);
@@ -273,6 +276,26 @@ export function makeHand() {
         const swing = Math.sin((wave - 0.35) * 11.5) * ease((wave - 0.25) / 0.2) * ease((WAVE - 0.2 - wave) / 0.3)
         greet.position.set(-0.2 - swing * 0.018, mix(-0.62, -0.13, up), -0.52); greet.rotation.set(-0.12, 0.1, 0.1 + swing * 0.3)
         reach(waving, w.copy(greet.position), -0.27 + swing * 0.02, -0.55 + (up - 1) * 0.4, -0.4)
+      }
+
+      // in the water the sack hangs on your back; the grabber only comes out to take hold of something
+      soak += ((s.swim ? 1 : 0) - soak) * soft(6)
+      if (soak > 0.01) {
+        const away = soak * (job ? 0 : 1 - clamp(aim) * 0.92)
+        arm.position.y -= away * 0.55; sleeve.position.y -= away * 0.55; bag.position.y -= soak * 0.7; other.position.y -= soak * 0.7
+      }
+      sleeve.visible = arm.visible = soak < 0.9 || !!job || aim > 0.12; if (soak > 0.6) bag.visible = other.visible = false
+      for (const { side, hold, l } of strokes) {
+        hold.visible = l.visible = soak > 0.05
+        if (!hold.visible) continue
+        // reach out ahead, sweep round to the side, fold back in under your chin
+        const u = ((s.arms ?? 0) % 1 + 1) % 1, push = clamp(s.push ?? 0), out = ease(u / 0.3), sweep = ease((u - 0.3) / 0.38), home = ease((u - 0.68) / 0.32), rest = Math.sin(clock * 1.3 + side) * 0.012, busy = side > 0 && (job || aim > 0.12) ? 1 : 0
+        const px = mix(mix(mix(0.11, 0.075, out), 0.46, sweep), 0.11, home), py = mix(mix(mix(-0.3, -0.135, out), -0.2, sweep), -0.3, home), pz = mix(mix(mix(-0.34, -0.66, out), -0.36, sweep), -0.34, home)
+        const calm = 1 - push, x = mix(px, 0.33, calm), y = mix(py, -0.27, calm) + rest - (1 - soak) * 0.4 - busy * 0.5, z = mix(pz, -0.5, calm)
+        hold.position.set(side * x, y, z)
+        const flat = -1.35, open = mix(mix(0, -0.75, sweep), 0, home)
+        hold.rotation.set(mix(flat, -1.15, calm), side * mix(open * 0.9, -0.3, calm), side * mix(mix(0.15, -0.9, sweep) * (1 - home) + 0.15 * home, -0.25, calm), 'YXZ')
+        reach(l, w.copy(hold.position), side * mix(0.27 + x * 0.35, 0.42, calm), y - 0.3, z + 0.52)
       }
 
       if (job) {

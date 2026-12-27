@@ -1,4 +1,5 @@
 // What the app remembers, kept on this Mac only.
+import type { Deed } from './quests.ts'
 import { MINUTE, idle, type TimerState } from './timer.ts'
 import type { Entry } from './wildlife.ts'
 import type { Planted } from './world/garden.ts'
@@ -30,6 +31,8 @@ export type Data = {
   garden: Record<number, Planted[]>; planted: number
   /** A favour you are doing: `from` is what the count stood at when you said yes. `helped` is everybody you have already done one for. */
   errand: { key: string; id: number; i: number; from: number; name: string } | null; helped: string[]
+  /** The scroll: things you have done at least once, the quests crossed off so far, and how much trash you brought up from the sea floor. */
+  deeds: Partial<Record<Deed, true>>; quests: string[]; sunk: number
   days: Record<string, number>
   sessions: Session[]
   pads: Pad[]
@@ -39,7 +42,7 @@ export type Data = {
 const KEY = 'wildback'
 const fresh = (): Data => ({
   version: 1, focus: 25, rest: 5, task: '', pad: '', music: 0.6, sounds: true, calm: null, autoBreak: false, speed: 60, song: 'marisol', repeat: false,
-  bay: { ms: 0, cleared: [] }, planet: { healed: 0 }, litter: { city: 0, ids: [], total: 0, v: LITTER }, book: {}, seeds: 3, scraps: 0, garden: {}, planted: 0, errand: null, helped: [], days: {}, sessions: [], timer: idle(), seen: false,
+  bay: { ms: 0, cleared: [] }, planet: { healed: 0 }, litter: { city: 0, ids: [], total: 0, v: LITTER }, book: {}, seeds: 3, scraps: 0, garden: {}, planted: 0, errand: null, helped: [], deeds: {}, quests: [], sunk: 0, days: {}, sessions: [], timer: idle(), seen: false,
   pads: [
     { id: 'school', name: 'School', color: '#ffc93c', sites: [{ name: 'Google Docs', url: 'https://docs.google.com' }, { name: 'Wikipedia', url: 'https://www.wikipedia.org' }], apps: [] },
     { id: 'editing', name: 'Editing', color: '#ff7e67', sites: [{ name: 'YouTube', url: 'https://www.youtube.com' }], apps: [] },

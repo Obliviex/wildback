@@ -214,7 +214,7 @@ kbd { font: 600 14px/1 var(--round); background: #eef3f5; border-radius: 8px; pa
 #toasts { transition: top .3s } .walking #toasts { top: 104px }
 /* on foot only the buttons that make sense down there stay */
 .walking .tools > :is(:nth-child(-n+3), :nth-child(5)) { display: none }
-@media (max-width: 1290px) { .strollbar { top: 118px } .desktop .strollbar { top: 140px } .walking #toasts { top: 204px } .fullbag { top: 196px } .desktop .fullbag { top: 218px } .walking:has(.fullbag:not([hidden])) #toasts { top: 300px !important } }
+@media (max-width: 1300px) { .strollbar { top: 118px } .desktop .strollbar { top: 140px } .walking #toasts { top: 204px } .fullbag { top: 196px } .desktop .fullbag { top: 218px } .walking:has(.fullbag:not([hidden])) #toasts { top: 300px !important } }
 @media (max-width: 720px) {
   .strollbar { gap: 10px }
 }
@@ -296,4 +296,30 @@ body:not([data-phase='idle']) .tray { bottom: 124px }
 .errand .to { display: flex; align-items: center; gap: 8px; font: 600 15px/1 var(--round) } .errand .way { background: var(--ink); color: #fff } .errand.ready { background: #ffdf85 }
 .gift { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font: 600 15px/1 var(--round); padding: 6px 11px; border-radius: 99px; background: #e3f3d3; color: #38701a }
 @media (max-width: 760px) { .use { min-width: 0; padding: 8px } .use span { display: none } .errand { top: 190px } }
-@media (max-width: 1290px) { .errand { top: 186px } .desktop .errand { top: 208px } }
+@media (max-width: 1300px) { .errand { top: 186px } .desktop .errand { top: 208px } }
+
+/* the scroll with everything there is to do */
+.toast.quest { background: #fff3d6; display: flex; align-items: center; gap: 9px } .toast.quest svg { color: #a5662a; flex: none }
+.parchment { --rod: linear-gradient(#8a5a2c, #c98f4e 34%, #a56d35 60%, #6f451f); width: min(600px, calc(100vw - 28px)); background: #fbeecb; box-shadow: 0 34px 70px #16283a66; border-radius: 10px; color: #4a3218 }
+.parchment::before, .parchment::after { content: ''; flex: none; height: 20px; background: var(--rod); border-radius: 10px; box-shadow: 0 3px 8px #6f451f55; position: relative; z-index: 1 }
+.parchment > header { padding-top: 14px } .parchment > header h2 { background: #a34a2c; } .parchment > header .round { background: #f1dcab; color: #6f451f }
+.parchment .body { background: radial-gradient(120% 60% at 50% 0, #fff8e2, #0000 70%), linear-gradient(90deg, #e3c88b66, #0000 7% 93%, #e3c88b66) }
+.parchment .lead { color: #6b4a26 }
+.chapter h3 { display: flex; justify-content: space-between; align-items: baseline; margin: 18px 0 4px; font-size: 20px; color: #7c3a1f; border-bottom: 2px solid #d9b978; padding-bottom: 6px } .chapter h3 small { font: 600 15px/1 var(--round); color: #8a6534 }
+.chapter ul { list-style: none; margin: 0; padding: 0 }
+.chapter .quest { display: grid; grid-template-columns: 30px 1fr; gap: 13px; padding: 11px 6px; align-items: start; border-bottom: 1px dashed #d9b978 } .chapter .quest:last-child { border: 0 }
+.chapter .quest b { display: block; font: 600 17px/1.25 var(--round) } .chapter .quest small { display: block; font-size: 14.5px; line-height: 1.4; color: #6f5230 }
+.chapter .tick { width: 28px; height: 28px; border-radius: 9px 8px 10px 7px; border: 2.5px solid #b98a4a; background: #fffaf0; display: grid; place-items: center } .chapter .tick svg { width: 19px; height: 19px; stroke-width: 3.4 }
+.chapter .done .tick { background: #5c9e3a; border-color: #4b8530; color: #fff } .chapter .done b { text-decoration: line-through; text-decoration-thickness: 2px; text-decoration-color: #5c9e3a; color: #6f5230 }
+.chapter .next { background: #ffdc8166; border-radius: 14px; border-bottom-color: #0000 } .chapter .next .tick { border-color: #a34a2c }
+.steps { display: flex; align-items: center; gap: 10px; margin-top: 7px; font: 600 14px/1 var(--round); color: #7c5a2c } .thread { flex: 1; max-width: 220px; height: 8px; border-radius: 9px; background: #e6cd94; overflow: hidden } .thread i { display: block; height: 100%; background: #5c9e3a; border-radius: 9px }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+
+/* in the sea */
+.swimming .tray { display: none }
+.air { position: absolute; left: 50%; translate: -50% 0; bottom: 26px; display: flex; align-items: center; gap: 12px; padding: 11px 20px 16px 16px; border-radius: 20px } .air::before, .air[hidden] { display: none } .air svg { color: #1b7fb0 }
+body:not([data-phase='idle']) .air { bottom: 124px }
+.gauge { width: min(240px, 40vw); height: 12px; border-radius: 9px; background: #d6e6ee; overflow: hidden } .gauge i { display: block; height: 100%; border-radius: 9px; background: #35b3dc; transition: width .3s linear }
+.air b { display: none; font: 600 16px/1 var(--round) } .air.low b { display: block } .air.low .gauge i { background: #e2553f } .air.low svg { color: #c2412d }
+.framing .air { bottom: 18px !important }
+.parchment .body { flex: 1 1 auto; min-height: 0 }

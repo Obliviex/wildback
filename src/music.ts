@@ -213,7 +213,7 @@ export function playBar(k: Desk, bar: number, t: number, heal: number, mood: Moo
 
 export function makeSound() {
   let ctx: AudioContext | undefined, desk!: Desk, sfx!: Desk, tuneGain!: GainNode, muffle!: BiquadFilterNode, sfxGain!: GainNode, sea!: GainNode, seaTone!: BiquadFilterNode
-  let volume = 0.6, sounds = true, mood: Mood = 'idle', heal = 0, bar = 0, next = 0, song = SONGS[0], repeat = false, told: (s: Song) => void = () => {}, room!: Desk, bus: GainNode[] = [], away = false, nextBird = 0, lastPop = 0
+  let deepDown = false, volume = 0.6, sounds = true, mood: Mood = 'idle', heal = 0, bar = 0, next = 0, song = SONGS[0], repeat = false, told: (s: Song) => void = () => {}, room!: Desk, bus: GainNode[] = [], away = false, nextBird = 0, lastPop = 0
   /** The recording that is loaded, and the one that is playing and when it ends. */
   let reel: { id: string; sound?: AudioBuffer; bad?: boolean } | undefined, tape: { src: AudioBufferSourceNode; ends: number } | undefined
   function thread(s: Song) {
@@ -227,10 +227,10 @@ export function makeSound() {
   function mixdown() {
     if (!ctx) return
     glide(tuneGain.gain, level(), 1.4)
-    glide(muffle.frequency, mood === 'paused' ? 420 : song.file ? 18000 : 3200 + heal * 14000, 1) // a recording is never dulled by the state of the bay
+    glide(muffle.frequency, deepDown ? 620 : mood === 'paused' ? 420 : song.file ? 18000 : 3200 + heal * 14000, 1) // a recording is never dulled by the state of the bay
     glide(sfxGain.gain, sounds ? 0.8 : 0, 0.1)
-    glide(sea.gain, sounds && !(away && mood !== 'focus' && mood !== 'break') ? 0.05 + heal * 0.05 : 0, 2)
-    glide(seaTone.frequency, 260 + heal * 700, 2)
+    glide(sea.gain, sounds && !(away && mood !== 'focus' && mood !== 'break') ? (deepDown ? 0.16 : 0.05 + heal * 0.05) : 0, deepDown ? 0.4 : 2)
+    glide(seaTone.frequency, deepDown ? 170 : 260 + heal * 700, deepDown ? 0.4 : 2)
     if (level() === 0 && (!sounds || away)) { if (mood !== 'focus' && mood !== 'break') setTimeout(() => { if (level() === 0 && ctx && away) void ctx.suspend() }, 3000) } else if (ctx.state === 'suspended') void ctx.resume()
   }
   function wake() {
@@ -339,6 +339,23 @@ export function makeSound() {
     }),
     rest: () => play((t) => [81, 78, 74, 69].forEach((n, i) => marimba(sfx, t + i * 0.16, n, 0.13))),
     jump: () => play((t) => { tone(sfx, t, 170, 'sine', 0.06, 0.006, 0, 0.13, 0.05, 0, 1.9) }),
+    /** Your head goes under, and everything sounds far away. */
+    set deep(v: boolean) { if (v !== deepDown) { deepDown = v; mixdown() } },
+    /** Splashing in, coming up, an arm through the water, a breath, bubbles. */
+    wet: (what: 'in' | 'out' | 'under' | 'up' | 'stroke' | 'gasp' | 'breathe' | 'woke' | 'vent' | 'seabed' | 'seal') => play((t) => {
+      const hush = (at: number, long: number, vol: number, from: number, to: number) => { const s = ctx!.createBufferSource(), f = ctx!.createBiquadFilter(), g = ctx!.createGain(); s.buffer = noise(ctx!); f.type = 'bandpass'; f.Q.value = 0.7; f.frequency.setValueAtTime(from, at); f.frequency.exponentialRampToValueAtTime(to, at + long); g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(vol, at + long * 0.12); g.gain.exponentialRampToValueAtTime(0.0001, at + long); s.connect(f).connect(g).connect(sfx.dry); s.start(at, Math.random()); s.stop(at + long + 0.05) }
+      const glug = (n: number, vol: number) => { for (let i = 0; i < n; i++) tone(sfx, t + i * 0.07 + Math.random() * 0.05, 260 + Math.random() * 420, 'sine', vol * (0.5 + Math.random() * 0.5), 0.006, 0, 0.07, 0.15, Math.random() - 0.5, 1.8) }
+      if (what === 'in') { hush(t, 0.7, 0.3, 1900, 420); tone(sfx, t, 130, 'sine', 0.12, 0.004, 0, 0.2, 0.1, 0, 0.6) }
+      else if (what === 'under') { hush(t, 0.9, 0.24, 900, 160); glug(9, 0.035) }
+      else if (what === 'up') hush(t, 0.55, 0.22, 700, 2600)
+      else if (what === 'out') hush(t, 0.4, 0.12, 900, 1800)
+      else if (what === 'stroke') hush(t, 0.6, deepDown ? 0.05 : 0.09, deepDown ? 240 : 700, deepDown ? 420 : 1300)
+      else if (what === 'gasp') hush(t + 0.1, 0.5, 0.1, 1500, 3200)
+      else if (what === 'breathe') glug(6, 0.026)
+      else if (what === 'woke') [74, 78, 81, 86, 90].forEach((n, i) => marimba(sfx, t + 0.35 + i * 0.09, n, 0.075, i / 3 - 0.6))
+    }),
+    /** One more thing crossed off the scroll. */
+    quest: () => play((t) => [69, 74, 78, 81].forEach((n, i) => marimba(sfx, t + i * 0.1, n, 0.1, i / 3 - 0.5))),
     step: () => play((t) => { tone(sfx, t, 88 + Math.random() * 26, 'sine', 0.032, 0.003, 0, 0.07, 0.02, 0, 0.7) }),
     pick: () => play((t) => { for (let i = 0; i < 5; i++) tone(sfx, t + i * 0.022, 900 + Math.random() * 1700, 'square', 0.006, 0.001, 0, 0.03, 0.05); marimba(sfx, t + 0.42, SCALE[3 + Math.floor(Math.random() * 5)] + 12, 0.09) }),
     /** Somebody's voice, without words: `seed` sets how high it is. */

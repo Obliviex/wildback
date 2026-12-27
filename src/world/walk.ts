@@ -4,6 +4,8 @@ import { coast, height, streamX } from './globe.ts'
 import { BRIDGES, DECK, RAMP, deckAt, CHURCH, FACTORY, HOUSES, JUNK, LIGHTHOUSE, OBSTACLES, PLAZA, RUIN, TOWERS, roadDistance, type Spot } from './layout.ts'
 import { TREES } from './plants.ts'
 
+/** At home in any water, or only in the sea. */
+type Swims = boolean | 'sea'
 type Thing = Spot & { r: number; w: number; d: number; turn: number; junk: number }
 let cleared: ReadonlySet<number> = new Set()
 /** Junk in this set has been taken away, so the ground under it is free again. */
@@ -54,11 +56,11 @@ export function obstacles() {
     const s = b < 0 ? -1 : 1; out.x = s * sn; out.z = s * cs
     return eb
   }
-  const wet = (x: number, z: number) => coast(x) - z < 1 || (Math.abs(x - streamX(z)) < 1.95 && deckAt(x, z) === undefined)
+  const wet = (x: number, z: number, sea = false) => sea && coast(x) - z < 2.5 ? false : coast(x) - z < 1 || (Math.abs(x - streamX(z)) < 1.95 && deckAt(x, z) === undefined)
   /** Can someone this wide stand here? `swims` for those at home in the water. */
-  function free(x: number, z: number, room: number, swims = false) {
+  function free(x: number, z: number, room: number, swims: Swims = false) {
     for (const t of near(x, z)) if (depth(t, x, z, room) > 0.001) return false
-    return swims || !wet(x, z)
+    return swims === true || !wet(x, z, swims === 'sea')
   }
   /** Moves a spot out of anything solid it has got into. True if it had to. */
   function clear(w: Spot, room: number) {
@@ -72,7 +74,7 @@ export function obstacles() {
   }
   const to = { x: 0, z: 0 }
   /** Takes a step, sliding along walls. Nobody ever ends up inside anything, nor jumps out of it. True if they moved. */
-  function move(w: Spot, dx: number, dz: number, room: number, swims = false) {
+  function move(w: Spot, dx: number, dz: number, room: number, swims: Swims = false) {
     const by = Math.hypot(dx, dz)
     to.x = w.x + dx; to.z = w.z + dz
     if (clear(to, room) && Math.hypot(to.x - w.x, to.z - w.z) > by * 1.05 + 0.002) return false
