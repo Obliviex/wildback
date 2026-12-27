@@ -231,7 +231,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     town.turbines.forEach((t, i) => { t.rotor.rotation.z -= d * (1.1 + i * 0.13) * (still() ? 0.15 : 1) })
     town.wheels.forEach((w) => { w.m.rotation.z -= d * w.speed * (still() ? 0.2 : 1) * smooth(0.1, 0.6, clear) })
     town.boats.forEach((b, i) => { toWorld(b.x, b.z, Math.sin(time * 1.1 + i * 2) * 0.14 - 0.05, b.m.position); b.m.quaternion.copy(b.m.userData.home as Quaternion); b.m.rotateZ(Math.sin(time * 0.9 + i) * 0.06); b.m.rotateX(Math.sin(time * 0.7 + i * 3) * 0.04) })
-    life.step(still() ? d * 0.4 : d, count(), uniforms.uPointer.value.y > -900 ? { x: uniforms.uPointer.value.x, z: uniforms.uPointer.value.z } : null, camera, visit.on ? visit.me : null)
+    life.step(still() ? d * 0.4 : d, count(), uniforms.uPointer.value.y > -900 ? { x: uniforms.uPointer.value.x, z: uniforms.uPointer.value.z } : null, camera, visit.on ? { x: visit.me.x, z: visit.me.z, noise: visit.noise } : null)
     joy.step(dt, camera.position); garden.step(dt)
     fx.step(dt, (hard) => on.touched('ball', hard))
 
@@ -411,7 +411,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   hand.group.traverse((o) => { if (!(o instanceof Mesh)) return; o.onBeforeRender = () => renderer.getContext().depthRange(0, 0.05); o.onAfterRender = () => renderer.getContext().depthRange(0, 1) })
   scene.add(camera); camera.add(hand.group); hand.group.visible = false
   const visit = makeVisitor(canvas, {
-    still, ground, others: life.people.everyone, stepped: () => on.stepped?.(), jumped: () => on.jumped?.(), shoot: () => on.shoot?.(),
+    still, ground, others: life.people.everyone, beasts: life.bodies, stepped: () => on.stepped?.(), jumped: () => on.jumped?.(), shoot: () => on.shoot?.(),
     aim(t, x, y) { reachable = t; ring.visible = t?.kind === 'spot'; on.aim?.(t, x, y) },
     seek(eye, dir) {
       if (cans.busy) return null

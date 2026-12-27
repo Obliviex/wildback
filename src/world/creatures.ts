@@ -170,7 +170,7 @@ export const models: Record<Species, () => Beast> = {
   },
 }
 
-type Being = { x: number; z: number; tx: number; tz: number; turn: number; wait: number; step: number; hop: number; home: Spot; seed: number; shown: number; moving: number; feed: number; look: number; shy: number; play: number; spin: number; high: number; path: number[] | null; time: number; last: number; near: Map<Spot, number>; slot: number; /** Food it has seen, or the way back home. */ lure: (Spot & { until: number; food: boolean; /** Which way round it is passing something. */ side: number }) | null }
+type Being = { x: number; z: number; tx: number; tz: number; turn: number; wait: number; step: number; hop: number; home: Spot; seed: number; shown: number; moving: number; feed: number; look: number; shy: number; play: number; spin: number; high: number; path: number[] | null; time: number; last: number; near: Map<Spot, number>; slot: number; /** Running from you, and how long until it looks up again. */ run: boolean; alarm: number; /** Food it has seen, or the way back home. */ lure: (Spot & { until: number; food: boolean; /** Which way round it is passing something. */ side: number }) | null }
 type Flock = { kind: Species; mesh: InstancedMesh; step: InstancedBufferAttribute; going: InstancedBufferAttribute; leaning: InstancedBufferAttribute; lean: number; sink: number; list: Being[]; size: number; at: number }
 /** `scale` turns a model into real size (1 unit is about 1.35 m), `size` is how tall that makes it, `stride` the ground covered by one full stride, `bob` how far its back rises, and `feeds` how often it puts its head down. */
 type Life = { n: number; scale: number; size: number; speed: number; stride: number; bob: number; rock: number; feeds: number; long: number }
@@ -180,6 +180,17 @@ export const LAND: Partial<Record<Species, Life>> = {
   turtle: { n: 10, scale: 1, size: 0.35, speed: 0.13, stride: 0.3, bob: 0.01, rock: 0.02, feeds: 0, long: 0.9 }, flamingo: { n: 9, scale: 1, size: 1.2, speed: 0.3, stride: 0.42, bob: 0.01, rock: 0.02, feeds: 0.75, long: 0.5 },
   squirrel: { n: 20, scale: 0.17, size: 0.32, speed: 1, stride: 0.323, bob: 0.09, rock: 0.35, feeds: 0.6, long: 0.35 }, duck: { n: 10, scale: 1.15, size: 0.35, speed: 0.28, stride: 0.5, bob: 0, rock: 0, feeds: 0.45, long: 0.5 }, heron: { n: 5, scale: 1, size: 1, speed: 0.26, stride: 0.4, bob: 0.008, rock: 0.02, feeds: 0.4, long: 0.5 },
 }
+/** How close you can walk before it runs, how fast it runs, and how many bounds a second that takes at most. You walk at 2.7 and run at 4.8. */
+export const FLEES: Partial<Record<Species, { near: number; speed: number; bounds: number }>> = {
+  rabbit: { near: 3.4, speed: 3.9, bounds: 3.6 }, squirrel: { near: 3, speed: 3.6, bounds: 4 }, cat: { near: 2.2, speed: 3.6, bounds: 3.2 }, fox: { near: 4, speed: 4.3, bounds: 3 }, deer: { near: 5, speed: 5, bounds: 2.3 },
+  turtle: { near: 1.6, speed: 0.34, bounds: 2 }, flamingo: { near: 3, speed: 1.5, bounds: 2.6 }, heron: { near: 3.4, speed: 1.5, bounds: 2.6 }, duck: { near: 2.8, speed: 1.5, bounds: 4 },
+}
+/** Half as wide as each animal is, for bumping into. */
+export const WIDE: Partial<Record<Species, number>> = { rabbit: 0.1, squirrel: 0.08, cat: 0.1, fox: 0.13, deer: 0.2, turtle: 0.28, flamingo: 0.16, heron: 0.15, duck: 0.16, gull: 0.14 }
+/** An animal's body: a line of `half` its length each way along `turn`, `wide` to each side of it. */
+export type Body = Spot & { turn: number; wide: number; half: number; tall: number }
+/** You, on foot. `noise` is 1 when you walk, more when you run and less when you sneak or stand still. */
+export type Caller = Spot & { noise: number }
 const LEAPS = new Set<Species>(['rabbit', 'squirrel']), WADES = new Set<Species>(['flamingo', 'heron'])
 
 /** Animals that race round in a circle when they are happy: how many bounds a second, and how high. */
@@ -199,7 +210,7 @@ export function makeCreatures() {
     group.add(mesh)
     const list = Array.from({ length: n }, (_, i): Being => {
       const b = being(i)
-      return { tx: b.x, tz: b.z, turn: rand() * 6.28, wait: 0.5 + rand() * 6, step: rand(), hop: 0, home: { x: b.x, z: b.z }, seed: rand(), shown: 0, moving: 0, feed: 0, look: 0, slot: -1, shy: rand() * 0.2, play: 0, spin: 1, high: 0, path: null, time: 0, last: 0, near: new Map(), lure: null, ...b }
+      return { tx: b.x, tz: b.z, turn: rand() * 6.28, wait: 0.5 + rand() * 6, step: rand(), hop: 0, home: { x: b.x, z: b.z }, seed: rand(), shown: 0, moving: 0, feed: 0, look: 0, slot: -1, shy: rand() * 0.2, play: 0, spin: 1, high: 0, path: null, time: 0, last: 0, near: new Map(), lure: null, run: false, alarm: rand() * 0.2, ...b }
     })
     flocks.push({ kind, mesh, step, going, leaning, lean: s.lean, sink: s.lean * s.hips * scale, list, size, at })
   }
@@ -245,6 +256,18 @@ export function makeCreatures() {
     }
     return false
   }
+  /** Finds a clear way off, straight away from somebody if it can, and past them if it must. */
+  const bolt = (kind: Species, b: Being, from: Spot) => {
+    const off = Math.atan2(b.z - from.z, b.x - from.x), side = Math.random() < 0.5 ? 1 : -1, shore = !!wants[kind] && (WADES.has(kind) || kind === 'duck' || kind === 'turtle'), room = LAND[kind]!.long * 0.4 + 0.45, now = Math.hypot(b.x - from.x, b.z - from.z)
+    for (const far of [8, 5, 3, 1.6]) for (const bend of [0.15, -0.3, 0.6, -0.7, 1.05, -1.15, 1.6, -1.6, 2.1, -2.1, 2.6, -2.6]) {
+      const x = b.x + Math.cos(off + bend * side) * far, z = b.z + Math.sin(off + bend * side) * far, d = coast(x) - z, hops = Math.ceil(far / 0.35)
+      if (Math.hypot(x, z) > 100 || (shore ? !wants[kind]!(x, z, d) && wants[kind]!(b.x, b.z, coast(b.x) - b.z) : d < 1.5)) continue
+      let free = true
+      for (let n = 1; n <= hops && free; n++) { const px = b.x + ((x - b.x) * n) / hops, pz = b.z + ((z - b.z) * n) / hops; free = ok(px, pz, 0.3) && Math.hypot(px - from.x, pz - from.z) > Math.min(room, now - 0.01) }
+      if (free) { b.tx = x; b.tz = z; return true }
+    }
+    return false
+  }
   const SNACKS: Species[] = ['rabbit', 'squirrel', 'deer', 'fox', 'cat']
   group.add(people.group)
   for (const f of flocks) if (LAND[f.kind]) for (const at of f.list) people.animals.push({ at, long: LAND[f.kind]!.long * 0.5 })
@@ -284,9 +307,9 @@ export function makeCreatures() {
     return null
   }
   const stands = (i: number) => i % 3 === 0
-  function perched(b: Being, dt: number, eye: Vector3) {
+  function perched(b: Being, dt: number, eye: Vector3, noise: number) {
     if (!b.path) {
-      const near = people.everyone.find((o) => Math.hypot(o.x - b.x, o.z - b.z) < 1.5), seen = Math.hypot(eye.x - b.x, eye.z - b.z) < 3.4 && eye.y < 4
+      const near = people.everyone.find((o) => Math.hypot(o.x - b.x, o.z - b.z) < 1.5), seen = Math.hypot(eye.x - b.x, eye.z - b.z) < 3.4 * noise && eye.y < 4
       if (near || seen || b.hop > 0.55 || (b.wait < dt && Math.random() < 0.1)) {
         const to = beach(b), from = near ?? eye, l = Math.hypot(b.x - from.x, b.z - from.z) || 1
         if (to) { b.path = [b.x, b.z, b.x + ((b.x - from.x) / l) * 4, Math.max(b.z, coast(b.x)) + 6, to.x, coast(to.x) + 8, to.x, to.z]; b.time = 0; b.last = 3.4 + Math.hypot(to.x - b.x, to.z - b.z) * 0.16 }
@@ -317,7 +340,7 @@ export function makeCreatures() {
 
   const m = new Matrix4(), pitch = new Matrix4(), HIDE = new Matrix4().makeScale(0, 0, 0)
   const point = new Vector3()
-  function step(dt: number, cleared: number, scare: Spot | null, eye: { position: Vector3; quaternion: Quaternion }, visitor: Spot | null = null) {
+  function step(dt: number, cleared: number, scare: Spot | null, eye: { position: Vector3; quaternion: Quaternion }, visitor: Caller | null = null) {
     people.step(dt, eye, visitor)
     const time = uniforms.uTime.value
     for (const f of flocks) {
@@ -333,10 +356,10 @@ export function makeCreatures() {
         const s0 = b.shown - 1, pop = 1 + 2.7 * s0 * s0 * s0 + 1.7 * s0 * s0, size = (0.92 + b.seed * 0.16) * pop
         if (b.hop > 0.55 && PLAYS[f.kind] && (b.play > 0 || celebrate(f.kind, b))) b.hop = 0
         b.hop = Math.max(0, b.hop - dt * 1.7)
-        let long = 0, whip = 0, leap = 0
+        let long = 0, whip = 0, leap = 0, gallop = 0
         const jump = Math.abs(Math.sin((1 - b.hop) * Math.PI * 2)) * b.hop * 1.6
         if (f.kind === 'gull' && stands(i) && b.home.x !== 0) {
-          const up = perched(b, dt, eye.position), k = size * 0.75
+          const up = perched(b, dt, eye.position, visitor?.noise ?? 1), k = size * 0.75
           stand(b.x, b.z, Math.max(0.02, height(b.x, b.z)) + up + 0.215 * k * b.feed, b.turn, k, k, k, m).multiply(pitch.makeRotationX(b.path ? -0.5 * clamp(1.2 - b.time) + 0.25 * clamp(1 - (b.last - b.time)) - 0.12 : -0.2 * b.feed))
           beat = b.step; much = b.moving
         } else if (f.kind === 'gull' || f.kind === 'songbird') {
@@ -363,13 +386,27 @@ export function makeCreatures() {
           if (scare && f.kind !== 'cat' && Math.hypot(scare.x - b.x, scare.z - b.z) < 2.4 && b.wait > 0.2) b.wait = 0.05
           // it gets out of the way of anybody walking up to it
           b.shy -= dt
-          if (b.shy <= 0) {
+          if (b.shy <= 0 && !b.run) {
             b.shy = 0.15 + b.seed * 0.1
             const o = people.everyone.find((o) => { const now = Math.hypot(o.x - b.x, o.z - b.z), was = b.near.get(o); if (now < 2.6) b.near.set(o, now); else if (was !== undefined) b.near.delete(o); return now < 1.7 + life.long * 0.5 && was !== undefined && was - now > 0.03 })
             if (o && !b.lure?.food && (b.wait > 0 || Math.hypot(b.tx - o.x, b.tz - o.z) < 1.2) && choose(f.kind, b, o)) b.wait = 0
           }
-          if (b.lure && time > b.lure.until) b.lure = b.lure.food && Math.hypot(b.home.x - b.x, b.home.z - b.z) > 7 ? { ...b.home, until: time + 70, food: false, side: 1 } : null
-          const near = b.lure ? Math.hypot(b.lure.x - b.x, b.lure.z - b.z) < 0.7 : false, speed = life.speed * (b.lure?.food && !near ? 1.8 : 1), eating = near && b.lure!.food
+          // you: it runs before you reach it, sooner if you make a racket, and later if you sneak or if there is something to eat
+          const flees = FLEES[f.kind]!, gap = visitor ? Math.hypot(visitor.x - b.x, visitor.z - b.z) : 99, afar = Math.hypot(b.home.x - b.x, b.home.z - b.z) > 7
+          b.alarm -= dt
+          if (visitor && b.alarm <= 0 && b.shown > 0.5) {
+            b.alarm = 0.1 + b.seed * 0.12
+            const calm = flees.near * visitor.noise * (b.lure?.food ? 0.4 : 1) * (b.run ? 1.5 : 1)
+            // once it is off it keeps to its way, unless you cut it off
+            if (gap < calm && (!b.run || b.wait > 0 || Math.hypot(b.tx - b.x, b.tz - b.z) < 0.6 || Math.hypot(b.tx - visitor.x, b.tz - visitor.z) < Math.min(gap, 2)) && bolt(f.kind, b, visitor)) { b.run = true; b.wait = b.play = 0 }
+          }
+          if (!visitor) b.run = false
+          if (b.lure && time > b.lure.until) {
+            if (b.lure.food || !afar) b.lure = null
+            else { b.lure = null; b.home = { x: b.x, z: b.z } } // it couldn't find the way back, so it stays
+          }
+          if (!b.lure && !b.run && afar && b.wait < 1) b.lure = { ...b.home, until: time + 70, food: false, side: 1 }
+          const near = b.lure ? Math.hypot(b.lure.x - b.x, b.lure.z - b.z) < 0.7 : false, speed = b.run ? flees.speed : life.speed * (b.lure?.food && !near ? 1.8 : 1), eating = near && b.lure!.food
           if (near && !eating) b.lure = null
           let dx = b.tx - b.x, dz = b.tz - b.z, want = 0, feeding = 0
           const d = Math.hypot(dx, dz)
@@ -392,30 +429,35 @@ export function makeCreatures() {
             feeding = eating ? 1 : b.wait > 0.9 && b.wait < 7 && b.seed * 7 % 1 < life.feeds ? 1 : 0
             if (eating) b.wait = 0.5
             else if (b.wait <= 0 && !(b.lure ? toward(b, b.lure) : choose(f.kind, b))) b.wait = 1 + Math.random() * 2
-          } else if (d < 0.18 || d > 9) { b.wait = b.lure ? 0.05 : 2 + Math.random() * 9; b.tx = b.x; b.tz = b.z }
+            if (b.wait > 0 && b.run && gap > flees.near) b.run = false
+          } else if (d < (b.run ? 0.35 : 0.18) || d > 9) { b.wait = b.run ? 1.5 + Math.random() * 3 : b.lure ? 0.05 : 2 + Math.random() * 9; b.tx = b.x; b.tz = b.z }
           else {
             // it turns to face where it is going, and only ever moves the way it faces
             let da = Math.atan2(dx, dz) - b.turn
             da = Math.atan2(Math.sin(da), Math.cos(da))
             const quick = (1.6 + speed * 1.4) * dt
-            b.turn += clamp(da * 6 * dt, -quick, quick)
+            b.turn += clamp(da * (b.run ? 11 : 6) * dt, -quick, quick)
             const facing = clamp((Math.cos(da) - 0.55) / 0.4)
             want = facing > 0 ? Math.max(0.3, facing) * clamp(d * 1.6 + 0.25, 0, 1) : 0.28 // small steps on the spot while it turns
             const go = speed * b.moving * facing
             const x = b.x + Math.sin(b.turn) * go * dt, z = b.z + Math.cos(b.turn) * go * dt
             const into = (o: Spot, r: number) => { const near = Math.hypot(o.x - x, o.z - z); return near < r && near < Math.hypot(o.x - b.x, o.z - b.z) }
-            if (f.list.some((o) => o !== b && o.shown > 0 && into(o, life.long * 1.1 + 0.15)) || people.everyone.some((o) => into(o, life.long * 0.5 + 0.6))) { b.wait = 0.4 + Math.random(); b.tx = b.x; b.tz = b.z } // never through each other, or anybody
+            if (f.list.some((o) => o !== b && o.shown > 0 && into(o, life.long * 1.1 + 0.15)) || people.everyone.some((o) => into(o, life.long * 0.5 + 0.6)) || (visitor && into(visitor, life.long * 0.4 + 0.3))) { b.wait = b.run ? 0.1 : 0.4 + Math.random(); b.tx = b.x; b.tz = b.z } // never through each other, or anybody
             else { b.x = x; b.z = z }
-            b.step += (Math.max(go, b.moving * life.speed * 0.3) * dt) / (life.stride * size)
+            b.step += Math.min((Math.max(go, b.moving * life.speed * 0.3) * dt) / (life.stride * size), flees.bounds * dt)
+            if (b.run && PLAYS[f.kind]) { // in long, low bounds
+              const u = clamp(go / flees.speed), swing = Math.sin((b.step - 0.22) * TAU)
+              leap = Math.max(0, swing) * PLAYS[f.kind]![1] * 0.55 * life.size * u; long = swing * 0.17 * u; whip = 0.6 * u; gallop = u
+            }
           }
-          b.moving += clamp(want - b.moving, -dt * 3.5, dt * 2.5)
-          b.feed += clamp(feeding - b.feed, -dt * 1.6, dt * 0.9)
+          b.moving += clamp(want - b.moving, -dt * 3.5, dt * (b.run ? 7 : 2.5))
+          b.feed += clamp(feeding - b.feed, -dt * (b.run ? 6 : 1.6), dt * 0.9)
           // a resting animal lifts its head and watches whoever comes close
           const ex = eye.position.x - b.x, ez = eye.position.z - b.z, face = Math.atan2(ex, ez) - b.turn, aside = Math.atan2(Math.sin(face), Math.cos(face)), watch = !eating && b.play <= 0 && b.moving < 0.3 && Math.hypot(ex, ez, eye.position.y - 1) < 7 && Math.abs(aside) < 2
           if (watch) { b.look += (clamp(aside, -1.15, 1.15) - b.look) * Math.min(1, dt * 7); b.feed = Math.max(0, b.feed - dt * 2.6) }
           else b.look += (Math.sin(time * 0.31 + b.seed * 60) * Math.sin(time * 0.13 + b.seed * 90) * 1.1 * (1 - b.moving) - b.look) * Math.min(1, dt * 1.5)
           beat = b.step; much = b.moving
-          if (b.play > 0 && !leaps) { bob = 0; rock = -Math.cos((b.step - 0.22) * TAU) * 0.2 }
+          if ((b.play > 0 || gallop) && !leaps) { bob = 0; rock = -Math.cos((b.step - 0.22) * TAU) * 0.2 * (gallop || 1) }
           else if (leaps) { if (!long) { long = Math.sin((b.step - 0.22) * TAU) * 0.08 * b.moving; whip = 0.22 * b.moving }; bob = life.bob * Math.max(0, Math.sin((b.step - 0.22) * 6.2832)); rock = -Math.cos((b.step - 0.22) * 6.2832) * life.rock }
           else { bob = Math.sin(b.step * 12.5664) * life.bob; rock = Math.sin(b.step * 12.5664 + 1) * life.rock }
           const place = toWorld(b.x, b.z, 0, point)
@@ -445,6 +487,15 @@ export function makeCreatures() {
   }
   return {
     group, step, flocks, people, celebrate,
+    /** Every animal on the ground right next to a spot, as something to bump into. */
+    bodies(at: Spot): Body[] {
+      const near: Body[] = []
+      for (const f of flocks) {
+        const wide = WIDE[f.kind]
+        if (wide) for (const b of f.list) if (b.shown > 0.5 && Math.abs(b.x - at.x) < 2 && Math.abs(b.z - at.z) < 2 && (f.kind !== 'gull' || !b.path)) near.push({ x: b.x, z: b.z, turn: b.turn, wide, half: Math.max(0, (LAND[f.kind]?.long ?? 0.3) * 0.5 - wide), tall: f.size * 0.8 })
+      }
+      return near
+    },
     /** Food on the ground: the nearest few animals come for it. Says how many. */
     invite(at: Spot, seconds: number) {
       const close = flocks.filter((f) => SNACKS.includes(f.kind)).flatMap((f) => f.list.filter((b) => b.shown > 0.9).map((b) => ({ b, long: LAND[f.kind]!.long, d: Math.hypot(b.x - at.x, b.z - at.z) }))).filter((o) => o.d < 38).sort((a, b) => a.d - b.d).slice(0, 5)

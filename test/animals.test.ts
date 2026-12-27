@@ -3,7 +3,7 @@ import test from 'node:test'
 import { Quaternion, Vector3 } from 'three'
 import { footAt } from '../src/world/beast.ts'
 import { BENCHES, makeTown } from '../src/world/buildings.ts'
-import { LAND, makeCreatures, models, RETURNS, type Species } from '../src/world/creatures.ts'
+import { FLEES, LAND, makeCreatures, models, RETURNS, type Species } from '../src/world/creatures.ts'
 import { coast, height } from '../src/world/globe.ts'
 import { uniforms } from '../src/world/heal.ts'
 import * as L from '../src/world/layout.ts'
@@ -61,5 +61,46 @@ for (const city of [0, 36, 47, 101]) test(`animals in city ${city} never walk th
     }
     for (const kind of Object.keys(LAND) as Species[]) if (!(gone[kind]! > 1)) wrong.set(`${city} ${kind} never moves`, 1)
   }
+  assert.deepEqual([...wrong], [])
+})
+
+for (const city of [0, 47]) test(`animals in city ${city} run from you when you walk up, let you sneak closer, and never run through anything`, () => {
+  L.buildCity(city); makeTown(); makePlants()
+  const life = makeCreatures(), dt = 1 / 30, eye = { position: new Vector3(0, 1e6, 0), quaternion: new Quaternion() }, wrong = new Map<string, number>(), told: string[] = []
+  const bad = (why: string) => wrong.set(why, (wrong.get(why) ?? 0) + 1)
+  const run = (s: number, you: { x: number; z: number; noise: number } | null, each = () => {}) => { for (let i = 0; i < s / dt; i++) { uniforms.uTime.value += dt; life.step(dt, 200, null, eye, you); each() } }
+  run(4, null)
+  for (const f of life.flocks) {
+    const flees = FLEES[f.kind]
+    if (!flees) continue
+    const closest = { walk: [] as number[], sneak: [] as number[] }
+    let far = 0
+    for (const way of ['walk', 'sneak'] as const) for (const b of f.list.slice(0, 5)) {
+      b.run = false
+      const a = b.seed * 6.28, you = { x: b.x + Math.cos(a) * (flees.near + 2), z: b.z + Math.sin(a) * (flees.near + 2), noise: way === 'walk' ? 1 : 0.4 }, speed = way === 'walk' ? 2.7 : 1.15, at = [b.x, b.z]
+      let first = 0, x = b.x, z = b.z
+      run(way === 'walk' ? 4 : 7, you, () => {
+        const d = Math.hypot(b.x - you.x, b.z - you.z)
+        if (b.run && !first) first = d
+        if (d > 0.6) { you.x += ((b.x - you.x) / d) * speed * dt; you.z += ((b.z - you.z) / d) * speed * dt }
+        const went = Math.hypot(b.x - x, b.z - z)
+        if (went > (flees.speed + 0.5) * dt) bad(`${f.kind} jumps`)
+        if (went > 1e-4 && ((b.x - x) * Math.sin(b.turn) + (b.z - z) * Math.cos(b.turn)) / went < 0.99) bad(`${f.kind} slides`)
+        x = b.x; z = b.z
+        if (L.blocked(x, z)) bad(`${f.kind} runs into a building`)
+        if (TREES.some((t) => Math.hypot(t.x - x, t.z - z) < 0.4)) bad(`${f.kind} runs into a tree`)
+        if (!['duck', 'heron', 'flamingo'].includes(f.kind) && coast(x) < z) bad(`${f.kind} runs into the sea`)
+      })
+      if (first) closest[way].push(first)
+      if (way === 'walk') far += Math.hypot(b.x - at[0], b.z - at[1]) / 5
+    }
+    const mean = (l: number[]) => l.reduce((a, b) => a + b, 0) / (l.length || 1)
+    told.push(`${f.kind} ran ${closest.walk.length}/5 at ${mean(closest.walk).toFixed(1)}, sneaking ${mean(closest.sneak).toFixed(1)}, went ${far.toFixed(1)}`)
+    if (closest.walk.length < 4) bad(`${f.kind} doesn't run`)
+    if (closest.sneak.length && mean(closest.sneak) > mean(closest.walk) * 0.75) bad(`${f.kind} hears you sneak`)
+  }
+  console.log(told.join('\n'))
+  run(150, null)
+  for (const f of life.flocks) if (FLEES[f.kind] && f.list.some((b) => b.run)) bad(`${f.kind} never calms down`)
   assert.deepEqual([...wrong], [])
 })

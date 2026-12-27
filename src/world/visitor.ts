@@ -1,6 +1,7 @@
 // Walking through the city yourself, at eye height: where you stand, where you look and what is within reach.
 import { Matrix4, Quaternion, Vector3, type PerspectiveCamera } from 'three'
 import { R, clamp, dirAt, smooth, toWorld } from './globe.ts'
+import type { Body } from './creatures.ts'
 import { floorAt, type Spot } from './layout.ts'
 import { obstacles } from './walk.ts'
 
@@ -14,6 +15,8 @@ type Hooks = {
   aim(t: Target | null, x: number, y: number): void
   ground(cx: number, cy: number): Spot | null
   others: Spot[]
+  /** The animals right beside you. */
+  beasts(at: Spot): Body[]
   stepped(): void
   jumped(): void
   /** Takes a photo, while the camera is up. */
@@ -99,6 +102,20 @@ export function makeVisitor(canvas: HTMLCanvasElement, hooks: Hooks) {
       const dx = me.x - o.x, dz = me.z - o.z, d = Math.hypot(dx, dz)
       if (d < 0.46 && d > 0.001) solid.move(me, (dx / d) * (0.46 - d), (dz / d) * (0.46 - d), SLIM)
     }
+    // and so are animals, all along their backs. You can jump over the little ones
+    const beasts = hooks.beasts(me)
+    const inside = (x: number, z: number, push: boolean) => {
+      let deep = 0
+      for (const o of beasts) {
+        if (body.air > o.tall) continue
+        const ax = Math.sin(o.turn), az = Math.cos(o.turn), t = clamp((x - o.x) * ax + (z - o.z) * az, -o.half, o.half), dx = x - o.x - ax * t, dz = z - o.z - az * t, d = Math.hypot(dx, dz), e = SLIM + o.wide - d
+        if (e <= 0) continue
+        deep = Math.max(deep, e)
+        if (push) { const by = Math.min(e, dt * 6), nx = d > 0.001 ? dx / d : az, nz = d > 0.001 ? dz / d : -ax; if (!solid.move(me, nx * by, nz * by, SLIM) && !solid.move(me, -nz * by, nx * by, SLIM)) solid.move(me, nz * by, -nx * by, SLIM) }
+      }
+      return deep
+    }
+    if (inside(me.x, me.z, true)) { const before = inside(wasX, wasZ, false), now = inside(me.x, me.z, false); if (now > 0.01 && now > before) { me.x = wasX; me.z = wasZ } } // no room to slide past
     const r = Math.hypot(me.x, me.z)
     if (r > 112) { me.x *= 112 / r; me.z *= 112 / r }
     const went = Math.hypot(me.x - wasX, me.z - wasZ), was = Math.floor(pace.stride / Math.PI)
@@ -153,6 +170,8 @@ export function makeVisitor(canvas: HTMLCanvasElement, hooks: Hooks) {
   }
 
   return {
+    /** How much you startle animals. */
+    get noise() { return body.duck > 0.5 ? 0.4 : pace.now < 0.12 ? 0.6 : running ? 1.35 : 1 },
     me, pace, body, step, lens, room: (x: number, z: number, r: number) => solid.free(x, z, r) && Math.hypot(x - me.x, z - me.z) > r + 0.3,
     /** Raises the camera to your eye, or puts it away. */
     raise(up: boolean) { if (up && (!on || busy || stare)) return; lens.up = up; lens.want = 1; goal = null },
