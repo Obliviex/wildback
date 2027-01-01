@@ -54,8 +54,8 @@ function bar(s: Shape, color: string, line: V3[], r: number) { line.forEach((p, 
 const hoop = (r: number, t: number, sides: number, steps: number, start = 0, arc = 6.2832) => new TorusGeometry(r, t, sides, steps, arc).rotateZ(start).rotateY(-Math.PI / 2)
 
 // ---- Bicycles ----
-const TYRE = '#2b2a2c', CHROME = '#b9bdba', LEATHER = '#8a5530', CANE = '#c99b5f', WHEEL = 0.27
-function wheel() {
+export const TYRE = '#2b2a2c', CHROME = '#b9bdba', LEATHER = '#8a5530', CANE = '#c99b5f', WHEEL = 0.27
+export function wheel() {
   const s = new Shape(true)
   s.add(hoop(0.252, 0.018, 7, 30), TYRE).add(hoop(0.252, 0.0135, 4, 30).scale(1.5, 0.98, 0.98), '#e9dfc8').add(hoop(0.23, 0.009, 5, 30), CHROME)
   s.tube(CHROME, [0, 0, 0], 0.02, 0.07, 0.02, 9, [0, 0, Math.PI / 2])
@@ -63,8 +63,8 @@ function wheel() {
   for (let i = 0; i < 20; i++) { const a = (i / 20) * 6.2832, b = a + (i % 4 < 2 ? 0.5 : -0.5), k = i % 2 ? 0.022 : -0.022; rod(s, '#cfd2cf', [k, Math.sin(b) * 0.028, Math.cos(b) * 0.028], [k * 0.15, Math.sin(a) * 0.228, Math.cos(a) * 0.228], 0.0018, 0.0018, 3) }
   return s.build()
 }
-const HEADSET: V3 = [0, 0.66, 0.27]
-function frame(color: string) {
+export const HEADSET: V3 = [0, 0.66, 0.27]
+export function frame(color: string) {
   const s = new Shape(true), B: V3 = [0, 0.245, -0.06], S: V3 = [0, 0.6, -0.19], R: V3 = [0, WHEEL, -0.4], H = HEADSET
   rod(s, color, [0, 0.56, 0.3], [0, 0.73, 0.245], 0.021) // head tube
   rod(s, color, [0, 0.6, 0.288], B, 0.0165); bar(s, color, [[0, 0.68, 0.262], [0, 0.44, 0.06], [0, 0.4, -0.115]], 0.0135) // the low, step-through bars
@@ -90,7 +90,7 @@ function frame(color: string) {
 }
 const GRIPS: V3[] = [[-0.245, 0.27, -0.2], [0.245, 0.27, -0.2]]
 /** Everything that turns with the handlebars, measured from the top of the frame. */
-function front(color: string) {
+export function front(color: string) {
   const s = new Shape(true), hub: V3 = [0, WHEEL - 0.66, 0.12]
   for (const k of [-1, 1]) { bar(s, color, [[k * 0.02, -0.08, 0.03], [k * 0.043, -0.14, 0.045], [k * 0.043, hub[1], hub[2]]], 0.011); rod(s, CHROME, [k * 0.055, hub[1], hub[2]], [k * 0.13, 0.055, 0.14], 0.0045, 0.0045, 5) }
   s.tube(color, [0, -0.085, 0.03], 0.024, 0.03, 0.024, 9)
@@ -116,7 +116,7 @@ function front(color: string) {
   s.ball(CHROME, [0, 0.0, 0.15], [0.034, 0.034, 0.042]).tube('#fff3c4', [0, 0.0, 0.186], 0.03, 0.008, 0.03, 12, [Math.PI / 2, 0, 0])
   return s.build()
 }
-function cranks() {
+export function cranks() {
   const s = new Shape(true)
   s.tube(CHROME, [0.056, 0, 0], 0.05, 0.005, 0.05, 18, [0, 0, Math.PI / 2])
   for (const k of [-1, 1]) { rod(s, CHROME, [k * 0.06, 0, 0], [k * 0.066, 0.105 * k, 0], 0.0075); s.box('#33302e', [k * 0.105, 0.105 * k, 0], [0.07, 0.016, 0.055]).box('#d98a2b', [k * 0.105, 0.105 * k, 0.028], [0.03, 0.01, 0.003]) }

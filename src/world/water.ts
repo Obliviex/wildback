@@ -14,7 +14,7 @@ function edges(town: Object3D[], skip: Object3D) {
   const N = 512, px = new Uint8Array(N * N), k = N / (2 * PATCH), reach = Math.ceil(RING * k), at = [new Vector3(), new Vector3(), new Vector3()], hits = new Set<number>(), box = new Box3()
   for (const part of town) part.updateMatrixWorld(true), part.traverse((o) => {
     const m = o as Mesh
-    if (!m.isMesh || o === skip || (m as unknown as { isInstancedMesh?: boolean }).isInstancedMesh) return
+    if (!m.isMesh || o === skip || o.userData.sails || (m as unknown as { isInstancedMesh?: boolean }).isInstancedMesh) return
     // most of town is far from the sea, so whole neighbourhoods are passed over at once
     if (!m.geometry.boundingBox) m.geometry.computeBoundingBox()
     box.copy(m.geometry.boundingBox!).applyMatrix4(m.matrixWorld)

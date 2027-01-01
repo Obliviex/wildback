@@ -307,7 +307,7 @@ export function makeTown() {
   else for (let i = 0; i < 34; i++) { const r = rng(i + 700); BEDS.push({ x: RIG.x + (r() - 0.5) * 7.6, z: RIG.z + (r() - 0.5) * 7.6, h: 5.8, size: 0.6 + r() * 0.6, kind: i % 3 === 0 ? 'tree' : i % 3 === 1 ? 'flowers' : 'bush', start: 0.4 + r() * 0.3 }) }
 
   const boats: { m: Mesh; x: number; z: number; turn: number }[] = []
-  const moor = (c: string, x: number, z: number, i: number) => { const m = place(boat(c).add(sail(), i % 2 ? '#fffaf0' : c, [0.02, 1.2, 0.2]).add(sail(), '#fffaf0', [-0.02, 1.2, 0.5], [1, 0.8, -0.6]), x, z, 0, i * 1.7, 0.65); boats.push({ m, x, z, turn: i * 1.7 }) }
+  const moor = (c: string, x: number, z: number, i: number) => { const m = place(boat(c).add(sail(), i % 2 ? '#fffaf0' : c, [0.02, 1.2, 0.2]).add(sail(), '#fffaf0', [-0.02, 1.2, 0.5], [1, 0.8, -0.6]), x, z, 0, i * 1.7, 0.65); m.userData.sails = true; boats.push({ m, x, z, turn: i * 1.7 }) }
   if (plan.kind === 'bay') ([[-14, 34, '#a85a4a'], [2, 42, '#5f8c86'], [-30, 38, '#c9a258'], [34, 38, '#5b7f96']] as const).forEach(([x, z, c], i) => moor(c, x * plan.side, z + plan.out, i))
   else if (plan.wet) for (let i = 0, n = plan.kind === 'oasis' ? 1 : 4; i < 300 && boats.length < n; i++) {
     const r = rng(i + 8100), at = beachAt(r(), -(plan.kind === 'oasis' ? 7 : plan.kind === 'island' ? 12 + r() * 14 : 8 + r() * 5))!

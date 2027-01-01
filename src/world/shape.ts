@@ -82,3 +82,19 @@ const round = (detail: number) => {
   return m
 }
 const TINY = round(0), SMALL = round(1), BALL = round(2)
+
+/** The same thing with far fewer triangles, for seeing it from a distance: corners closer together than `cell` become one. Moving parts stay apart. */
+export function lighter(g: BufferGeometry, cell: number): BufferGeometry {
+  const pos = g.attributes.position, col = g.attributes.color, limb = g.attributes.aLimb, surf = g.attributes.aSurf, ix = g.index, n = ix ? ix.count : pos.count, first = new Map<string, number>(), rep = new Int32Array(pos.count).fill(-1), keep: number[] = []
+  const of = (v: number) => {
+    if (rep[v] >= 0) return rep[v]
+    const k = [Math.round(pos.getX(v) / cell), Math.round(pos.getY(v) / cell), Math.round(pos.getZ(v) / cell), ...(limb ? [limb.getX(v), limb.getY(v)] : []), ...(col ? [Math.round(col.getX(v) * 12), Math.round(col.getY(v) * 12), Math.round(col.getZ(v) * 12)] : []), ...(surf ? [surf.getZ(v)] : [])].join()
+    let f = first.get(k); if (f === undefined) first.set(k, f = v)
+    return rep[v] = f
+  }
+  for (let i = 0; i < n; i += 3) { const [a, b, c] = [0, 1, 2].map((k) => of(ix ? ix.getX(i + k) : i + k)); if (a !== b && b !== c && a !== c) keep.push(a, b, c) }
+  const out = new BufferGeometry()
+  for (const [name, a] of Object.entries(g.attributes)) { const size = a.itemSize, from = a.array as Float32Array, to = new (from.constructor as Float32ArrayConstructor)(keep.length * size); keep.forEach((v, i) => { for (let k = 0; k < size; k++) to[i * size + k] = from[v * size + k] }); out.setAttribute(name, new BufferAttribute(to, size, a.normalized)) }
+  out.computeBoundingSphere()
+  return out
+}

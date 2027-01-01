@@ -339,6 +339,7 @@ function openSettings() {
     toggleRow('Less motion', 'Swaps the big swoops and bursts for gentle changes', still(), (v) => { data.calm = v; applyCalm() }),
     timeRow(),
     speedRow(),
+    toggleRow('Show paths', 'Draws the lines that cyclists and boats follow', world.paths, (v) => { world.paths = v }),
     toggleRow('Richer light', 'Reflections, sunbeams and shine. Turn it off if your Mac feels slow or warm', data.fancy, (v) => { data.fancy = v; setSpeed() }),
     updates.row(),
     h('div', { class: 'row' }, h('span', {}, 'Opening film', h('small', {}, data.timer.phase === 'idle' ? 'See how it all began' : 'You can watch it when your session ends')), h('button', { class: 'plain', disabled: data.timer.phase !== 'idle', onclick: () => { shut(); setTimeout(() => void film(), 200) } }, 'Watch again')),
