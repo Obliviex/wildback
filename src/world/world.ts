@@ -224,7 +224,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   const count = () => cleared.size
   function paint(c: number, m: number[], space: number) {
     const plain = timeOfDay === 'plain', gold = plain ? 0 : light.gold, night = light.night * (1 - space)
-    uniforms.uGold.value = gold; uniforms.uNight.value = night; uniforms.uEve.value = plain ? 0 : 1; uniforms.uRed.value = light.red; uniforms.uMoon.value = light.moon ? 1 : 0; uniforms.uLamp.value = light.lamps * (1 - space); uniforms.uWet.value = plain ? 0 : light.wet * smooth(0.5, 0.9, c) * (1 - space)
+    uniforms.uGold.value = gold; uniforms.uNight.value = night; uniforms.uEve.value = plain ? 0 : 1; uniforms.uSkyLit.value = plain || inside || uniforms.uUnder.value ? 0 : smooth(0.45, 0.95, c) * (1 - night) * (1 - space); uniforms.uRed.value = light.red; uniforms.uMoon.value = light.moon ? 1 : 0; uniforms.uLamp.value = light.lamps * (1 - space); uniforms.uWet.value = plain ? 0 : light.wet * smooth(0.5, 0.9, c) * (1 - space)
     sunTone.copy(noonSun).lerp(cleanSun, gold).lerp(redSun, light.red * 0.75); hazeTone.copy(noonHaze).lerp(cleanHaze, gold)
     uniforms.uHaze.value.copy(dirtyHaze).lerp(goldHaze, clamp(c * 2)).lerp(hazeTone, clamp(c * 2 - 1)).lerp(blue, space * 0.5)
     uniforms.uHazeAmount.value = mix(mix(0.0074, 0.0040, c) / (1 + Math.max(0, cam.dist - 55) / 75), 0.00005, Math.sqrt(space)) // it thins out as you rise above it

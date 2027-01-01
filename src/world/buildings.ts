@@ -444,7 +444,7 @@ const BOATS: Record<'sloop' | 'fishing' | 'lateen' | 'rowing', (c: string) => [S
     f.as('plain'); for (let i = 0; i < 3; i++) f.ring('#d8c6a0', [0, 0.5 + i * 0.05, 1.6], 0.2, 0.03, [Math.PI / 2, 0, 0], 5, 14)
     f.tube('#a9b2ae', [0.45, 0.58, -0.75], 0.13, 0.26, 0.17, 12).ring('#7f8a86', [0.45, 0.7, -0.75], 0.17, 0.012, [Math.PI / 2, 0, 0], 4, 14)
     // the rope that ties her up
-    for (let i = 0; i < 6; i++) { const t = i / 6, y = (q: number) => 0.95 + q * 0.9 - Math.sin(q * Math.PI) * 0.35, x = (q: number) => -q * 1.45; f.box('#e8dcc4', [x(t + 1 / 12), (y(t) + y(t + 1 / 6)) / 2, 2.15 - t * 0.6], [0.035, Math.hypot(x(1 / 6), y(t + 1 / 6) - y(t)) + 0.03, 0.035], [0, 0, Math.atan2(-x(1 / 6), y(t + 1 / 6) - y(t))]) }
+    for (let i = 0; i < 6; i++) { const t = i / 6, y = (q: number) => 0.95 + q * 0.9 - Math.sin(q * Math.PI) * 0.35, x = (q: number) => -q * 1.45; f.box('#e8dcc4', [x(t + 1 / 12), (y(t) + y(t + 1 / 6)) / 2, 2.02], [0.035, Math.hypot(x(1 / 6), y(t + 1 / 6) - y(t)) + 0.03, 0.035], [0, 0, Math.atan2(-x(1 / 6), y(t + 1 / 6) - y(t))]) }
     return [b, f]
   },
 }

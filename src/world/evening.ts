@@ -33,7 +33,20 @@ void main(){
   // the film: from any amount of light to what fits in a picture, with a little left over so the brightest edges glow
   c = min(c, 60.) * uExpose; vec3 f = (c * (2.51 * c + .03)) / (c * (2.43 * c + .59) + .14); f = mix(vec3(dot(f, vec3(.21, .72, .07))), f, 1.12);
   f *= mix(vec3(1.), vec3(1.06, .90, 1.16), smoothstep(.34, .02, el) * .9 * smoothstep(.55, .25, uLow)); // the lowest air turns to rose rather than yellow
-  gl_FragColor = vec4(max(f, 0.) * 1.04 + max(c - 3., 0.) * .03, 1.);
+  // what you see is in the colours; how much brighter it really was goes along with it, so that it can also light the town
+  f = max(f, 0.) * 1.04 + max(c - 3., 0.) * .03; gl_FragColor = vec4(f, clamp(dot(c, vec3(.21, .72, .07)) / max(dot(f, vec3(.21, .72, .07)), .002), .2, 16.));
+}`
+
+/** The light the whole sky throws on a surface, for every way a surface can face. Kept as how much warmer, cooler, brighter or dimmer it is than all the other ways round, so the town stays as bright as it was. */
+const GATHER = /* glsl */ `
+precision highp float; varying vec2 vUv; uniform sampler2D uSky, uSkyNext, uAll; uniform float uSkyMix; uniform bool uEven;
+vec4 pic(vec2 at, float lod){ return mix(textureLod(uSky, at, lod), textureLod(uSkyNext, at, lod), uSkyMix); }
+vec3 real(vec2 at, float lod){ vec4 c = pic(at, lod); return c.rgb * c.a; }
+void main(){
+  if (uEven) { vec3 all = vec3(0.); for (int i = 0; i < 32; i++) all += texture2D(uAll, vec2((float(i) + .5) / 32., vUv.y)).rgb; gl_FragColor = vec4(clamp(texture2D(uAll, vUv).rgb / max(all / 32., 1e-4), .5, 2.), 1.); return; }
+  float az = (vUv.x - .5) * 6.283185, el = (vUv.y - .5) * 3.14159; vec3 n = vec3(sin(az) * cos(el), sin(el), -cos(az) * cos(el)), t = normalize(abs(n.y) > .99 ? vec3(1., 0., 0.) : cross(n, vec3(0., 1., 0.))), b = cross(n, t), sum = vec3(0.), back = real(vec2(.5), 12.) * vec3(.34, .30, .24);
+  for (int i = 0; i < 96; i++) { float u = (float(i) + .5) / 96., r = sqrt(u), a = float(i) * 2.399963; vec3 d = t * r * cos(a) + b * r * sin(a) + n * sqrt(1. - u); sum += d.y > 0. ? real(vec2(atan(d.x, -d.z) / 6.283185 + .5, sqrt(asin(min(d.y, 1.)) / 1.570796)), 5.) : back; }
+  gl_FragColor = vec4(sum / 96., 1.);
 }`
 
 /** Repeating lumps in three directions, like the inside of a cauliflower. */
@@ -77,7 +90,7 @@ export function makeEvening(renderer: WebGLRenderer, where: number, small: boole
   let front = target(), back = target(), row = -1, ready = false, mixed = 0
   const vol = billows(small ? 32 : 48), noise = patches(256), r = rng(where + 5), sunNow = new Vector3(), sunNext = new Vector3()
   const m = new ShaderMaterial({ vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: BAKE, depthTest: false, depthWrite: false, uniforms: { uSun: { value: new Vector3() }, uLow: { value: 0.1 }, uExpose: { value: 0.6 }, uWhere: { value: new Vector2(r() * 60000, r() * 60000) }, uNoise: { value: noise }, uVol: { value: vol } } })
-  const quad = new Mesh(new PlaneGeometry(2, 2), m), scene = new Scene(), eye = new OrthographicCamera(); quad.frustumCulled = false; scene.add(quad)
+  const quad = new Mesh<PlaneGeometry, ShaderMaterial>(new PlaneGeometry(2, 2), m), scene = new Scene(), eye = new OrthographicCamera(); quad.frustumCulled = false; scene.add(quad)
   const strip = (rt: WebGLRenderTarget, from: number, rows: number, last: boolean) => {
     const was = renderer.getRenderTarget(), shadows = renderer.shadowMap.needsUpdate, clear = renderer.autoClear
     renderer.shadowMap.needsUpdate = false; renderer.autoClear = false; rt.scissor.set(0, from, W, rows); rt.texture.generateMipmaps = last
@@ -86,17 +99,27 @@ export function makeEvening(renderer: WebGLRenderer, where: number, small: boole
   const aim = (sun: Vector3) => { // the light stays golden for longer than it really would
     const up = Math.asin(sun.y), low = up < 0.42 ? 0.012 + up * 0.222 : 0.105 + 0.8 * smooth(0.42, 1.06, up); m.uniforms.uLow.value = low; m.uniforms.uExpose.value = 0.6 - 0.2 * smooth(0.15, 0.7, low); m.uniforms.uSun.value.set(sun.x, Math.max(sun.y, 0.06), sun.z).normalize()
   }
+  // the light of it all, gathered from the whole picture
+  const small_ = () => { const rt = new WebGLRenderTarget(32, 16, { type: HalfFloatType, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter }); rt.texture.wrapS = RepeatWrapping; return rt }
+  const all = small_(), even = small_(), g = new ShaderMaterial({ vertexShader: m.vertexShader, fragmentShader: GATHER, depthTest: false, depthWrite: false, uniforms: { uSky: uniforms.uSky, uSkyNext: uniforms.uSkyNext, uSkyMix: uniforms.uSkyMix, uAll: { value: null }, uEven: { value: false } } })
+  const gather = () => {
+    const was = renderer.getRenderTarget(), shadows = renderer.shadowMap.needsUpdate; renderer.shadowMap.needsUpdate = false; quad.material = g
+    g.uniforms.uEven.value = false; g.uniforms.uAll.value = null; renderer.setRenderTarget(all); renderer.render(scene, eye)
+    g.uniforms.uEven.value = true; g.uniforms.uAll.value = all.texture; renderer.setRenderTarget(even); renderer.render(scene, eye)
+    quad.material = m; renderer.setRenderTarget(was); renderer.shadowMap.needsUpdate = shadows; uniforms.uSkyLight.value = even.texture
+  }
+  let paused = 0
   const show = () => { uniforms.uSky.value = front.texture; uniforms.uSkyNext.value = back.texture; uniforms.uSkyMix.value = mixed }
   return {
     /** All of it at once, for the first picture and for when the time jumps. */
-    now(sun: Vector3) { aim(sun); strip(front, 0, H, true); sunNow.copy(sun); row = -1; ready = false; mixed = 0; show() },
+    now(sun: Vector3) { aim(sun); strip(front, 0, H, true); sunNow.copy(sun); row = -1; ready = false; mixed = 0; show(); gather() },
     /** A little further along. When a whole new sky is ready it slowly takes the place of the old one. */
     step(sun: Vector3, dt: number) {
-      if (ready) { mixed = Math.min(1, mixed + dt / 3.5); if (mixed >= 1) { [front, back] = [back, front]; sunNow.copy(sunNext); ready = false; mixed = 0 } show(); return }
+      if (ready) { mixed = Math.min(1, mixed + dt / 3.5); if (mixed >= 1) { [front, back] = [back, front]; sunNow.copy(sunNext); ready = false; mixed = 0; paused = 0 } show(); if (!(paused++ % 6)) gather(); return }
       if (row < 0) { if (sunNow.angleTo(sun) < 0.03) return; if (sunNow.angleTo(sun) > 0.5) { this.now(sun); return } row = 0; sunNext.copy(sun); aim(sun) }
       const rows = small ? 6 : 8; strip(back, row, Math.min(rows, H - row), row + rows >= H); row += rows
       if (row >= H) { row = -1; ready = true }
     },
-    dispose() { front.dispose(); back.dispose(); m.dispose(); vol.dispose(); noise.dispose(); quad.geometry.dispose() },
+    dispose() { all.dispose(); even.dispose(); g.dispose(); front.dispose(); back.dispose(); m.dispose(); vol.dispose(); noise.dispose(); quad.geometry.dispose() },
   }
 }

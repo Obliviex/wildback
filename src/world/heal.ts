@@ -51,6 +51,8 @@ export const uniforms = {
   uHazeSun: { value: new Color() }, uRich: { value: 0 }, uReach: { value: 1 }, uWay: { value: new Matrix3() },
   /** The evening sky, all the way round. */
   uSky: { value: null as Texture | null }, uSkyNext: { value: null as Texture | null }, uSkyMix: { value: 0 },
+  /** How the sky lights each side of things, and how much that counts. */
+  uSkyLight: { value: null as Texture | null }, uSkyLit: { value: 0 },
   /** The time of day: how low and golden the sun is, how far into the night, how much the painted sky counts, how red the sun is, and how brightly lamps and windows burn. */
   uGold: { value: 1 }, uNight: { value: 0 }, uEve: { value: 1 }, uRed: { value: 0 }, uLamp: { value: 0 }, uWet: { value: 0 }, uDrip: { value: DRIPS }, uMirrorAt: { value: 0 }, uPuddleOn: { value: 0 }, uPuddle: { value: null as Texture | null }, uFlipAt: { value: 0 }, uMoon: { value: 0 },
   uPaint: { value: null as Texture | null }, // ground colours, and how grassy each spot is
@@ -258,6 +260,8 @@ vec3 nightly(vec3 c){ return mix(c, c * vec3(.050,.075,.155) + vec3(.004,.007,.0
 export const DUSK_GLSL = /* glsl */ `
 uniform sampler2D uSky, uSkyNext; uniform float uSkyMix, uEve;
 vec3 skyMap(vec3 d, float e, float lod){ vec2 at = vec2(atan(d.x, -d.z) / 6.283185 + .5, sqrt(asin(clamp(e, 0., 1.)) / 1.570796)); vec3 c = textureLod(uSky, at, lod).rgb; if (uSkyMix > 0.) c = mix(c, textureLod(uSkyNext, at, lod).rgb, uSkyMix); return nightly(c); }
+/** The same, with the brightness the sky really has: a bright edge of cloud stays bright when only a little of it is mirrored. */
+vec3 skyReal(vec3 d, float e, float s, float lod){ float k = smoothstep(.45, .95, uClear) * (1. - .85 * uDusk) * uEve; vec3 c = airColor(e, s); if (k <= 0.) return c; vec2 at = vec2(atan(d.x, -d.z) / 6.283185 + .5, sqrt(asin(clamp(e, 0., 1.)) / 1.570796)); vec4 a = textureLod(uSky, at, lod); if (uSkyMix > 0.) a = mix(a, textureLod(uSkyNext, at, lod), uSkyMix); return mix(c, nightly(a.rgb * mix(1., clamp(a.a, 1., 4.), .6)), k); }
 vec3 skyAt(vec3 d, float e, float s, float lod){ float k = smoothstep(.45, .95, uClear) * (1. - .85 * uDusk) * uEve; vec3 c = airColor(e, s); return k > 0. ? mix(c, skyMap(d, e, lod), k) : c; }
 `
 
@@ -433,8 +437,7 @@ const SKIN = /* glsl */ `
           vec2 nl = vec2(abs(fract(p.x / 1.15) - .5) * 1.15 - .5, (abs(f - .5) - .25) * .21); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.12, .09, .08), cf * .8 * smoothstep(.014, .009, length(nl))); } }
       else if (id == 5) { // the sky and the street, mirrored in the glass
         vec3 n = normalize(vNormal), r = reflect(-V, n), upv = normalize((viewMatrix * vec4(normalize(vAt + vec3(0., PLANET, 0.)), 0.)).xyz); float rise = dot(r, upv), fr = pow(1. - max(dot(n, V), 0.), 3.);
-        vec3 wr = (vec4(r, 0.) * viewMatrix).xyz; float puff = smoothstep(.5, .62, soft(wr.xz * 3.5 + wr.y * 5.) * .7 + soft(wr.xz * 9.) * .3);
-        vec3 sky = airColor(max(rise, 0.), 0.) * .92; sky = mix(sky, vec3(.86, .90, .88), puff * .5 * step(0., rise));
+        vec3 wr = (vec4(r, 0.) * viewMatrix).xyz; vec3 sky = skyReal(wr, max(rise, .02), dot(wr, uSunDir) * .9, 1.5) * 1.22;
         vec3 land = mix(vec3(.30, .30, .17), vec3(.20, .23, .15), soft(wr.xz * 14.));
         diffuseColor.rgb = mix(base * vec3(.40, .46, .50), mix(land, sky, smoothstep(-.03, .05, rise + (soft(wr.xz * 11.) - .5) * .12)), .42 + .5 * fr);
         if (uLamp > 0.) { float home = smoothstep(.50, .56, soft(vec2(vAt.x + vAt.z * .7, vAt.y * .8 + vAt.z * .5) * .55 + 4.)), room = .75 + .35 * soft(p * 3.); gLamp = vec3(1.0, .56, .20) * home * room * uLamp * .95 * mix(.35, 1., smoothstep(.1, .6, uClear)); } }
@@ -519,7 +522,7 @@ function patch(m: Material, k: Kind) {
       .replace('#include <project_vertex>', `#include <project_vertex>\nvec4 atW = vec4(transformed, 1.);\n#ifdef USE_INSTANCING\natW = instanceMatrix * atW;\n#endif\nvAt = (modelMatrix * atW).xyz;
       if (uFlip > .5) { vec3 fc = vAt + vec3(0., ${R.toFixed(1)}, 0.); float fl = length(fc); gl_Position = projectionMatrix * viewMatrix * vec4(fc * ((${(2 * R).toFixed(1)} + 2. * uFlipAt) / fl - 1.) - vec3(0., ${R.toFixed(1)}, 0.), 1.); gl_Position.x = -gl_Position.x; }`)
     if (m instanceof MeshDepthMaterial) return
-    s.fragmentShader = s.fragmentShader.replace('void main() {', `${QUICK}\n${HAZE_GLSL}\n${DEEP_GLSL}\n${k.skin || k.rock ? CLOSE : ''}\n${SHINE}\n${k.ground || k.coat ? DUSK_GLSL : ''}${k.ground ? PUDDLE_GLSL : ''}\nvarying vec3 vAt;\nvoid main() {\nif (uFlip > .5) { float hp = length(vAt + vec3(0., ${R.toFixed(1)}, 0.)) - ${R.toFixed(1)}, he = length(cameraPosition + vec3(0., ${R.toFixed(1)}, 0.)) - ${R.toFixed(1)}; if (hp < uFlipAt || distance(vAt, cameraPosition) > (sqrt(max(he, 0.)) + sqrt(hp)) * ${Math.sqrt(2 * R).toFixed(1)} * .8) discard; } // nothing from under the sea or from behind the horizon`)
+    s.fragmentShader = s.fragmentShader.replace('void main() {', `${QUICK}\n${HAZE_GLSL}\n${DEEP_GLSL}\n${k.skin || k.rock ? CLOSE : ''}\n${SHINE}\nuniform sampler2D uSkyLight; uniform float uSkyLit;\n${k.ground || k.coat || k.skin ? DUSK_GLSL : ''}${k.ground ? PUDDLE_GLSL : ''}\nvarying vec3 vAt;\nvoid main() {\nif (uFlip > .5) { float hp = length(vAt + vec3(0., ${R.toFixed(1)}, 0.)) - ${R.toFixed(1)}, he = length(cameraPosition + vec3(0., ${R.toFixed(1)}, 0.)) - ${R.toFixed(1)}; if (hp < uFlipAt || distance(vAt, cameraPosition) > (sqrt(max(he, 0.)) + sqrt(hp)) * ${Math.sqrt(2 * R).toFixed(1)} * .8) discard; } // nothing from under the sea or from behind the horizon`)
       .replace('#include <tonemapping_fragment>', `${k.reef === 'glow' ? 'gl_FragColor.rgb = max(gl_FragColor.rgb, diffuseColor.rgb * (.35 + .5 * wakeOf(townXZ(vAt))));' : ''} gl_FragColor.rgb = uUnder > .5 ? sunk(gl_FragColor.rgb, vAt) : hazed(gl_FragColor.rgb, length(vViewPosition));\n#include <tonemapping_fragment>`)
     if (k.skin) s.fragmentShader = s.fragmentShader.replace('void main() {', 'varying vec3 vSurf;\nvoid main() {')
     // light falls in two clear tones, and shade leans cool, like gouache
@@ -535,6 +538,7 @@ function patch(m: Material, k: Kind) {
         float sunny = smoothstep(.19, .26, lit);
         reflectedLight.directDiffuse = fullSun * sunny * (.88 + .12 * lit);
         reflectedLight.indirectDiffuse *= mix(vec3(.8, 1.05, 1.3), vec3(1.), sunny);
+        if (uSkyLit > 0.) { vec3 wn = (vec4(normalize(normal), 0.) * viewMatrix).xyz; reflectedLight.indirectDiffuse *= mix(vec3(1.), textureLod(uSkyLight, vec2(atan(wn.x, -wn.z) / 6.283185 + .5, asin(clamp(wn.y, -1., 1.)) / 3.14159 + .5), 0.).rgb, uSkyLit); }
         if (uFine > .5 && uFlip < .5) { float vd = length(vViewPosition); vec3 VV = vViewPosition / max(vd, 1e-4);
           ${k.grows === 'plant' || k.lawn ? (k.bark ? '' : `
           { // leaves and blades let the sun through: they glow when they stand between you and it
@@ -550,7 +554,7 @@ function patch(m: Material, k: Kind) {
             vec3 n0 = normalize(normal), H0 = normalize(VV + sunL), rc = (vec4(reflect(-VV, n0), 0.) * viewMatrix).xyz; float lum = dot(diffuseColor.rgb, vec3(.3, .55, .15)), coat = smoothstep(.025, .07, lum), nv0 = max(dot(n0, VV), .0), up0 = dot(rc, seaUp()), close_ = smoothstep(.012, .002, fw3);
             float fl = speck(floor(vSurf.xy * 420.) + 3.), glint = pow(max(dot(n0, H0), 0.), 14.) * step(.86, fl) * close_; gShine += diffuseColor.rgb * directionalLights[0].color * sunny * glint * .9 * coat;
             float hair = smoothstep(.012, .0, abs(soft(vSurf.xy * vec2(9., 31.)) - .5)) * close_ * .10; diffuseColor.rgb *= 1. + hair;
-            vec3 world_ = up0 > 0. ? skyAt(rc, max(up0, .04), dot(rc, uSunDir) * .97, 3.) : mix(vec3(.16, .14, .11), vec3(.05, .06, .06), smoothstep(0., -.6, up0)) * (1. - .85 * uNight);
+            vec3 world_ = up0 > 0. ? skyReal(rc, max(up0, .04), dot(rc, uSunDir) * .97, 3.) : mix(vec3(.16, .14, .11), vec3(.05, .06, .06), smoothstep(0., -.6, up0)) * (1. - .85 * uNight);
             float F0 = .045 + .80 * pow(1. - nv0, 4.6); gCoat = vec4(mix(mix(vec3(.16, .14, .11) * (1. - .85 * uNight), world_, smoothstep(-.06, .08, up0)), world_, step(.08, abs(up0))), F0 * coat * .85);
             gShine += directionalLights[0].color * sunny * coat * min(pow(max(dot(n0, H0), 0.), 420.) * 1.6, 1.6); gSpec = 0.; }` : ''}
           if (gSpec > .01) { // Cook-Torrance: a tight highlight on what is smooth, a broad faint one on what is rough, and the sky lying in it
@@ -558,7 +562,7 @@ function patch(m: Material, k: Kind) {
             float D = a2 / (3.1416 * q * q), G = .25 / ((nl * (1. - kk) + kk) * (nv * (1. - kk) + kk)), F = .04 + .96 * pow(1. - max(dot(VV, H), 0.), 5.);
             gShine += directionalLights[0].color * min(D * G * F * nl, 2.2) * sunny * gSpec * .85;
             vec3 rw = (vec4(reflect(-VV, nn), 0.) * viewMatrix).xyz; float up_ = dot(rw, seaUp()), Fr = .04 + max(1. - gRough - .04, 0.) * pow(1. - nv, 5.);
-            gShine += airColor(up_, dot(rw, uSunDir) * (1. - gRough)) * Fr * gSpec * smoothstep(-.25, .2, up_) * 1.1; }`}
+            gShine += ${k.ground || k.coat || k.skin ? 'skyReal(rw, max(up_, .03), dot(rw, uSunDir) * (1. - gRough), 2. + gRough * 7.)' : 'airColor(up_, dot(rw, uSunDir) * (1. - gRough))'} * Fr * gSpec * smoothstep(-.25, .2, up_) * 1.1; }`}
         }
       #endif`).replace('#include <opaque_fragment>', 'outgoingLight += gShine + gLamp; outgoingLight = mix(outgoingLight, gPool.rgb, gPool.a); outgoingLight = mix(outgoingLight, gCoat.rgb, gCoat.a);\n#include <opaque_fragment>')
     // added first so that it ends up last: grime goes over everything else
