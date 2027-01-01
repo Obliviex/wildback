@@ -1,5 +1,5 @@
 // People, animals, birds and sea life. Animals come home in groups as the bay heals.
-import { type BufferGeometry, Float32BufferAttribute, Group, IcosahedronGeometry, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshBasicMaterial, Vector3, type Quaternion } from 'three'
+import { type BufferGeometry, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Vector3, type Quaternion } from 'three'
 import { bed, channel, clamp, coast, height, R, rng, stand, streamX, toWorld } from './globe.ts'
 import { plan } from './plan.ts'
 import { healAt, inView, material, shadowMaterial, uniforms } from './heal.ts'
@@ -217,7 +217,7 @@ const DEEP: Partial<Record<Species, { n: number; size: number; scale: number; sp
   jellyfish: { n: 22, size: 0.5, scale: 1.5, speed: 0.1, deep: [-1.6, -7], round: [1, 3], body: 0.7 }, ray: { n: 4, size: 0.6, scale: 1.25, speed: 0.95, deep: [-3.5, -9], round: [6, 13], body: 1.3 }, seal: { n: 5, size: 0.7, scale: 1.05, speed: 1.5, deep: [-1.8, -8], round: [5, 11], body: 1 },
 }
 
-type Being = { mum?: Being; x: number; z: number; tx: number; tz: number; turn: number; wait: number; step: number; hop: number; home: Spot; seed: number; shown: number; moving: number; feed: number; look: number; shy: number; play: number; spin: number; high: number; path: number[] | null; time: number; last: number; near: Map<Spot, number>; slot: number; /** Running from you, and how long until it looks up again. */ run: boolean; alarm: number; /** Food it has seen, or the way back home. */ lure: (Spot & { until: number; food: boolean; /** Which way round it is passing something. */ side: number }) | null }
+type Being = { mum?: Being; x: number; z: number; tx: number; tz: number; turn: number; wait: number; step: number; hop: number; home: Spot; seed: number; shown: number; moving: number; feed: number; look: number; shy: number; play: number; spin: number; high: number; path: number[] | null; time: number; last: number; near: Map<Spot, number>; slot: number; /** Running from you, and how long until it looks up again. */ run: boolean; alarm: number; /** Food it has seen, or the way back home. */ lure: (Spot & { until: number; food: boolean; /** Which way round it is passing something. */ side: number; /** The way there, worked out properly, and when. */ trail?: Spot[]; sought?: number }) | null }
 type Flock = { kind: Species; mesh: InstancedMesh; step: InstancedBufferAttribute; going: InstancedBufferAttribute; leaning: InstancedBufferAttribute; lean: number; sink: number; list: Being[]; size: number; at: number; /** How they get about on land, and whether these are the little ones. */ life?: Life; young: boolean }
 /** `scale` turns a model into real size (1 unit is about 1.35 m), `size` is how tall that makes it, `stride` the ground covered by one full stride, `bob` how far its back rises, and `feeds` how often it puts its head down. */
 type Life = { n: number; scale: number; size: number; speed: number; stride: number; bob: number; rock: number; feeds: number; long: number }
@@ -242,7 +242,7 @@ const LEAPS = new Set<Species>(['rabbit', 'squirrel']), WADES = new Set<Species>
 
 /** Animals that race round in a circle when they are happy: how many bounds a second, and how high. */
 const PLAYS: Partial<Record<Species, [number, number]>> = { rabbit: [2.2, 0.36], squirrel: [2.1, 0.36], cat: [1.9, 0.3], fox: [1.8, 0.34], deer: [1.4, 0.5] }
-const PLAY = 3, TAU = Math.PI * 2, DROPS = 72
+const PLAY = 3, TAU = Math.PI * 2
 
 export function makeCreatures() {
   const group = new Group(), flocks: Flock[] = [], rand = rng(61)
@@ -322,9 +322,29 @@ export function makeCreatures() {
     }
     return false
   }
+  /** The shortest way from one spot to another round everything solid, on a grid of small steps. Costs a little, so it is only for the lost. */
+  const route = (kind: Species, b: Being, to: Spot) => {
+    const G = 0.5, pad = 12, x0 = Math.min(b.x, to.x) - pad, z0 = Math.min(b.z, to.z) - pad, w = Math.ceil((Math.abs(b.x - to.x) + pad * 2) / G), h = Math.ceil((Math.abs(b.z - to.z) + pad * 2) / G), from = new Int32Array(w * h).fill(-1)
+    const cell = (o: Spot) => Math.floor((o.x - x0) / G) + Math.floor((o.z - z0) / G) * w, start = cell(b), queue = [start], spot = (c: number) => ({ x: x0 + ((c % w) + 0.5) * G, z: z0 + (Math.floor(c / w) + 0.5) * G })
+    from[start] = start
+    for (let i = 0; i < queue.length; i++) {
+      const c = queue[i], here = spot(c)
+      if (Math.hypot(here.x - to.x, here.z - to.z) < 1.3) { const way: Spot[] = []; for (let k = c; k !== start; k = from[k]) way.push(spot(k)); return way.reverse() }
+      for (const d of [1, -1, w, -w]) { const n = c + d; if (n < 0 || n >= w * h || from[n] >= 0 || (Math.abs(d) === 1 && Math.floor(n / w) !== Math.floor(c / w))) continue; const p = spot(n); if (ok(p.x, p.z, 0.2) && dry(kind, b, p.x, p.z)) { from[n] = c; queue.push(n) } }
+    }
+    return []
+  }
   /** One leg of the way to something it wants, round whatever stands between. */
   const toward = (kind: Species, b: Being, to: NonNullable<Being['lure']>) => {
     const d = Math.hypot(to.x - b.x, to.z - b.z), way = Math.atan2(to.z - b.z, to.x - b.x)
+    if (b.mum && d > 4 && !to.food) {
+      if (!to.trail?.length && uniforms.uTime.value - (to.sought ?? -9) > 4) { to.trail = route(kind, b, to); to.sought = uniforms.uTime.value }
+      for (let k = Math.min(9, to.trail?.length ?? 0) - 1; k >= 0; k--) { // as far along it as there is a straight, clear line
+        const p = to.trail![k], far = Math.hypot(p.x - b.x, p.z - b.z), hops = Math.ceil(far / 0.25); let free = true
+        for (let n = 1; n <= hops && free; n++) { const px = b.x + ((p.x - b.x) * n) / hops, pz = b.z + ((p.z - b.z) * n) / hops; free = ok(px, pz, 0.2) && dry(kind, b, px, pz) }
+        if (free || !k) { b.tx = p.x; b.tz = p.z; to.trail!.splice(0, k + 1); return true }
+      }
+    }
     for (const far of [5, 2.4, 1.1].map((v) => Math.min(v, d))) for (const bend of [0, 0.35, 0.8, 1.3, 1.9, -0.35, -0.8, -1.3, -1.9]) {
       const turn = bend * to.side, x = b.x + Math.cos(way + turn) * far, z = b.z + Math.sin(way + turn) * far, hops = Math.ceil(far / 0.4)
       let free = true
@@ -349,20 +369,8 @@ export function makeCreatures() {
   group.add(people.group)
   for (const f of flocks) if (f.life) for (const at of f.list) people.animals.push({ at, long: f.life.long * 0.5 })
 
-  // splashes: round white drops, full size at once, that fly up and shrink away
-  const round = new IcosahedronGeometry(1, 1)
-  round.setAttribute('color', new Float32BufferAttribute(new Array(round.attributes.position.count * 3).fill(0.94), 3))
-  const drops = new InstancedMesh(round, new MeshBasicMaterial({ color: '#e9f6f8', transparent: true, opacity: 0.82 }), DROPS), wet = Array.from({ length: DROPS }, () => ({ x: 0, z: 0, y: 0, vx: 0, vz: 0, vy: 0, r: 0, age: 9, life: 1 }))
-  drops.frustumCulled = false; drops.count = 0
-  group.add(drops)
-  let next = 0
-  const splash = (x: number, z: number, big: number) => {
-    for (let k = 0; k < 11; k++) {
-      const a = Math.random() * TAU, out = (0.4 + Math.random() * 1.1) * big
-      Object.assign(wet[next], { x: x + Math.cos(a) * 0.25 * big, z: z + Math.sin(a) * 0.25 * big, y: 0.05, vx: Math.cos(a) * out, vz: Math.sin(a) * out, vy: (1.6 + Math.random() * 2.4) * Math.sqrt(big), r: (0.07 + Math.random() * 0.13) * big, age: 0, life: 0.6 + Math.random() * 0.35 })
-      next = (next + 1) % DROPS
-    }
-  }
+  /** Something breaks the surface. Whoever draws the spray listens in. */
+  let splash = (_x: number, _z: number, _big: number) => {}
   /** Off it goes, if there is room for a lap. True if there was. */
   const celebrate = (kind: Species, b: Being) => {
     const r = LAND[kind]!.long * 0.6 + 0.22
@@ -511,6 +519,7 @@ export function makeCreatures() {
           }
           if (!b.lure && !b.run && afar && b.wait < 1) b.lure = { ...b.home, until: time + 70, food: false, side: 1 }
           if (b.mum && b.lure && !b.lure.food) { if (lost < LAND[f.kind]!.long * 0.5 + 1.2) { b.lure = null; b.tx = b.x; b.tz = b.z } else { b.lure.x = b.home.x; b.lure.z = b.home.z } } // it follows her round corners
+          if (b.mum && b.mum.wait > 0 && b.mum.wait < 1 && !b.mum.run && Math.hypot(b.mum.x - b.x, b.mum.z - b.z) > 4.5) b.mum.wait = 1 // and she waits for it when it falls behind
           const near = b.lure ? Math.hypot(b.lure.x - b.x, b.lure.z - b.z) < 0.7 : false, speed = b.run ? flees.speed : life.speed * (b.lure?.food && !near ? 1.8 : lost > 2 ? 2.1 : lost > 1.2 ? 1.4 : 1), eating = near && b.lure!.food
           if (near && !eating) b.lure = null
           let dx = b.tx - b.x, dz = b.tz - b.z, want = 0, feeding = 0
@@ -578,20 +587,9 @@ export function makeCreatures() {
       f.mesh.instanceMatrix.needsUpdate = true
       f.step.needsUpdate = f.going.needsUpdate = f.leaning.needsUpdate = true
     }
-    let up = 0
-    for (const o of wet) {
-      if (o.age >= o.life) continue
-      o.age += dt; o.vy -= 7 * dt; o.x += o.vx * dt; o.z += o.vz * dt; o.y += o.vy * dt
-      const left = 1 - o.age / o.life
-      if (left <= 0 || o.y < -0.3) { o.age = o.life; continue }
-      const r = Math.min(o.r * Math.sqrt(left), toWorld(o.x, o.z, o.y, point).distanceTo(eye.position) * 0.022) // small beads, however close they fly
-      drops.setMatrixAt(up++, stand(o.x, o.z, o.y, 0, r, r, r, m))
-    }
-    drops.count = up
-    if (up) drops.instanceMatrix.needsUpdate = true
   }
   return {
-    group, step, flocks, people, celebrate, splash,
+    group, step, flocks, people, celebrate, onSplash(f: typeof splash) { splash = f },
     /** Every animal on the ground right next to a spot, as something to bump into. */
     bodies(at: Spot): Body[] {
       const near: Body[] = []

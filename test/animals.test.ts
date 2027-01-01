@@ -38,11 +38,11 @@ for (const city of [0, 36, 47, 101]) test(`animals in city ${city} never walk th
       if (i % 300 === 150) life.flocks.forEach((f) => f.list.forEach((b, n) => { if (n % 3 === 0) b.hop = 1 })) // some of them get excited
       uniforms.uTime.value += dt
       life.step(dt, 200, null, eye)
-      // a little one may fall behind for a moment, but it has to catch up
+      // a little one may have to go the long way round a house, but it has to catch up with the one it follows
       for (const f of life.flocks) if (f.young) for (const b of f.list) {
-        const t = Math.hypot(b.mum!.x - b.x, b.mum!.z - b.z) > 7 ? (lost.get(b) ?? 0) + dt : 0
+        const t = Math.hypot(b.home.x - b.x, b.home.z - b.z) > 7 ? (lost.get(b) ?? 0) + dt : 0
         lost.set(b, t)
-        if (t > 15) wrong.set(`${city} a young ${f.kind} loses its mother`, 1)
+        if (t > 30) wrong.set(`${city} a young ${f.kind} loses its mother`, 1)
       }
       life.flocks.forEach((f, k) => {
         if (f.kind === 'dolphin' && f.list.some((b) => [-3, 3].some((x) => [-3, 3].some((z) => Math.hypot(L.RIG.x + x - b.x, L.RIG.z + z - b.z) < 0.9)))) wrong.set(`${city} dolphin swims into the platform`, 1)

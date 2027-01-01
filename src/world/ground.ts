@@ -2,7 +2,7 @@
 import { AdditiveBlending, BackSide, BufferAttribute, BufferGeometry, Color, Group, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, ShaderMaterial, Vector3 } from 'three'
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import { PATCH, R, bed, channel, clamp, coast, fromWorld, height, noise, smooth, stand, streamX, toWorld } from './globe.ts'
-import { material, setWide, thin } from './heal.ts'
+import { material, QUICK, setWide, SKY_GLSL, thin, uniforms } from './heal.ts'
 import { CITIES, PLAZA, roadDistance } from './layout.ts'
 import { plan, raw } from './plan.ts'
 import { Shape } from './shape.ts'
@@ -85,6 +85,7 @@ export function makeGround() {
   far.setAttribute('color', new BufferAttribute(fc, 3))
   far.computeVertexNormals()
   group.add(new Mesh(far, material({ far: true })), new Mesh(hills(), material({ far: true })))
+  group.children.forEach((m, i) => { m.renderOrder = i + 1 }) // after what stands on it, which hides a good part of it
   return group
 }
 /** The countryside around town, coarser with every step outwards, so there is land all the way to the horizon. */
@@ -167,28 +168,34 @@ export function makeFarCities() {
 }
 
 export function makeSky() {
-  const u = {
-    uUp: { value: new Vector3(0, 1, 0) }, uSun: { value: new Vector3() }, uSpace: { value: 0 }, uClear: { value: 0 }, uDusk: { value: 0 },
-  }
+  const u = { uSun: uniforms.uSunDir, uSpace: { value: 0 }, uClear: uniforms.uClear, uDusk: uniforms.uDusk }
   const sky = new Mesh(new IcosahedronGeometry(1, 4), new ShaderMaterial({
-    uniforms: u, side: BackSide, depthWrite: false, depthTest: false,
+    uniforms: { ...uniforms, uSpace: u.uSpace }, side: BackSide, depthWrite: false,
     vertexShader: 'varying vec3 vD; void main(){ vD = position; vec4 p = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.); gl_Position = p.xyww; }',
-    fragmentShader: `varying vec3 vD; uniform vec3 uUp, uSun; uniform float uSpace, uClear, uDusk;
+    fragmentShader: `${QUICK} ${SKY_GLSL} varying vec3 vD; uniform vec3 uSunDir; uniform float uSpace;
       float h3(vec3 p){ return fract(sin(dot(p, vec3(127.1,311.7,74.7))) * 43758.5); }
-      void main(){ vec3 d = normalize(vD); float e = dot(d, uUp);
-        vec3 lo = mix(vec3(.44,.30,.19), vec3(.66,.89,.91), uClear), mid = mix(vec3(.36,.27,.20), vec3(.30,.68,.86), uClear), hi = mix(vec3(.19,.15,.13), vec3(.11,.45,.78), uClear);
-        float mid1 = 1. - abs(uClear * 2. - 1.); lo = mix(lo, vec3(.88,.66,.38), mid1 * .75); mid = mix(mid, vec3(.55,.62,.62), mid1 * .7);
-        lo = mix(lo, vec3(.92,.42,.24), uDusk); mid = mix(mid, vec3(.36,.17,.33), uDusk); hi = mix(hi, vec3(.035,.045,.16), uDusk);
-        vec3 c = mix(lo, mid, smoothstep(-.12, .15, e)); c = mix(c, hi, smoothstep(.2, .95, e));
-        float s = max(dot(d, uSun), 0.); c += vec3(1.,.8,.5) * (pow(s, 7.) * .16 + pow(s, 420.) * mix(.35, 1.4, uClear));
+      float heap(vec2 p){ return soft(p) * .5 + soft(p * 2.1 + 7.) * .27 + soft(p * 4.3 + 3.) * .15 + soft(p * 9.1) * .08; }
+      void main(){ vec3 d = normalize(vD); float e = dot(d, normalize(cameraPosition + vec3(0., ${R.toFixed(1)}, 0.))), s = max(dot(d, uSunDir), 0.);
+        vec3 c = airColor(e, s);
+        if (uSpace < .98 && e > 0.) {
+          vec3 warm = mix(vec3(1.16,1.02,.82), vec3(1.1,.48,.34), uDusk), shade = mix(c, mix(vec3(.60,.74,.84), vec3(.30,.20,.38), uDusk), .6); float drift = uTime * .0035;
+          // high up: thin wisps of ice, combed by the wind
+          vec2 p = d.xz / (e + .16) * 1.25 + vec2(drift * 1.6, 0.); vec2 w = vec2(soft(p * .8), soft(p * .8 + 9.)) - .5; vec2 h = vec2(p.x * .9 + p.y * .5, p.y * 1.9 - p.x * .8) + w * 1.5;
+          float wisp = heap(h * vec2(.7, 1.7)) * .7 + soft(h * vec2(2.3, 13.) + w * 3.) * .3, many = smoothstep(.40, .68, soft(p * .42 + 21.) * .7 + soft(p * 1.1) * .3); wisp = smoothstep(.44, .84, wisp) * many * smoothstep(.05, .30, e);
+          c = mix(c, mix(vec3(.93,.97,1.0) * mix(1., .55, uDusk), warm, .25 + .75 * pow(s, 2.5)) * (1. + pow(s, 9.) * .6), wisp * .62 * uClear);
+          // far off: a bank of cloud along the horizon, bright where the sun gets at it
+          float a = atan(d.z, d.x), top = .035 + .17 * pow(soft(vec2(a * 1.6 + 4. + drift, 2.)) * .65 + soft(vec2(a * 4.3 + drift, 8.)) * .35, 2.) * 1.5; vec2 q = vec2(a * 9. + drift * 6., e * 26.);
+          float puff = heap(q), lit = heap(q + vec2(0., .55)) , body = smoothstep(.0, .035, top - e + (puff - .5) * .10) * smoothstep(-.005, .03, e);
+          vec3 cloud = mix(shade, mix(vec3(.97,.985,1.) * mix(1., .6, uDusk), warm, .3 + .5 * pow(s, 2.)), smoothstep(-.10, .13, puff - lit + (e / max(top, .01) - .55) * .22)); c = mix(c, mix(cloud, airColor(0., s), .42), body * .72 * mix(.35, 1., uClear)); }
+        c += vec3(1.,.86,.62) * (pow(s, 700.) * 1.1 + smoothstep(.99962, .99982, s) * 9.) * mix(.25, 1., uClear) * (1. - .55 * uDusk) * smoothstep(-.02, .01, e);
         vec3 g = floor(d * 130.); float st = step(.9965, h3(g)) * smoothstep(.55, .1, length(fract(d * 130.) - .5));
-        vec3 sp = mix(vec3(.004,.008,.024), vec3(.014,.012,.05), d.y * .5 + .5) + st * vec3(.8,.85,1.);
+        vec3 sp = mix(vec3(.004,.008,.024), vec3(.014,.012,.05), d.y * .5 + .5) + st * vec3(.8,.85,1.) * 1.3;
         c += st * smoothstep(.12, .5, e) * uDusk * vec3(.75,.8,1.);
         gl_FragColor = vec4(mix(c, sp, uSpace), 1.);
         #include <colorspace_fragment>
       }`,
   }))
-  sky.renderOrder = -10
+  sky.renderOrder = 9 // last of the solid things, so none of it is painted where something stands in front
   sky.frustumCulled = false
   // the thin glowing shell of air you see from space
   const air = new Mesh(new IcosahedronGeometry(R * 1.09, 24), new ShaderMaterial({

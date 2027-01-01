@@ -35,6 +35,8 @@ type World = {
   boats: Spot[]
   bump(r: Ride, hard: number): void
   splash(x: number, z: number, big: number): void
+  /** Water thrown up along a hull: from where, which way, and how hard. */
+  spray?(x: number, z: number, h: number, dx: number, dz: number, up: number, n: number, loose: number): void
 }
 const UP = new Vector3(0, 1, 0), wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 const from = new Vector3(), to = new Vector3(), q = new Quaternion(), e = new Euler(), m = new Matrix4()
@@ -298,7 +300,7 @@ function boat(w: World): Ride | null {
   // foam: flecks that spread behind the boat and melt away
   const N = 90, foam = new InstancedMesh(new PlaneGeometry(2.6, 2.6).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: '#f6fcfa', alphaMap: lace(), transparent: true, opacity: 0.8, depthWrite: false }), N), flecks = Array.from({ length: N }, () => ({ x: 0, z: 0, vx: 0, vz: 0, r: 0, age: 9, life: 1 }))
   foam.frustumCulled = false; foam.visible = false; foam.renderOrder = 3
-  let next = 0, owed = 0, steer = 0, time = 0, tilt = 0, full = 0, knock = 0
+  let next = 0, owed = 0, mist = 0, steer = 0, time = 0, tilt = 0, full = 0, knock = 0
   const side = w.solid.free(pier.x + 4.1, pier.z + 9.6, 1, 'sea') ? 1 : -1
   /** Whether the whole boat has water under it and nothing in its way. */
   const fits = (x: number, z: number, turn: number) => {
@@ -327,9 +329,14 @@ function boat(w: World): Ride | null {
       if (!k.still) { // the bow throws up water, and foam runs down both sides
         owed += Math.max(0, ride.speed - 0.8) * dt * 9
         for (; owed > 1; owed--) {
-          const s = Math.random() < 0.5 ? 1 : -1, bow = Math.random() < 0.55, k2 = bow ? 1.5 : -1.9, out = bow ? 0.34 : Math.random() * 0.6, sn = Math.sin(ride.turn), cs = Math.cos(ride.turn)
+          const s = Math.random() < 0.5 ? 1 : -1, bow = Math.random() < 0.55, k2 = bow ? 0.7 - Math.random() : -2.45, out = bow ? 1.12 : Math.random() * 0.5, sn = Math.sin(ride.turn), cs = Math.cos(ride.turn)
           Object.assign(flecks[next = (next + 1) % N], { x: ride.x + sn * k2 + cs * out * s, z: ride.z + cs * k2 - sn * out * s, vx: cs * s * (bow ? 0.75 : 0.25), vz: -sn * s * (bow ? 0.75 : 0.25), r: 0.07 + Math.random() * 0.15, age: 0, life: 1.3 + Math.random() * 1.6 })
-          if (bow && Math.random() < 0.07 * pace) w.splash(ride.x + sn * 1.7, ride.z + cs * 1.7, 0.28)
+        }
+        const p = clamp(ride.speed / 5.2), sn = Math.sin(ride.turn), cs = Math.cos(ride.turn)
+        mist += dt * p * p * 900
+        for (; mist > 6; mist -= 6) { // sheets of drops off both cheeks of the bow, a little along the hull, and some off the stern
+          const s = Math.random() < 0.5 ? 1 : -1, t = Math.random(), at = t < 0.68 ? 1.62 - Math.random() * 0.45 : t < 0.86 ? 0.9 - Math.random() * 1.6 : -2, out = at > 1 ? 0.2 + (1.62 - at) * 0.75 : at > -1.5 ? 0.78 : Math.random() * 0.5, push = at > 1 ? 1.25 : 0.55
+          w.spray?.(ride.x + sn * at + cs * out * s, ride.z + cs * at - sn * out * s, 0.04, (cs * s * push + sn * (at > 0 ? 0.55 : 0.15)) * (0.7 + p), (-sn * s * push + cs * (at > 0 ? 0.55 : 0.15)) * (0.7 + p), (at > 1 ? 2.3 : 1.1) * (0.5 + p * 0.8), 6, 0.7)
         }
       }
     },

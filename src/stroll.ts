@@ -153,7 +153,7 @@ export function makeStroll(o: Needs) {
       if (b) { arrow.style.transform = `rotate(${b.turn.toFixed(2)}rad)`; const s = b.far < 3 ? 'Right here' : `${Math.round(b.far)} m away`; if (far.textContent !== s) far.textContent = s }
     }
     if (!t || talking) { if (shown) { shown = ''; reach.hidden = true; dot.classList.remove('on') } return }
-    const sown = t.kind === 'spot' ? t.thing as Sown : null, key = `${t.kind}${t.kind === 'animal' ? t.name + !!(t.thing as { mum?: object }).mum : ''}${t.id}${o.data.timer.phase}${o.data.timer.running}${sown ? sown.what + sown.why : ''}${t.kind === 'home' ? `${t.name}${o.data.home.lamp}${!!o.data.home.pots[t.id]}${!!o.data.home.frames[t.id]}` : ''}`
+    const sown = t.kind === 'spot' ? t.thing as Sown : null, key = `${t.kind}${sea.on}${t.kind === 'animal' ? t.name + !!(t.thing as { mum?: object }).mum : ''}${t.id}${o.data.timer.phase}${o.data.timer.running}${sown ? sown.what + sown.why : ''}${t.kind === 'home' ? `${t.name}${o.data.home.lamp}${!!o.data.home.pots[t.id]}${!!o.data.home.frames[t.id]}` : ''}`
     if (key !== shown) {
       shown = key
       const w = t.thing as Someone, running = o.data.timer.phase === 'focus'
@@ -162,7 +162,7 @@ export function makeStroll(o: Needs) {
         : t.kind === 'person' ? ['Talk to ', h('b', {}, who(w.id, w.skip, o.place().city).name)]
         : t.kind === 'animal' ? ['Say hello to the ', h('b', {}, (t.thing as { mum?: object }).mum ? BABIES[t.name as Species]!.one : t.name === 'songbird' ? 'bird' : t.name)]
         : t.kind === 'bit' ? ['Pick up the ', h('b', {}, t.name)]
-        : t.kind === 'ride' ? [t.name === 'bike' ? 'Ride the ' : 'Sail the ', h('b', {}, t.name)]
+        : t.kind === 'ride' ? [t.name === 'bike' ? 'Ride the ' : sea.on ? 'Climb into the ' : 'Sail the ', h('b', {}, t.name)]
         : t.kind === 'shell' ? ['Pick up the ', h('b', {}, t.name)]
         : t.kind === 'door' ? ['Go into ', h('b', {}, 'your house')]
         : t.kind === 'mail' ? [h('b', {}, 'Open your mailbox')]

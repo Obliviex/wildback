@@ -29,7 +29,7 @@ export const CHAPTERS: { name: string; quests: Quest[] }[] = [
   ] },
   { name: 'Getting around', quests: [
     { id: 'bike', name: 'Ride a bike', how: 'They are parked around the city. Click one to get on, press E to get off.', at: once('bike') },
-    { id: 'boat', name: 'Sail a boat', how: 'Walk to the end of the pier and click the sailing boat.', at: once('boat') },
+    { id: 'boat', name: 'Sail a boat', how: 'Walk to the end of the pier and click the sailing boat, or swim up to it and press E.', at: once('boat') },
     { id: 'light', name: 'Sail to the lighthouse', how: 'Steer for the red and white tower.', at: once('light') },
   ] },
   { name: 'A home of your own', quests: [

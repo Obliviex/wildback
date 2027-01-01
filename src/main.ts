@@ -76,7 +76,7 @@ const makeWorld = () => createWorld($<HTMLCanvasElement>('#world'), {
 }, still)
 let world = makeWorld()
 /** Full speed while you are here. When you are busy in another app, half of that leaves the Mac's power to your work. */
-const setSpeed = () => { world.speed = document.hasFocus() || data.speed === 30 ? data.speed : 30 }
+const setSpeed = () => { world.fancy = data.fancy; world.speed = document.hasFocus() || data.speed === 30 ? data.speed : 30 }
 setSpeed()
 addEventListener('focus', setSpeed); addEventListener('blur', () => setTimeout(setSpeed))
 const photos = makePhotos({ world: () => world, data, sound, still, city: here, cleared: () => data.bay.cleared.length, save: () => save(data), toast: (words) => toast(words), panel: (title, ...body) => panel(title, ...body) })
@@ -332,6 +332,7 @@ function openSettings() {
   const { shut } = panel('Settings',
     toggleRow('Less motion', 'Swaps the big swoops and bursts for gentle changes', still(), (v) => { data.calm = v; applyCalm() }),
     speedRow(),
+    toggleRow('Richer light', 'Reflections, sunbeams and shine. Turn it off if your Mac feels slow or warm', data.fancy, (v) => { data.fancy = v; setSpeed() }),
     updates.row(),
     h('div', { class: 'row' }, h('span', {}, 'Opening film', h('small', {}, data.timer.phase === 'idle' ? 'See how it all began' : 'You can watch it when your session ends')), h('button', { class: 'plain', disabled: data.timer.phase !== 'idle', onclick: () => { shut(); setTimeout(() => void film(), 200) } }, 'Watch again')),
     h('div', { class: 'keys' }, h('h3', {}, 'Keys'), ...[['Space', 'Start or pause'], ['F', 'Walk around'], ['W A S D', 'Walk, once you are down there. Tap W twice to run'], ['Space', 'Jump, on foot'], ['Shift', 'Sneak, on foot'], ['T', 'Start or pause, on foot'], ['X', 'See yourself from behind, or look through your own eyes'], ['E', 'Get on or off a bike or boat, or go through your door'], ['C', 'Camera, on foot. Scroll to zoom'], ['1 – 4', 'Use your seeds, on foot. Empty your bag in a trash can to get some'], ['Q', 'Things to do'], ['B', 'Wildlife book'], ['Arrows', 'Look around'], ['+  −', 'Zoom'], ['G', 'See the planet'], ['M', 'Music on or off'], ['Shift + drag', 'Move across the bay']].map(([k, v]) => h('p', {}, h('kbd', {}, k), v))))
