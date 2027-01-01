@@ -72,13 +72,14 @@ const makeWorld = () => createWorld($<HTMLCanvasElement>('#world'), {
   },
   shell: (id, kind) => house.shell(id, kind), house: (what, i) => void house.use(what, i),
   banged: (far) => sound.bang(far), joined: () => { did('party'); world.celebrate(false) },
+  slow: (k) => sound.slow(k),
   knock(hard, kind) { sound.ride(kind === 'ball' ? 'boat' : 'bike', 'bump', hard * (kind === 'ball' ? 0.35 : 0.7)) },
   rode(what, how, hard) { sound.ride(what, how, hard); if (how === 'on') did(what); if (how === 'light') { did('light'); toast('You sailed out to the lighthouse') } stroll.hints() },
   placed(place) { did('choose'); data.bay.at = place; save(data); if (data.timer.phase !== 'break') toast('Cleaning here next', 'spot') },
 }, still)
 let world = makeWorld()
 /** Full speed while you are here. When you are busy in another app, half of that leaves the Mac's power to your work. */
-const setSpeed = () => { world.fancy = data.fancy; world.time = data.time; world.speed = document.hasFocus() || data.speed === 30 ? data.speed : 30 }
+const setSpeed = () => { world.fancy = data.fancy; world.time = data.time; world.moments = data.moments; world.speed = document.hasFocus() || data.speed === 30 ? data.speed : 30 }
 setSpeed()
 addEventListener('focus', setSpeed); addEventListener('blur', () => setTimeout(setSpeed))
 const photos = makePhotos({ world: () => world, data, sound, still, city: here, cleared: () => data.bay.cleared.length, save: () => save(data), toast: (words) => toast(words), panel: (title, ...body) => panel(title, ...body) })
@@ -340,6 +341,7 @@ function openSettings() {
     toggleRow('Less motion', 'Swaps the big swoops and bursts for gentle changes', still(), (v) => { data.calm = v; applyCalm() }),
     timeRow(),
     speedRow(),
+    toggleRow('Slow moments', 'Time slows down for a few seconds when a whale or dolphin leaps close to you', data.moments, (v) => { data.moments = v; setSpeed() }),
     toggleRow('Show paths', 'Draws the lines that cyclists and boats follow', world.paths, (v) => { world.paths = v }),
     toggleRow('Richer light', 'Reflections, sunbeams and shine. Turn it off if your Mac feels slow or warm', data.fancy, (v) => { data.fancy = v; setSpeed() }),
     updates.row(),

@@ -374,6 +374,9 @@ export function makeCreatures() {
   for (const f of flocks) if (f.life) for (const at of f.list) people.animals.push({ at, long: f.life.long * 0.5 })
 
   /** Something breaks the surface. Whoever draws the spray listens in. */
+  /** Every third time it comes up, the whale throws itself right out of the water. Time runs from the top of the leap. */
+  const off = (wave: number, pace: number) => { const c = Math.asin(1), w = ((wave - c + Math.PI) % TAU + TAU) % TAU - Math.PI; return w / pace }, breach = (wave: number, turn: number, pace: number) => { if (turn % 3) return -9; const t = off(wave, pace); return 4 - 4.3 * t * t }
+  let leapt = (_kind: 'whale' | 'dolphin', _x: number, _z: number) => {}
   let splash = (_x: number, _z: number, _big: number) => {}
   /** Off it goes, if there is room for a lap. True if there was. */
   const celebrate = (kind: Species, b: Being) => {
@@ -467,7 +470,10 @@ export function makeCreatures() {
           b.x = cx + Math.cos(a) * rx; b.z = cz + Math.sin(a) * rz
           // from deep to deep; now and then a dolphin goes right up on its tail
           const pace = big ? 0.4 : 1.35, wave = time * pace + i * 0.8, turn = Math.floor((wave + Math.PI / 2) / TAU), leaps = !big && (turn * 7 + i * 3) % 5 === 0, rise = big ? 1.3 : leaps ? 2.7 : 1.35
-          const high = (big ? -1.8 : -2.1) + (Math.sin(wave) + 1) * rise, climb = Math.cos(wave) * (big ? 0.12 : leaps ? 1.15 : 0.62)
+          let high = (big ? -1.8 : -2.1) + (Math.sin(wave) + 1) * rise; const jump = big ? breach(wave, turn, pace) : -9, climb = jump > high ? clamp(off(wave, pace) * -0.85, -0.9, 0.95) : Math.cos(wave) * (big ? 0.12 : leaps ? 1.15 : 0.62)
+          if (big) high = Math.max(high, breach(wave, turn, pace)); if (!big && leaps && b.high < -0.3 && high >= -0.3) leapt('dolphin', b.x, b.z)
+          if (big && high > 0.9 && b.high <= 0.9) { leapt('whale', b.x, b.z); splash(b.x, b.z, 2.4) }
+          if (big && high < 1.1 && b.high >= 1.1) splash(b.x, b.z, 3)
           if (b.high * high < 0 && b.shown > 0.5 && dt > 0) splash(b.x, b.z, (big ? 2 : leaps ? 1.5 : 0.8) * (high < 0 ? 1 : 0.6))
           b.high = high
           stand(b.x, b.z, high + b.hop * 2, Math.atan2(-Math.sin(a) * rx, Math.cos(a) * rz), size, size, size, m).multiply(pitch.makeRotationX(-climb))
@@ -594,7 +600,7 @@ export function makeCreatures() {
     }
   }
   return {
-    group, step, flocks, people, celebrate, onSplash(f: typeof splash) { splash = f },
+    group, step, flocks, people, celebrate, onSplash(f: typeof splash) { splash = f }, onLeap(f: typeof leapt) { leapt = f },
     /** Every animal on the ground right next to a spot, as something to bump into. */
     bodies(at: Spot): Body[] {
       const near: Body[] = []

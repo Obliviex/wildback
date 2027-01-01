@@ -212,7 +212,7 @@ export function playBar(k: Desk, bar: number, t: number, heal: number, mood: Moo
 }
 
 export function makeSound() {
-  let ctx: AudioContext | undefined, desk!: Desk, sfx!: Desk, tuneGain!: GainNode, muffle!: BiquadFilterNode, sfxGain!: GainNode, sea!: GainNode, seaTone!: BiquadFilterNode
+  let ctx: AudioContext | undefined, desk!: Desk, sfx!: Desk, tuneGain!: GainNode, muffle!: BiquadFilterNode, sfxGain!: GainNode, dull!: BiquadFilterNode, drag = 0, sea!: GainNode, seaTone!: BiquadFilterNode
   let deepDown = false, volume = 0.6, sounds = true, mood: Mood = 'idle', heal = 0, bar = 0, next = 0, song = SONGS[0], before = SONGS[0].id, repeat = false, told: (s: Song) => void = () => {}, room!: Desk, bus: GainNode[] = [], away = false, nextBird = 0, lastPop = 0
   /** The recording that is loaded, and the one that is playing and when it ends. */
   let reel: { id: string; sound?: AudioBuffer; bad?: boolean } | undefined, tape: { src: AudioBufferSourceNode; ends: number } | undefined
@@ -227,7 +227,7 @@ export function makeSound() {
   function mixdown() {
     if (!ctx) return
     glide(tuneGain.gain, level(), 1.4)
-    glide(muffle.frequency, deepDown ? 620 : mood === 'paused' ? 420 : song.file ? 18000 : 3200 + heal * 14000, 1) // a recording is never dulled by the state of the bay
+    glide(muffle.frequency, deepDown ? 620 : mood === 'paused' ? 420 : (song.file ? 18000 : 3200 + heal * 14000) * (1 - 0.95 * drag) + 0, drag ? 0.25 : 1) // a recording is never dulled by the state of the bay
     glide(sfxGain.gain, sounds ? 0.8 : 0, 0.1)
     glide(sea.gain, sounds && !(away && mood !== 'focus' && mood !== 'break') ? (deepDown ? 0.16 : 0.05 + heal * 0.05) : 0, deepDown ? 0.4 : 2)
     glide(seaTone.frequency, deepDown ? 170 : 260 + heal * 700, deepDown ? 0.4 : 2)
@@ -240,7 +240,7 @@ export function makeSound() {
     limit.threshold.value = -10; limit.ratio.value = 6
     limit.connect(ctx.destination)
     tuneGain = ctx.createGain(); tuneGain.gain.value = 0; muffle = ctx.createBiquadFilter(); muffle.type = 'lowpass'; muffle.connect(tuneGain).connect(limit)
-    sfxGain = ctx.createGain(); sfxGain.connect(limit)
+    sfxGain = ctx.createGain(); dull = ctx.createBiquadFilter(); dull.type = 'lowpass'; dull.frequency.value = 20000; sfxGain.connect(dull).connect(limit)
     room = makeDesk(ctx, muffle); stage(); sfx = makeDesk(ctx, sfxGain)
     // waves on the beach
     const s = ctx.createBufferSource(), lfo = ctx.createOscillator(), depth = ctx.createGain(), swell = ctx.createGain()
@@ -360,6 +360,8 @@ export function makeSound() {
     }),
     /** One more thing crossed off the scroll. */
     /** Bells, bumps and getting on or off what you ride. */
+    /** Time slows down: everything sounds far away and deep for a moment. */
+    slow(k: number) { if (!ctx) return; drag = k; glide(dull.frequency, 20000 * 0.03 ** k, 0.05); glide(muffle.frequency, (song.file ? 18000 : 3200 + heal * 14000) * 0.04 ** k, 0.05) },
     ride: (what: 'bike' | 'boat', how: 'on' | 'off' | 'bell' | 'bump' | 'light', hard = 0.5) => play((t) => {
       if (how === 'bell' && what === 'bike') for (const at of [0, 0.13]) { tone(sfx, t + at, 2217, 'sine', 0.06, 0.002, 0, 0.55, 0.3); tone(sfx, t + at, 3322, 'sine', 0.028, 0.002, 0, 0.3, 0.3); tone(sfx, t + at, 5400, 'sine', 0.012, 0.001, 0, 0.09, 0.2) }
       else if (how === 'bell') for (const at of [0, 0.42]) { tone(sfx, t + at, 740, 'sine', 0.1, 0.003, 0, 1.3, 0.5); tone(sfx, t + at, 1493, 'sine', 0.045, 0.002, 0, 0.8, 0.5); tone(sfx, t + at, 2230, 'sine', 0.02, 0.002, 0, 0.35, 0.4) }
