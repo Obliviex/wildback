@@ -1,9 +1,9 @@
 // 200 pieces of rubbish, one for each minute, and the litter and heaps that fade with them.
 import { BufferGeometry, CircleGeometry, Color, Euler, Group, IcosahedronGeometry, InstancedMesh, LatheGeometry, Matrix4, Mesh, type Object3D, PlaneGeometry, Vector2, Vector3 } from 'three'
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
-import { clamp, coast, height, rng, stand } from './globe.ts'
+import { clamp, height, rng, shore, stand } from './globe.ts'
 import { healAt, material, shadowMaterial, thin } from './heal.ts'
-import { blocked, HOUSES, JUNK, PLAZA, roadDistance } from './layout.ts'
+import { blocked, HOUSES, JUNK, PLAZA, roadDistance, beachAt } from './layout.ts'
 import { Shape, type V3 } from './shape.ts'
 
 // Modelled in metres with people 1.7 tall, then brought to the world's own scale at the end. Small things come in piles.
@@ -343,7 +343,7 @@ export function makeJunk() {
     return m
   })
   const live = make(group), before = make(all)
-  const sunk = JUNK.map((j) => coast(j.x) - j.z >= 1 ? 0.03 : j.kind === 5 || j.kind === 8 ? 0 : 0.1 + (j.id % 4) * 0.05)
+  const sunk = JUNK.map((j) => shore(j.x, j.z) >= 1 ? 0.03 : j.kind === 5 || j.kind === 8 ? 0 : 0.1 + (j.id % 4) * 0.05)
   const rest = JUNK.map((j) => stand(j.x, j.z, j.h - sunk[j.id], j.turn, j.size).multiply(new Matrix4().makeRotationZ(j.tilt * 0.6)))
   const fade = new Color()
   JUNK.forEach((j) => {
@@ -376,12 +376,12 @@ export function makeJunk() {
   const heaps: Matrix4[] = [], mounds = JUNK.map((j): [number, number, number] => [j.x, j.z, j.kind === 3 ? 1.1 : 0.55]), drifts: [number, number, number][] = []
   for (let i = 0; i < 4000 && heaps.length < 64; i++) {
     const q = 86 * Math.sqrt(r()), a = r() * 6.283, x = q * Math.cos(a), z = q * Math.sin(a)
-    if (coast(x) - z < 5 || blocked(x, z, 1.6) || roadDistance(x, z) < 3.2 || Math.hypot(x - PLAZA.x, z - PLAZA.z) < 5) continue
+    if (shore(x, z) < 5 || blocked(x, z, 1.6) || roadDistance(x, z) < 3.2 || Math.hypot(x - PLAZA.x, z - PLAZA.z) < 5) continue
     const turn = r() * 6, wide = 0.7 + r() * 0.7
     heaps.push(stand(x, z, height(x, z) - 0.1, turn, wide, 0.62 + r() * 0.6)); mounds.push([x, z, wide * 1.75])
     drifts.push([x, z, 3.1])
   }
-  for (const j of JUNK) if (coast(j.x) - j.z > -3) drifts.push([j.x, j.z, 1.6])
+  for (const j of JUNK) if (shore(j.x, j.z) > -3) drifts.push([j.x, j.z, 1.6])
 
   // Small litter gathers around the heaps, as the wind leaves it. Each piece stands alone, so any of them can be picked up.
   const kinds = LITTER.map((k) => ({ ...k, shapes: k.build.map((b, n) => worn(b(S()), n, 0.3, 0.1)) }))
@@ -409,13 +409,15 @@ export function makeJunk() {
       const k = roadDistance(x, z)
       if (k < 1.1 || k > 1.75) continue
     } else if (where < 13) { // left by the tide, in a line that comes and goes
-      x = (r() - 0.5) * 176; z = coast(x) - 1.7 - Math.sin(x * 0.31) * 0.7 - r() * r() * 1.4
+      const u = r(), q = r() * r(), x0 = (u - 0.5) * 176, at = beachAt(u, 1.7 + Math.sin(x0 * 0.31) * 0.7 + q * 1.4, -88, 88)
+      if (!at) continue
+      x = at.x; z = at.z
       if (Math.sin(x * 0.17 + 1) + Math.sin(x * 0.41) < -0.5) continue
     } else if (where < 19) {
       const [a, b, wide] = pick(r, drifts), t = r() * 6.283, d = wide * (0.3 + 0.4 * Math.sqrt(-2 * Math.log(1 - r() * 0.95)))
       x = a + Math.cos(t) * d; z = b + Math.sin(t) * d
     } else [x, z] = onDisc(94)
-    const d = coast(x) - z
+    const d = shore(x, z)
     if (d < -9 || (d < 1 && i % 3) || Math.hypot(x, z) > 96 || blocked(x, z, 0)) continue
     // only light things float
     drop(DRIFTS[d < 1 ? [0, 2, 4, 6][n % 4] : n % 8], x, z); r(); r(); n++
@@ -425,7 +427,7 @@ export function makeJunk() {
     const w = wide > 3 ? 2.1 : 1.15, h = height(x, z)
     if ([[w, 0], [-w, 0], [0, w], [0, -w]].every(([a, b]) => Math.abs(height(x + a * 0.7, z + b * 0.7) - h) < 0.1) && r() < (wide > 3 ? 1 : 0.5)) stains.push(stand(x + (r() - 0.5) * 0.7, z + (r() - 0.5) * 0.7, h + 0.035, r() * 6, w * (0.75 + r() * 0.4), 1, w * (0.6 + r() * 0.4)))
   }
-  for (const j of JUNK) if (coast(j.x) - j.z < -1) scum.push(stand(j.x, j.z, 0.05, r() * 6, 1.1 + r() * 0.4, 1, 0.9 + r() * 0.4))
+  for (const j of JUNK) if (shore(j.x, j.z) < -1) scum.push(stand(j.x, j.z, 0.05, r() * 6, 1.1 + r() * 0.4, 1, 0.9 + r() * 0.4))
   const oil = S(), foam = S(), fr = rng(29)
   oil.add(ragged(1), '#4d443a', [0, 0, 0], [0.92, 1, 0.92]).add(ragged(1.3), '#37322e', [0.05, 0.006, 0.03], [0.74, 1, 0.74])
   for (let i = 0; i < 5; i++) oil.add(ragged(i), '#37322e', [Math.cos(i * 1.4) * 1.15, 0.002, Math.sin(i * 1.4) * 1.1], [0.1 + (i % 3) * 0.06, 1, 0.1 + (i % 3) * 0.06])

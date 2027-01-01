@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Quaternion, Vector3 } from 'three'
 import { BENCHES, makeTown } from '../src/world/buildings.ts'
-import { coast } from '../src/world/globe.ts'
+import { shore } from '../src/world/globe.ts'
 import * as L from '../src/world/layout.ts'
 import { makePeople } from '../src/world/people.ts'
 import { TREES, makePlants } from '../src/world/plants.ts'
@@ -24,7 +24,7 @@ test('people walk about without going through anything, jumping, or standing in 
         if (!(by < 0.16)) bad('a jump')
         gone[n] += by; last[n].x = w.x; last[n].z = w.z
         if (i % 5 || w.state === 'sit') return
-        if (coast(w.x) - w.z < 0) bad('in the sea')
+        if (shore(w.x, w.z) < 0) bad('in the sea')
         for (const h of L.HOUSES) { const dx = w.x - h.x, dz = w.z - h.z, cs = Math.cos(h.turn), sn = Math.sin(h.turn); if (Math.abs(dx * cs - dz * sn) < h.w / 2 && Math.abs(dx * sn + dz * cs) < h.d / 2) bad('in a house') }
         for (const t of things) if (Math.abs(t.x - w.x) < t.r && gap(t, w) < t.r) bad('in something solid')
         for (const b of BENCHES) if (gap(b, w) < 0.33) bad('in a bench')

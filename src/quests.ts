@@ -29,7 +29,7 @@ export const CHAPTERS: { name: string; quests: Quest[] }[] = [
   ] },
   { name: 'Getting around', quests: [
     { id: 'bike', name: 'Ride a bike', how: 'They are parked around the city. Click one to get on, press E to get off.', at: once('bike') },
-    { id: 'boat', name: 'Sail a boat', how: 'Walk to the end of the pier and click the sailing boat, or swim up to it and press E.', at: once('boat') },
+    { id: 'boat', name: 'Sail a boat', how: 'In a city with a pier, walk to the end of it and click the sailing boat, or swim up to it and press E.', at: once('boat') },
     { id: 'light', name: 'Sail to the lighthouse', how: 'Steer for the red and white tower.', at: once('light') },
   ] },
   { name: 'A home of your own', quests: [
@@ -40,7 +40,7 @@ export const CHAPTERS: { name: string; quests: Quest[] }[] = [
     { id: 'card', name: 'Get a postcard', how: 'One comes every Monday, about the week before. The mailbox is by your door.', at: once('card') },
   ] },
   { name: 'Under the sea', quests: [
-    { id: 'swim', name: 'Go for a swim', how: 'Walk down the beach and straight into the sea.', at: once('swim') },
+    { id: 'swim', name: 'Go for a swim', how: 'Walk down the shore and straight into the water. Bays, lakes, rivers and islands all have some.', at: once('swim') },
     { id: 'dive', name: 'Swim underwater', how: 'Look down and press W, or hold Shift. Space takes you back up.', at: once('dive') },
     { id: 'seabed', name: 'Touch the deep sea floor', how: 'Follow the sandy path out until it gets deep, then dive to the bottom.', at: once('seabed') },
     { id: 'sunk', name: 'Clean up the sea floor', how: 'Pick up sunken trash. Color comes back to the reef around it.', at: many(10, (d) => d.sunk) },

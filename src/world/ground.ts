@@ -1,11 +1,10 @@
 // The ground, the sky, and the rest of the still-choked planet.
-import { AdditiveBlending, BackSide, BufferAttribute, BufferGeometry, Color, Group, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, ShaderMaterial, Vector3 } from 'three'
+import { AdditiveBlending, BackSide, BufferAttribute, BufferGeometry, Color, Group, IcosahedronGeometry, Mesh, ShaderMaterial, Vector3 } from 'three'
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
-import { PATCH, R, bed, channel, clamp, coast, fromWorld, height, noise, smooth, stand, streamX, toWorld } from './globe.ts'
-import { material, QUICK, setWide, SKY_GLSL, thin, uniforms } from './heal.ts'
-import { CITIES, PLAZA, roadDistance } from './layout.ts'
-import { plan, raw } from './plan.ts'
-import { Shape } from './shape.ts'
+import { bed, brook, clamp, fromWorld, height, noise, PATCH, R, shore, smooth, toWorld, lane } from './globe.ts'
+import { DUSK_GLSL, material, QUICK, SKY_GLSL, uniforms } from './heal.ts'
+import { PLAZA, roadDistance } from './layout.ts'
+import { plan } from './plan.ts'
 
 const col = (h: string) => new Color(h)
 const SAND = new Color(), WET = new Color(), GRASS = [new Color(), new Color(), new Color()], LUSH = [new Color(), new Color()], PATH = new Color(), PLAZA_C = col('#e6b98f'), ROCK = new Color(), CLAY = new Color(), BED = col('#c9b984')
@@ -19,20 +18,20 @@ export function mixPaints() {
 const c2 = new Color()
 /** `road` can be handed in when it is already known, which saves most of the work. */
 export function groundColor(x: number, z: number, h: number, out = new Color(), road?: number) {
-  const d = coast(x) - z, n = noise(x * 0.11 + 40 + plan.shift, 1, z * 0.11 + 40), fine = noise(x * 0.5, 7, z * 0.5)
+  const d = shore(x, z), n = noise(x * 0.11 + 40 + plan.shift, 1, z * 0.11 + 40), fine = noise(x * 0.5, 7, z * 0.5)
   out.copy(GRASS[0]).lerp(GRASS[1], smooth(0.4, 0.75, n)).lerp(GRASS[2], smooth(0.6, 0.95, fine) * 0.5)
   // gold on the open slopes, olive green where there is water and shade
-  const damp = Math.max(smooth(9, 4, Math.abs(x - streamX(z)) + (fine - 0.5) * 3), smooth(0.64, 0.7, noise(x * 0.075 + 9 + plan.shift, 5, z * 0.075 + 3)) * 0.8)
+  const damp = Math.max(smooth(9, 4, brook(x, z) + (fine - 0.5) * 3), smooth(0.64, 0.7, noise(x * 0.075 + 9 + plan.shift, 5, z * 0.075 + 3)) * 0.8)
   out.lerp(c2.copy(LUSH[0]).lerp(LUSH[1], smooth(0.35, 0.7, fine)), damp)
   if (Math.hypot(x, z) < 126) {
-    out.lerp(SAND, smooth(10.5, 8.5, d + (n - 0.5) * 3))
+    out.lerp(SAND, smooth(plan.beach + 1, plan.beach - 1, d + (n - 0.5) * Math.min(3, plan.beach * 0.5)))
     out.lerp(WET, smooth(1.6, -0.5, d))
     if (plan.islet && d < 0) out.lerp(ROCK, smooth(-0.4, 0.5, h))
     road ??= roadDistance(x, z)
     if (road < 3) out.lerp(PATH, smooth(1.75, 1.25, road + (fine - 0.5) * 0.5))
     const p = Math.hypot(x - PLAZA.x, z - PLAZA.z)
     if (p < 8) out.lerp(PLAZA_C, smooth(PLAZA.r + 0.3, PLAZA.r - 0.3, p))
-    out.lerp(BED, smooth(2.6, 1.8, Math.abs(x - streamX(z))) * smooth(-2, 4, d))
+    out.lerp(BED, smooth(2.6, 1.8, brook(x, z)) * smooth(-2, 4, d))
   } else out.lerp(SAND, smooth(1.6, 0.4, h))
   if (h > 2.2) { // orange clay shows where the land is steep
     const steep = Math.hypot(height(x + 1.5, z) - h, height(x, z + 1.5) - h) / 1.5
@@ -59,8 +58,8 @@ export function sheet(cells: number, h: (x: number, z: number) => number, each: 
 
 /** How green and how stony the sea floor is at a spot. */
 export function floorOf(x: number, z: number, b = bed(x, z)): [number, number] {
-  const steep = Math.hypot(bed(x + 0.8, z) - b, bed(x, z + 0.8) - b) / 0.8, out = z - coast(x)
-  return [smooth(2.6, 6, Math.abs(x - channel(z))) * smooth(7, 15, out) * (0.25 + 0.75 * smooth(0.3, 0.55, noise(x * 0.07 + 60 + plan.shift, 2, z * 0.07))), smooth(0.75, 1.2, steep)]
+  const steep = Math.hypot(bed(x + 0.8, z) - b, bed(x, z + 0.8) - b) / 0.8, out = -shore(x, z)
+  return [smooth(2.6, 6, lane(x, z)) * smooth(7, plan.sea ? 15 : 11, out) * (0.25 + 0.75 * smooth(0.3, 0.55, noise(x * 0.07 + 60 + plan.shift, 2, z * 0.07))), smooth(0.75, 1.2, steep)]
 }
 export function makeGround() {
   const group = new Group(), cells = 240, colors = new Float32Array((cells + 1) ** 2 * 3), c = new Color()
@@ -111,73 +110,19 @@ export function ball(detail: number) {
 }
 
 /** The other cities, still grey, spread evenly over the rest of the world's land. */
-export function makeFarCities() {
-  const K = R / 340, flat = new Shape(), tower = new Shape(), rand = raw(99)
-  flat.box('#a8a096', [0, 2, 0], [3.4, 6, 3.4]).box('#8f887f', [3.2, 1.2, 0.6], [2.6, 4.4, 2.8]).box('#b5aca0', [0.4, 1, 3.4], [3.8, 3.8, 2.4]).tube('#7b6f66', [-3, 3, -1.6], 0.7, 9, 0.5, 7)
-  tower.box('#9d978f', [0, 3.4, 0], [2.6, 8.8, 2.6])
-  for (let i = 0; i < 5; i++) tower.box('#6f6b68', [0, 0.9 + i * 1.45, 0], [2.7, 0.5, 2.7])
-  tower.box('#8a837b', [0.5, 8, 0.4], [1, 0.8, 1])
-  const spots: { x: number; z: number; d: Vector3; big: number }[] = [], here = new Vector3(0, 1, 0), goal = CITIES - 1
-  for (let gap = 0.26; spots.length < goal && gap > 0.08; gap *= 0.94) for (let i = 0; i < 1400 && spots.length < goal; i++) {
-    const r = Math.acos(rand() * 2 - 1) * R, a = rand() * 6.283, x = Math.cos(a) * r, z = Math.sin(a) * r
-    if (r < 178 * K || height(x, z) < 1.1) continue
-    const d = toWorld(x, z, 0, new Vector3()); d.y += R; d.normalize()
-    if (d.angleTo(here) < 0.5 || spots.some((o) => o.d.angleTo(d) < gap)) continue
-    spots.push({ x, z, d, big: 0.7 + rand() * 0.9 })
-  }
-  // the nearest to Marisol Bay heal first, so the green spreads out from there
-  spots.sort((a, b) => a.d.angleTo(here) - b.d.angleTo(here))
-  const woods: Matrix4[] = [], owner: number[] = []
-  const lists: Matrix4[][] = [[], []], side = new Vector3(), other = new Vector3(), at = new Vector3()
-  for (const [k, o] of spots.entries()) {
-    side.set(o.d.z, 0, -o.d.x); if (side.lengthSq() < 1e-4) side.set(1, 0, 0); side.normalize(); other.crossVectors(o.d, side)
-    for (let i = 0, n = Math.round(30 * o.big) + 12; i < n; i++) {
-      const q = Math.sqrt(rand()), a = rand() * 6.283, reach = (20 * o.big + 6) * K
-      at.copy(o.d).multiplyScalar(R).addScaledVector(side, Math.cos(a) * q * reach).addScaledVector(other, Math.sin(a) * q * reach).normalize().multiplyScalar(R)
-      at.y -= R
-      const [x, z] = fromWorld(at), h = height(x, z)
-      if (h < 0.9) continue
-      const tall = 0.6 + (1 - q) ** 1.5 * 3.4 * o.big * (0.5 + rand())
-      lists[tall > 1.25 ? 1 : 0].push(stand(x, z, h - 0.5, rand() * 6.3, (0.75 + rand() * 0.5) * K, tall * K, (0.75 + rand() * 0.5) * K))
-    }
-    // the trees that move in once this city has healed
-    for (let i = 0; i < 34; i++) {
-      const q = Math.sqrt(rand()), a = rand() * 6.283, reach = (20 * o.big + 14) * K
-      at.copy(o.d).multiplyScalar(R).addScaledVector(side, Math.cos(a) * q * reach).addScaledVector(other, Math.sin(a) * q * reach).normalize().multiplyScalar(R)
-      at.y -= R
-      const [x, z] = fromWorld(at), h = height(x, z)
-      if (h < 0.9) continue
-      woods.push(stand(x, z, h - 0.3, rand() * 6.3, (0.9 + rand() * 0.9) * K)); owner.push(k)
-    }
-  }
-  let healedCities = 0
-  const group = new Group(), tree = new Shape().tube('#8a7a68', [0, 0.8, 0], 0.3, 2.6, 0.2, 5).ball('#5f7a45', [0, 3.2, 0], [2.3, 1.7, 2.3]).ball('#86994f', [1.1, 4.1, 0.5], [1.5, 1.2, 1.5])
-  const trees = new InstancedMesh(tree.build(), material(), woods.length)
-  woods.forEach((t, i) => trees.setMatrixAt(i, t))
-  trees.frustumCulled = false
-  thin(trees, woods, (_h, i) => owner[i] < healedCities)
-  group.add(trees);
-  [flat, tower].forEach((s, k) => {
-    const m = new InstancedMesh(s.build(), material(), lists[k].length)
-    lists[k].forEach((t, i) => m.setMatrixAt(i, t))
-    m.frustumCulled = false
-    thin(m, lists[k], () => true)
-    group.add(m)
-  })
-  return { group, count: spots.length + 1, heal(n: number) { healedCities = n; setWide(spots.slice(0, n).map((o) => o.d)) } }
-}
-
 export function makeSky() {
   const u = { uSun: uniforms.uSunDir, uSpace: { value: 0 }, uClear: uniforms.uClear, uDusk: uniforms.uDusk }
   const sky = new Mesh(new IcosahedronGeometry(1, 4), new ShaderMaterial({
     uniforms: { ...uniforms, uSpace: u.uSpace }, side: BackSide, depthWrite: false,
     vertexShader: 'varying vec3 vD; void main(){ vD = position; vec4 p = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.); gl_Position = p.xyww; }',
-    fragmentShader: `${QUICK} ${SKY_GLSL} varying vec3 vD; uniform vec3 uSunDir; uniform float uSpace;
+    fragmentShader: `${QUICK} ${SKY_GLSL} ${DUSK_GLSL} varying vec3 vD; uniform vec3 uSunDir; uniform float uSpace;
       float h3(vec3 p){ return fract(sin(dot(p, vec3(127.1,311.7,74.7))) * 43758.5); }
       float heap(vec2 p){ return soft(p) * .5 + soft(p * 2.1 + 7.) * .27 + soft(p * 4.3 + 3.) * .15 + soft(p * 9.1) * .08; }
       void main(){ vec3 d = normalize(vD); float e = dot(d, normalize(cameraPosition + vec3(0., ${R.toFixed(1)}, 0.))), s = max(dot(d, uSunDir), 0.);
-        vec3 c = airColor(e, s);
-        if (uSpace < .98 && e > 0.) {
+        float eve = smoothstep(.45, .95, uClear) * (1. - uSpace), dull = 1. - eve; vec3 c = airColor(e, dot(d, uSunDir));
+        float up_ = max(length(cameraPosition + vec3(0., ${R.toFixed(1)}, 0.)) - ${R.toFixed(1)}, 0.), dip = min(sqrt(2. * up_ / ${R.toFixed(1)}), 1.) * .92, rise = (e + dip) / (1. + dip); // the higher you are, the lower the horizon sinks
+        if (eve > 0.) c = mix(c, skyMap(d, max(rise, 0.), 0.), eve * (1. - .85 * uDusk));
+        if (uSpace < .98 && e > 0. && dull > .01) { vec3 clean_ = c;
           vec3 warm = mix(vec3(1.16,1.02,.82), vec3(1.1,.48,.34), uDusk), shade = mix(c, mix(vec3(.60,.74,.84), vec3(.30,.20,.38), uDusk), .6); float drift = uTime * .0035;
           // high up: thin wisps of ice, combed by the wind
           vec2 p = d.xz / (e + .16) * 1.25 + vec2(drift * 1.6, 0.); vec2 w = vec2(soft(p * .8), soft(p * .8 + 9.)) - .5; vec2 h = vec2(p.x * .9 + p.y * .5, p.y * 1.9 - p.x * .8) + w * 1.5;
@@ -186,8 +131,18 @@ export function makeSky() {
           // far off: a bank of cloud along the horizon, bright where the sun gets at it
           float a = atan(d.z, d.x), top = .035 + .17 * pow(soft(vec2(a * 1.6 + 4. + drift, 2.)) * .65 + soft(vec2(a * 4.3 + drift, 8.)) * .35, 2.) * 1.5; vec2 q = vec2(a * 9. + drift * 6., e * 26.);
           float puff = heap(q), lit = heap(q + vec2(0., .55)) , body = smoothstep(.0, .035, top - e + (puff - .5) * .10) * smoothstep(-.005, .03, e);
-          vec3 cloud = mix(shade, mix(vec3(.97,.985,1.) * mix(1., .6, uDusk), warm, .3 + .5 * pow(s, 2.)), smoothstep(-.10, .13, puff - lit + (e / max(top, .01) - .55) * .22)); c = mix(c, mix(cloud, airColor(0., s), .42), body * .72 * mix(.35, 1., uClear)); }
-        c += vec3(1.,.86,.62) * (pow(s, 700.) * 1.1 + smoothstep(.99962, .99982, s) * 9.) * mix(.25, 1., uClear) * (1. - .55 * uDusk) * smoothstep(-.02, .01, e);
+          vec3 cloud = mix(shade, mix(vec3(.97,.985,1.) * mix(1., .6, uDusk), warm, .3 + .5 * pow(s, 2.)), smoothstep(-.10, .13, puff - lit + (e / max(top, .01) - .55) * .22)); c = mix(c, mix(cloud, airColor(0., s), .42), body * .72 * mix(.35, 1., uClear)); c = mix(clean_, c, dull); }
+        float ranges = smoothstep(95., 45., up_); if (ranges > 0. && rise < .22) { float e = rise; // mountains far away, each row paler than the one before it
+          vec2 ring = d.xz / max(length(d.xz), 1e-4), tw = vec2(-ring.y, ring.x); vec3 air_ = mix(c, airColor(.0, dot(d, uSunDir)), .55);
+          for (int i = 0; i < 3; i++) { float fi = float(i); vec2 q = ring * (2.3 + fi * 1.5) + fi * 17.3; float r1 = soft(q * 1.1), r2 = 1. - abs(soft(q * 3.1 + 5.) * 2. - 1.), r3 = 1. - abs(soft(q * 7.3 + 9.) * 2. - 1.), r4 = soft(q * 19.) * .6 + soft(q * 43.) * .4;
+            float much = smoothstep(.25, .80, r1), top = mix(.150, .012, fi * .5) * much * (.55 + .45 * r2) + (r3 * .018 + r4 * .009) * (.35 + .65 * much) - .060 - fi * .014, on = smoothstep(.0014, -.0014, e - top); if (on <= 0.) continue;
+            float down = top - e, az = atan(d.x, d.z), side = sign(dot(tw, uSunDir.xz)); vec2 m_ = vec2(az * (15. + fi * 6.) + soft(vec2(az * 9., e * 30.)) * 1.2, e * (34. + fi * 12.) + fi * 7.), o_ = vec2(.30 * side, -.22);
+            #define RIDGE(p) ((1. - abs(soft(p) * 2. - 1.)) * .55 + (1. - abs(soft((p) * 2.3 + 4.) * 2. - 1.)) * .29 + soft((p) * 5.9) * .16)
+            float rib = .5 + (RIDGE(m_) - RIDGE(m_ + o_)) * 1.25, face = clamp(.44 + (rib - .5) * 1.5, 0., 1.);
+            vec3 rock = mix(vec3(.17,.20,.32), vec3(.62,.44,.40), face); rock = mix(rock, mix(vec3(.45,.50,.68), vec3(1.0,.80,.66), face), smoothstep(.035, .085, e + (rib - .5) * .05) * .7);
+            rock = mix(vec3(dot(rock, vec3(.3,.5,.2))) * vec3(.9,.75,.55), rock, smoothstep(.4, .9, uClear));
+            c = mix(c, mix(rock, air_, clamp(.72 - fi * .15 + smoothstep(.0, .11, down) * .28, 0., 1.)), on * ranges); } }
+        c += vec3(1.,.86,.62) * (pow(s, 700.) * 1.1 + smoothstep(.99962, .99982, s) * 9.) * mix(.25, 1., uClear) * (1. - .55 * uDusk) * smoothstep(.04, .07, e);
         vec3 g = floor(d * 130.); float st = step(.9965, h3(g)) * smoothstep(.55, .1, length(fract(d * 130.) - .5));
         vec3 sp = mix(vec3(.004,.008,.024), vec3(.014,.012,.05), d.y * .5 + .5) + st * vec3(.8,.85,1.) * 1.3;
         c += st * smoothstep(.12, .5, e) * uDusk * vec3(.75,.8,1.);

@@ -1,4 +1,5 @@
 // The people of the bay. Knees and elbows bend, feet keep pace with the ground, and friends stop to talk.
+import { plan } from './plan.ts'
 import { Color, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Quaternion, Vector3 } from 'three'
 import { BENCHES } from './buildings.ts'
 import { clamp, coast, mix, rng, stand, toWorld } from './globe.ts'
@@ -132,7 +133,7 @@ export function makePeople() {
     Object.assign(w, { x: b.x + Math.cos(b.turn) * side + Math.sin(b.turn) * 0.02, z: b.z - Math.sin(b.turn) * side + Math.cos(b.turn) * 0.02, turn: b.turn, face: b.turn, state: 'sit', sit: 1 })
   })
   for (const [i, at] of MEET.entries()) {
-    const set = everyone.filter((w) => w.state === 'walk').slice(i, i + (i % 2 ? 3 : 2)), cz = Math.min(at.z, coast(at.x) - 11)
+    const set = everyone.filter((w) => w.state === 'walk').slice(i, i + (i % 2 ? 3 : 2)), cz = plan.kind === 'bay' ? Math.min(at.z, coast(at.x) - 11) : at.z
     for (let k = 0; k < 40; k++) { // a clear bit of ground, as near the meeting place as there is
       const x = at.x + Math.cos(k * 2.4) * k * 0.12, z = cz + Math.sin(k * 2.4) * k * 0.12, spots = set.map((_, n) => { const a = (n / set.length) * 6.283 + i; return { x: x + Math.cos(a) * 0.46, z: z + Math.sin(a) * 0.46 } })
       if (!spots.every((p) => solid.free(p.x, p.z, ROOM) && everyone.every((o) => set.includes(o) || Math.hypot(o.x - p.x, o.z - p.z) > 0.6))) continue

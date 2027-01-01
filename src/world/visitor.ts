@@ -1,10 +1,11 @@
 // Walking through the city yourself, at eye height: where you stand, where you look and what is within reach.
 import { Matrix4, Quaternion, Vector3, type PerspectiveCamera } from 'three'
-import { R, bed, clamp, coast, dirAt, fromWorld, smooth, toWorld } from './globe.ts'
+import { bed, clamp, dirAt, fromWorld, R, shore, smooth, toWorld, height } from './globe.ts'
 import type { Body } from './creatures.ts'
-import { floorAt, type Spot } from './layout.ts'
+import { deckAt, floorAt, type Spot } from './layout.ts'
 import { boards, mayStep } from './pier.ts'
 import type { Ride } from './rides.ts'
+import { plan } from './plan.ts'
 import { ease } from './reef.ts'
 import { obstacles } from './walk.ts'
 
@@ -54,11 +55,14 @@ export function makeVisitor(canvas: HTMLCanvasElement, hooks: Hooks) {
   /** In the water. `y` is how high your eyes are over the surface, `v*` how you are drifting, `air` what is left of your breath, `arms` where your arms are in their stroke. */
   const swim = { on: false, y: 0, vx: 0, vy: 0, vz: 0, air: 1, arms: 0, push: 0, long: 0 }
   /** How high your feet stand: on the sea floor while you wade. */
-  const footing = (x: number, z: number) => stage(x, z) ?? (coast(x) - z < 1 ? bed(x, z) : floorAt(x, z))
+  const footing = (x: number, z: number) => stage(x, z) ?? over(x, z) ?? (shore(x, z) < 1 ? bed(x, z) : plan.kind === 'river' ? Math.max(0, height(x, z)) : floorAt(x, z))
+  /** The deck of a long bridge, if you are up on it and not below. */
+  const over = (x: number, z: number) => { if (plan.kind !== 'river') return undefined; const d = deckAt(x, z); return d !== undefined && me.up + body.air > d - 0.5 ? d : undefined }
   /** The boards of a pier, if your feet are high enough to be on them and not underneath. */
   const stage = (x: number, z: number) => { const b = boards(x, z); return b !== undefined && me.up + body.air > b - 0.42 ? b : undefined }
   /** Takes a step on land or on a pier. */
   function walk(dx: number, dz: number) {
+    solid.at.low = plan.kind === 'river' && deckAt(me.x, me.z) !== undefined && over(me.x, me.z) === undefined
     const to = { x: me.x + dx, z: me.z + dz }, up = stage(me.x, me.z), b = boards(to.x, to.z)
     if (up === undefined && b === undefined) return solid.move(me, dx, dz, SLIM, 'sea')
     if (up === undefined && stage(to.x, to.z) === undefined) { // under the pier, if there is room for your head
@@ -115,6 +119,7 @@ export function makeVisitor(canvas: HTMLCanvasElement, hooks: Hooks) {
 
   /** One moment of swimming. You go where you look; Space takes you up and Shift takes you down. */
   function paddle(dt: number) {
+    solid.at.low = true
     const turn = (held.has('turnLeft') ? 1 : 0) - (held.has('turnRight') ? 1 : 0)
     if (turn) look(turn * dt * 2.1, 0)
     goal = null; leap = false

@@ -8,6 +8,7 @@ import { makeTown } from '../src/world/buildings.ts'
 import { coast } from '../src/world/globe.ts'
 import { pickHome } from '../src/world/home.ts'
 import { obstacles } from '../src/world/walk.ts'
+import { plan } from '../src/world/plan.ts'
 import * as L from '../src/world/layout.ts'
 import { makeParty } from '../src/world/party.ts'
 import { makePeople } from '../src/world/people.ts'
@@ -22,7 +23,7 @@ const gap = (a: L.Spot, b: L.Spot) => Math.hypot(a.x - b.x, a.z - b.z)
 test('every pier can be walked from the sand to the far end, and not through its ropes or boathouse', () => {
   for (let c = 0; c < L.CITIES; c++) {
     L.buildCity(c)
-    assert.ok(L.PIERS.length, `city ${c} has a pier`)
+    assert.equal(L.PIERS.length > 0, plan.sail, `city ${c} has a pier if there is water to sail on`)
     for (const p of L.PIERS) {
       const go = (from: number[], to: number[]) => mayStep({ x: p.x + from[0], z: p.z + from[1] }, { x: p.x + to[0], z: p.z + to[1] }, 0.2)
       let high = boards(p.x, p.z + FOOT - RAMP + 0.05)!

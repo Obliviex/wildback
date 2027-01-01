@@ -1,6 +1,6 @@
 // The happy moment when something is put right: round white puffs hide the change, scatter and shrink, and a heart pops up.
 import { ExtrudeGeometry, Group, InstancedMesh, Matrix4, Quaternion, Shape as Outline, SphereGeometry, Vector3 } from 'three'
-import { R, clamp } from './globe.ts'
+import { clamp, R } from './globe.ts'
 import { material } from './heal.ts'
 import { Shape } from './shape.ts'
 

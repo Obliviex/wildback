@@ -1,5 +1,7 @@
 // What lies in the sea upside down. Every point is turned over through the curved waterline itself,
 // so a reflection meets the thing it belongs to everywhere, and the sea can look it up at the same spot on the screen.
+import { plan } from './plan.ts'
+import { beachAt } from './layout.ts'
 import { Color, HalfFloatType, Vector3, WebGLRenderTarget, type InstancedMesh, type Light, type Material, type Mesh, type Object3D, type PerspectiveCamera, type Scene, type WebGLRenderer } from 'three'
 import { clamp, coast, toWorld } from './globe.ts'
 import { inView, uniforms } from './heal.ts'
@@ -29,17 +31,19 @@ export function makeMirror(renderer: WebGLRenderer) {
     },
     /** Whether any open water is in the picture. */
     worth() {
+      if (!plan.wet) return false
+      if (plan.kind !== 'bay') { for (let i = 0; i < 24; i++) for (const out of [2, 12]) { const p = beachAt(i / 24, -out)!; if (inView(toWorld(p.x, p.z, 0, v), -6)) return true } return false }
       for (let x = -96; x <= 96; x += 24) for (const out of [3, 16, 44]) if (inView(toWorld(x, coast(x) + out, 0, v), -8)) return true
       return false
     },
     draw(scene: Scene, camera: PerspectiveCamera, w: number, h: number) {
       const k = clamp(600 / w, 0.25, 0.5)
-      to.setSize(Math.round(w * k), Math.round(h * k))
+      to.setSize(Math.round(w * k), Math.round(h * k)); uniforms.uHazePx.value.set(to.width, to.height)
       const mask = camera.layers.mask, reach = camera.far, alpha = renderer.getClearAlpha(); renderer.getClearColor(was)
       camera.layers.set(LAYER); uniforms.uFlip.value = 1
       camera.far = 230; camera.updateProjectionMatrix() // or the far side of the planet shows through
       renderer.setClearColor(none, 0); renderer.setRenderTarget(to); renderer.render(scene, camera); renderer.setRenderTarget(null)
-      renderer.setClearColor(was, alpha); camera.layers.mask = mask; uniforms.uFlip.value = 0; camera.far = reach; camera.updateProjectionMatrix()
+      renderer.setClearColor(was, alpha); camera.layers.mask = mask; uniforms.uFlip.value = 0; uniforms.uHazePx.value.copy(uniforms.uPx.value); camera.far = reach; camera.updateProjectionMatrix()
     },
     dispose() { to.dispose(); uniforms.uMirror.value = null },
   }

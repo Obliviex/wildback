@@ -1,7 +1,7 @@
 // One small picture of the town says how healed each spot is. The ground, walls, water, plants and people all read it,
 // so clearing a piece of junk only has to paint a soft dot and the rest grows from there.
-import { Color, DataTexture, Frustum, InstancedMesh, LinearFilter, Matrix4, MeshDepthMaterial, MeshLambertMaterial, Quaternion, RedFormat, RepeatWrapping, ShaderChunk, Sphere, UnsignedByteType, Vector2, Vector3, Vector4, type Material, type PerspectiveCamera, type MeshLambertMaterialParameters, type Texture } from 'three'
-import { PATCH, R, clamp, fromWorld, smooth } from './globe.ts'
+import { Color, DataTexture, Frustum, InstancedMesh, LinearFilter, Matrix3, Matrix4, MeshDepthMaterial, MeshLambertMaterial, Quaternion, RedFormat, RepeatWrapping, ShaderChunk, Sphere, UnsignedByteType, Vector2, Vector3, Vector4, type Material, type PerspectiveCamera, type MeshLambertMaterialParameters, type Texture } from 'three'
+import { clamp, fromWorld, PATCH, R, smooth } from './globe.ts'
 import { BEAST } from './beast.ts'
 import { GIFT, JUNK, PIECES } from './layout.ts'
 
@@ -36,7 +36,7 @@ export const uniforms = {
   /** Shine, bumps and light through leaves: 1 for all of it, 0 to save work. */
   uFine: { value: 1 },
   /** How big the picture is, in dots. */
-  uPx: { value: new Vector2(1, 1) },
+  uPx: { value: new Vector2(1, 1) }, uHazePx: { value: new Vector2(1, 1) },
   uWind: { value: 1 },
   /** How far from the eye plants keep clear, as a share of the usual. Smaller when you are on foot. */
   uLens: { value: 1 },
@@ -45,6 +45,10 @@ export const uniforms = {
   uPulseSize: { value: 0 },
   uHaze: { value: new Color() },
   uHazeAmount: { value: 0.01 },
+  /** The haze on the side of the sun, how deep the colours are, and how to get from a dot on the screen to the way it looks. */
+  uHazeSun: { value: new Color() }, uRich: { value: 0 }, uWay: { value: new Matrix3() },
+  /** The evening sky, all the way round. */
+  uSky: { value: null as Texture | null },
   uPaint: { value: null as Texture | null }, // ground colours, and how grassy each spot is
   uLay: { value: null as Texture | null }, // ground height
   uWide: { value: null as Texture | null }, // which parts of the rest of the planet have healed
@@ -52,6 +56,8 @@ export const uniforms = {
   uGrain: { value: grain() }, // chance, worked out ahead of time
   uLawn: { value: new Vector4(0, 0, 30, 1) }, // middle x, z, reach, how tall
 }
+/** The same sun, under the name the haze knows it by. */
+Object.assign(uniforms, { uHazeTo: uniforms.uSunDir })
 export const healed = uniforms.uHeal.value as DataTexture
 export const untouched = map()
 
@@ -128,6 +134,12 @@ const cell = (x: number, z: number) => clamp(Math.floor(((z + PATCH) / (2 * PATC
 export function thin(mesh: InstancedMesh, all: Matrix4[], keep: Thin['keep'], reach = Infinity, from = 0, sharp = from > 0) {
   const at = all.map((m) => new Vector3().setFromMatrixPosition(m))
   thins.push({ mesh, all, at, keep, reach, from, sharp, alive: all.map((_, i) => i), cells: at.map((p) => cell(...fromWorld(p))), colors: mesh.instanceColor ? (mesh.instanceColor.array as Float32Array).slice() : null, starts: (mesh.geometry.attributes.aStart?.array as Float32Array | undefined)?.slice() ?? null })
+}
+/** Gives every one of them a new colour, also those that are not being drawn just now. */
+export function recolor(mesh: InstancedMesh, paint: (i: number, out: Float32Array) => void) {
+  const t = thins.find((o) => o.mesh === mesh); if (!t?.colors) return
+  for (let i = 0; i < t.all.length; i++) paint(i, t.colors)
+  stale = true
 }
 let everything = false
 /** While comparing before and after, both halves need their own things, so nothing is left out. */
@@ -207,21 +219,28 @@ float pulseAt(vec2 q){ float d = distance(q, uPulse.xy) - uPulse.z; return exp(-
 /** The same soft noise with its four corners read from a table in one go. Nearly every surface is painted with it, many times over. */
 export const QUICK = GLSL.replace(/float soft\(vec2 p\)\{.*\}\n/, 'uniform sampler2D uGrain; float soft(vec2 p){ vec2 i = floor(p), f = p - i; f = f * f * (3. - 2. * f); vec4 v = texelFetch(uGrain, ivec2(i) & 255, 0); return mix(mix(v.x, v.y, f.x), mix(v.z, v.w, f.x), f.y); }\n')
 export const HAZE_GLSL = /* glsl */ `
-uniform vec3 uHaze; uniform float uHazeAmount;
+uniform vec3 uHaze, uHazeSun; uniform float uHazeAmount, uRich; uniform mat3 uWay; uniform vec2 uHazePx; uniform vec3 uHazeTo;
 // Soft, sun-faded light: colours calm down a little, deep shade takes on the colour of the sky, and far things sink into the haze layer by layer.
 vec3 hazed(vec3 c, float d){
-  float l = dot(c, vec3(.2126, .7152, .0722)); c = mix(vec3(l), c, .84); c += uHaze * vec3(.022, .024, .042) * (1. - smoothstep(0., .22, l));
-  return mix(c, uHaze, (1. - exp(-pow(d * uHazeAmount, 1.35))) * .93); }`
+  float l = dot(c, vec3(.2126, .7152, .0722)); c = mix(vec3(l), c, mix(.84, 1.04, uRich)); c += uHaze * vec3(.022, .024, .042) * (1. - smoothstep(0., .22, l)) * (1. - .7 * uRich);
+  vec3 way = uWay * vec3(gl_FragCoord.xy / uHazePx * 2. - 1., 1.); float into = max(dot(way, uHazeTo) / length(way), 0.);
+  return mix(c, mix(uHaze, uHazeSun, into * into * into), (1. - exp(-pow(d * uHazeAmount, 1.35))) * .93); }`
 
 /** The colour of the sky in any direction. The sky itself, the sea and everything that shines all use it, so they always agree. */
 export const SKY_GLSL = /* glsl */ `
 uniform float uClear, uDusk;
 vec3 airColor(float e, float s){
-  vec3 lo = mix(vec3(.44,.30,.19), vec3(.70,.88,.88), uClear), mid = mix(vec3(.36,.27,.20), vec3(.285,.635,.845), uClear), hi = mix(vec3(.19,.15,.13), vec3(.085,.375,.735), uClear);
+  vec3 lo = mix(vec3(.44,.30,.19), mix(vec3(.50,.47,.56), vec3(.98,.66,.38), smoothstep(-.3, .95, s)), uClear), mid = mix(vec3(.36,.27,.20), mix(vec3(.27,.36,.58), vec3(.62,.52,.52), smoothstep(.1, 1., s)), uClear), hi = mix(vec3(.19,.15,.13), vec3(.10,.20,.46), uClear);
   float half_ = 1. - abs(uClear * 2. - 1.); lo = mix(lo, vec3(.88,.66,.38), half_ * .75); mid = mix(mid, vec3(.55,.62,.62), half_ * .7);
   lo = mix(lo, vec3(.92,.42,.24), uDusk); mid = mix(mid, vec3(.36,.17,.33), uDusk); hi = mix(hi, vec3(.035,.045,.16), uDusk);
   vec3 c = mix(lo, mid, smoothstep(-.10, .17, e)); c = mix(c, hi, smoothstep(.17, .9, e));
   s = max(s, 0.); return c + vec3(1.,.76,.44) * (pow(s, 5.) * .15 + pow(s, 40.) * .22) * mix(.6, 1., uClear); }
+`
+/** The evening sky as it was painted: `e` up from the horizon, `d` the way you look, and `lod` how blurred. Before the air is clean it is brown and plain. */
+export const DUSK_GLSL = /* glsl */ `
+uniform sampler2D uSky;
+vec3 skyMap(vec3 d, float e, float lod){ return textureLod(uSky, vec2(atan(d.x, -d.z) / 6.283185 + .5, sqrt(asin(clamp(e, 0., 1.)) / 1.570796)), lod).rgb; }
+vec3 skyAt(vec3 d, float e, float s, float lod){ float k = smoothstep(.45, .95, uClear) * (1. - .85 * uDusk); vec3 c = airColor(e, s); return k > 0. ? mix(c, skyMap(d, e, lod), k) : c; }
 `
 
 /** Light under water. Far things melt into a glowing blue, brighter towards the sun; sunlight dances on whatever faces up. */
@@ -498,7 +517,7 @@ function patch(m: Material, k: Kind) {
         if (uFine > .5 && uFlip < .5) { float vd = length(vViewPosition); vec3 VV = vViewPosition / max(vd, 1e-4);
           ${k.grows === 'plant' || k.lawn ? (k.bark ? '' : `
           { // leaves and blades let the sun through: they glow when they stand between you and it
-            float through = pow(max(dot(-VV, sunL), 0.), 3.) * ${k.leaves && !k.fine ? '.55' : '1.'}; reflectedLight.directDiffuse += fullSun * vec3(1.15, 1.25, .42) * through * (.22 + .78 * sunny) * 1.15; reflectedLight.indirectDiffuse *= 1. + .10 * sunny; }`) : `
+            float through = pow(max(dot(-VV, sunL), 0.), mix(3., 1.7, uRich)) * (1. + .5 * uRich) * ${k.leaves && !k.fine ? '.55' : '1.'}; reflectedLight.directDiffuse += fullSun * vec3(1.15, 1.25, .42) * through * (.22 + .78 * sunny) * 1.15; reflectedLight.indirectDiffuse *= 1. + .10 * sunny; }`) : `
           float fw3 = length(fwidth(vAt)), seenB = smoothstep(.16, .02, fw3) * smoothstep(.0006, .0045, fw3); vec3 nn = normalize(normal);
           ${k.limbs || k.cloud || k.reef || k.own === 'hand' || k.own === 'fur' ? '' : `
           if (seenB > 0.) { // the painted detail is also height: dark is low, so its slopes catch the sun or turn away from it

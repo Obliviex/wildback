@@ -16,7 +16,7 @@ import * as layout from './world/layout.ts'
 import { streamX } from './world/globe.ts'
 import { launch, startWindows, toUrl, tuckAll } from './windows.ts'
 import { CITIES, PIECES, WORLD, buildCity, cityName } from './world/layout.ts'
-import { RETURNS } from './world/creatures.ts'
+import { livesHere, RETURNS } from './world/creatures.ts'
 import { makeHouse } from './house.ts'
 import { makePost } from './postcard.ts'
 import { createWorld, type Mode } from './world/world.ts'
@@ -244,7 +244,7 @@ function count() {
     if (id === null) break
     data.bay.cleared.push(id)
     data.bay.at = world.place
-    const back = RETURNS.find((r) => r.at === data.bay.cleared.length)
+    const back = RETURNS.find((r) => r.at === data.bay.cleared.length && livesHere(r.kind))
     if (back) cameHome.push(back.name)
   }
   world.minute = (data.bay.ms % MINUTE) / MINUTE
@@ -255,13 +255,13 @@ function stop(done = false) {
   if (t.phase === 'break') {
     data.timer = idle(); summary = null
     sound.grow(); world.home()
-    if (done) notify('Break’s over', 'The bay is ready when you are.')
+    if (done) notify('Break’s over', `${cityName(data.planet.healed)} is ready when you are.`)
   } else {
     const ms = t.credited, pieces = data.bay.cleared.length - piecesAtStart
     data.timer = idle()
     if (ms >= 1000) { data.sessions.unshift({ at: Date.now(), task: t.task, ms, done, pieces }); data.sessions.length = Math.min(data.sessions.length, 500) }
     summary = ms >= MINUTE ? { ms, pieces, done, home: cameHome } : null
-    if (done) { sound.finish(); world.celebrate(data.bay.cleared.length >= PIECES && pieces > 0); tuckAll(true); notify('Focus finished', `${duration(ms)} done. Come and see the bay.`) } else { sound.pause(); world.home() }
+    if (done) { sound.finish(); world.celebrate(data.bay.cleared.length >= PIECES && pieces > 0); tuckAll(true); notify('Focus finished', `${duration(ms)} done. Come and see ${cityName(data.planet.healed)}.`) } else { sound.pause(); world.home() }
   }
   save(data); draw()
 }
@@ -348,7 +348,7 @@ function openJournal() {
     h('div', { class: 'meter', role: 'img', 'aria-label': `${all} of ${WORLD} pieces cleared` }, h('i', { style: `width:${Math.max(all ? 1.5 : 0, (all / WORLD) * 100)}%` })),
     h('p', { class: 'whole' }, `${data.planet.healed + (whole() ? 1 : 0)} of ${CITIES} cities healed. ${all.toLocaleString('en')} of ${WORLD.toLocaleString('en')} pieces, one a minute, so about ${Math.ceil((WORLD - all) / 60)} hours to go.`),
     h('h3', {}, 'Who has come home'),
-    h('div', { class: 'animals' }, ...RETURNS.map((r) => h('span', { class: n >= r.at ? 'here' : '' }, n >= r.at ? svg(Check) : null, n >= r.at ? r.name : `At ${r.at} pieces`))),
+    h('div', { class: 'animals' }, ...RETURNS.filter((r) => livesHere(r.kind)).map((r) => h('span', { class: n >= r.at ? 'here' : '' }, n >= r.at ? svg(Check) : null, n >= r.at ? r.name : `At ${r.at} pieces`))),
     h('button', { type: 'button', class: 'plain wide', onclick: () => { shut(); setTimeout(() => void photos.openBook(), 200) } }, svg(photos.icon), 'Open your wildlife book'),
     h('h3', {}, 'Postcards'), mail,
     h('h3', {}, 'Sessions'),
@@ -422,7 +422,7 @@ function openPads() {
       window.desktop ? h('label', { class: 'auto' }, 'Open when I press Start', h('input', { type: 'checkbox', role: 'switch', checked: data.pad === p.id, onchange: (e: Event) => { data.pad = (e.target as HTMLInputElement).checked ? p.id : ''; sound.click(); fresh() } })) : null)
   }
   const show = () => list.replaceChildren(...data.pads.map(one), h('button', { class: 'plain wide', onclick: () => { data.pads.push({ id: crypto.randomUUID(), name: 'New pad', color: colors[data.pads.length % 6], sites: [], apps: [] }); fresh(); const all = list.querySelectorAll<HTMLInputElement>('.padname'); all[all.length - 1].select() } }, svg(Plus), 'New launch pad'))
-  const { shut } = panel('Launch pads', h('p', { class: 'lead' }, 'Open a pad’s websites over the bay now, or have one pad open by itself each time you press Start.'), window.desktop ? null : h('p', { class: 'lead' }, 'Floating windows only work in the Mac app.'), list)
+  const { shut } = panel('Launch pads', h('p', { class: 'lead' }, 'Open a pad’s websites over the city now, or have one pad open by itself each time you press Start.'), window.desktop ? null : h('p', { class: 'lead' }, 'Floating windows only work in the Mac app.'), list)
   show()
 }
 function compare() {

@@ -7,7 +7,7 @@ import type { Planted } from './world/garden.ts'
 import type { Species } from './world/creatures.ts'
 import { CITIES, PIECES, buildCity, nextPiece } from './world/layout.ts'
 /** Raise this when a change to the cities or to where litter lies gives the bits other numbers: what was picked up is then forgotten, but still counted. */
-export const LITTER = 1
+export const LITTER = 2
 
 export type Session = { at: number; task: string; ms: number; done: boolean; pieces: number }
 export type Pad = { id: string; name: string; color: string; sites: { name: string; url: string }[]; apps: { name: string; path: string }[] }

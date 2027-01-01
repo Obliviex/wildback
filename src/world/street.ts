@@ -1,9 +1,9 @@
 // Everyday things along the streets: lamps, telephone wires, stone walls, fences, cafe tables, bicycles, pots and boats on the sand.
 import { Group, Matrix4, Mesh, Vector3 } from 'three'
-import { coast, height, rng, stand, streamX } from './globe.ts'
+import { brook, height, rng, shore, stand } from './globe.ts'
 import { BEDS } from './buildings.ts'
 import { material } from './heal.ts'
-import { BINS, GIFT, HOUSES, LIGHTHOUSE, OBSTACLES, PLAZA, ROADS, blocked, nearPier, roadDistance } from './layout.ts'
+import { BINS, GIFT, HOUSES, LIGHTHOUSE, OBSTACLES, PLAZA, ROADS, blocked, nearPier, roadDistance, beachAt, promenade } from './layout.ts'
 import { plan } from './plan.ts'
 import { Shape, type V3 } from './shape.ts'
 
@@ -14,7 +14,7 @@ export function makeStreets() {
   const group = new Group(), big = new Shape(true), fine = new Shape(true), rand = rng(515), stone = ['#c9b49a', '#bda58b', '#d6c3a8']
   const at = (x: number, z: number, turn: number, lift = 0) => { stand(x, z, height(x, z) + lift, turn, 1, 1, 1, big.base); fine.base.copy(big.base); big.seed = fine.seed = Math.floor(rand() * 40) * 1.7 }
   const solid = (x: number, z: number, r: number) => OBSTACLES.push({ x, z, r })
-  const free = (x: number, z: number, r: number) => !blocked(x, z, r - 0.4) && !OBSTACLES.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + r) && Math.abs(x - streamX(z)) > 3 + r && Math.hypot(x - GIFT.x, z - GIFT.z) > 4.5
+  const free = (x: number, z: number, r: number) => !blocked(x, z, r - 0.4) && !OBSTACLES.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + r) && brook(x, z) > 3 + r && Math.hypot(x - GIFT.x, z - GIFT.z) > 4.5
   const pick = <T,>(a: readonly T[]) => a[Math.floor(rand() * a.length) % a.length]
 
   // ---- Small things, each drawn around the spot it stands on ----
@@ -61,9 +61,8 @@ export function makeStreets() {
   }
 
   // ---- Lanterns along the promenade, in the gaps between the benches ----
-  for (let x = -70; x < 64; x += 8) {
-    const z = coast(x) - 10.3
-    if (Math.round(x / 8) % 2 || Math.abs(x - streamX(z)) < 5 || Math.hypot(x - GIFT.x, z - GIFT.z) < 4.5) continue
+  for (const { x, z, odd } of promenade()) {
+    if (odd || (plan.kind !== 'bay' && (roadDistance(x, z) < 1.7 || !free(x, z, 0.3))) || brook(x, z) < 5 || Math.hypot(x - GIFT.x, z - GIFT.z) < 4.5) continue
     at(x, z, 0); lamp(); solid(x, z, 0.2)
   }
 
@@ -76,7 +75,7 @@ export function makeStreets() {
       for (let s = 0.7; s < len; s += 1.4) for (const side of [1, -1]) {
         const x = a.x + dx * s - dz * side * 1.95, z = a.z + dz * s + dx * side * 1.95
         if (side === 1) { since += 1.4; light += 1.4 }
-        if (coast(x) - z < 9.6 || Math.hypot(x, z) > 90 || Math.hypot(x - PLAZA.x, z - PLAZA.z) < PLAZA.r + 0.9 || roadDistance(x, z) < 1.8 || !free(x, z, 0.35)) { if (side === wallSide) run = 0; continue }
+        if (shore(x, z) < plan.edge - 2.9 || Math.hypot(x, z) > 90 || Math.hypot(x - PLAZA.x, z - PLAZA.z) < PLAZA.r + 0.9 || roadDistance(x, z) < 1.8 || !free(x, z, 0.35)) { if (side === wallSide) run = 0; continue }
         const old = Math.hypot(x - PLAZA.x, z - PLAZA.z) < 52
         if (n && since > 11.5 && side === (n % 2 ? 1 : -1)) { // telephone poles, with the wires hung between them
           at(x, z, face, -0.2)
@@ -119,8 +118,10 @@ export function makeStreets() {
 
   // ---- Fishing boats pulled up on the sand, with nets and pots ----
   for (let i = 0, n = 0; i < 80 && n < 5; i++) {
-    const x = -62 + rand() * 124, z = coast(x) - 3.4 - rand() * 2.4
-    if (nearPier(x, 4.5) || Math.abs(x - streamX(z)) < 8 || Math.abs(x - GIFT.x) < 7 || Math.hypot(x - LIGHTHOUSE.x, z - LIGHTHOUSE.z) < 12 || !free(x, z, 1.6)) continue
+    const spot = plan.kind === 'oasis' ? null : beachAt(rand(), plan.kind === 'bay' ? 3.4 + rand() * 2.4 : 1.6 + plan.beach * 0.3 * rand(), -62, 62)
+    if (!spot) break
+    const { x, z } = spot
+    if (nearPier(x, 4.5) || brook(x, z) < 8 || Math.abs(x - GIFT.x) < 7 || Math.hypot(x - LIGHTHOUSE.x, z - LIGHTHOUSE.z) < 12 || !free(x, z, 1.6)) continue
     at(x, z, rand() * 6.3, 0.02); boat(pick(['#4f7f8c', '#a5523f', '#c9a352', '#5f7a55'])); solid(x, z, 1.1); n++
   }
   // ---- More trash cans, so there is always one a short walk away ----
@@ -128,7 +129,7 @@ export function makeStreets() {
     const a = road[i - 1], b = road[i], len = Math.hypot(b.x - a.x, b.z - a.z), dx = (b.x - a.x) / len, dz = (b.z - a.z) / len
     for (let s = 0.4; s < len; s += 0.8) for (const side of [1, -1]) {
       const x = a.x + dx * s - dz * side * 1.95, z = a.z + dz * s + dx * side * 1.95
-      if (coast(x) - z < 9.2 || Math.hypot(x, z) > 90 || Math.hypot(x - PLAZA.x, z - PLAZA.z) < 4.6 || BINS.some((o) => Math.hypot(o.x - x, o.z - z) < 20) || roadDistance(x, z) < 1.7 || !free(x, z, 0.5)) continue
+      if (shore(x, z) < plan.edge - 3.3 || Math.hypot(x, z) > 90 || Math.hypot(x - PLAZA.x, z - PLAZA.z) < 4.6 || BINS.some((o) => Math.hypot(o.x - x, o.z - z) < 20) || roadDistance(x, z) < 1.7 || !free(x, z, 0.5)) continue
       at(x, z, Math.atan2(-dz, dx) + (side > 0 ? Math.PI : 0)); bins(); solid(x, z, 0.5); BINS.push({ x, z, base: big.base.clone() })
     }
   }

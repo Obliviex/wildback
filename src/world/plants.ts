@@ -1,13 +1,13 @@
 // Everything that grows: where the trees, bushes, reeds, flowers and long grass stand. trees.ts holds how trees are shaped.
 import { BufferAttribute, BufferGeometry, Color, DoubleSide, Group, IcosahedronGeometry, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, Vector3 } from 'three'
-import { coast, height, noise, rng, stand, streamX } from './globe.ts'
+import { brook, coast, height, noise, rng, shore, stand, streamX, smooth } from './globe.ts'
 import { groundColor } from './ground.ts'
 import { material, shadowMaterial, thin } from './heal.ts'
-import { blocked, FACTORY, GIFT, OBSTACLES, PLAZA, roadDistance } from './layout.ts'
+import { BRIDGES, blocked, FACTORY, GIFT, OBSTACLES, PLAZA, roadDistance, beachAt, nearPier } from './layout.ts'
 import { plan } from './plan.ts'
-import { BEDS } from './buildings.ts'
+import { BEDS, BENCHES } from './buildings.ts'
 import { Shape } from './shape.ts'
-import { almond, core, cypress, leaves, oak, palm, pine, wood, type Clump, type Grown } from './trees.ts'
+import { almond, core, cypress, leaves, oak, palm, pine, wood, type Clump, type Grown, willow } from './trees.ts'
 
 /** Broad flat blades in a clump; tall ones carry a loose diamond of seed. */
 function reeds(n: number, h: number, w: number, spread: number, low: string, high: string, seed: number, heads?: string) {
@@ -102,7 +102,7 @@ export function makePlants() {
     thin(mesh, list.map((p) => p.m), (h, i) => h > list[i].start, reach, from, sharp)
   }
   const bloom = plan.grove.bloom.map((c) => '#' + new Color(c).lerp(new Color('#b9a892'), 0.16).getHexString())
-  const PINE = ['#36493a', '#6d7a45'], OAK = ['#3e4f38', '#7f8a48'], CYPRESS = ['#2f4438', '#566b41'], BARK = '#a3979a'
+  const PINE = ['#3a5136', '#8b9a4a'], OAK = ['#45592f', '#a6b04c'], WILLOW = ['#56692f', '#c3c258'], CYPRESS = ['#2f4438', '#566b41'], BARK = '#a3979a'
   // two or three different trees of every kind
   type Model = { middle: BufferGeometry; leaf?: BufferGeometry; /** Smaller leaves that fill the gaps when you stand close. */ sprigs?: BufferGeometry; wood: BufferGeometry; /** A plainer copy for when it is far off. */ far?: { middle: BufferGeometry; wood: BufferGeometry } }
   const grown = (g: Grown, n: number, leaf: Parameters<typeof leaves>[2], [low, high]: string[], bark: string, seed: number): Model => ({ middle: core(g.clumps, low, high, seed), leaf: leaves(g.clumps, n, leaf, low, high, seed), sprigs: leaves(g.clumps, Math.round(n * 1.5), { ...leaf, long: leaf.long * 0.62, wide: leaf.wide * 0.7, out: Math.min(1, leaf.out + 0.18) }, low, high, seed + 50), wood: wood(g.limbs, bark, seed), far: { middle: core(g.clumps, low, high, seed, 1.02, 1), wood: wood(g.limbs, bark, seed, 0, true) } })
@@ -112,25 +112,39 @@ export function makePlants() {
     pine: [4, 5, 6].map((n) => grown(pine(n), 1350, { long: 0.36, wide: 0.055, out: 0.42, lift: 0.3 }, PINE, '#ab9b98', n)),
     cypress: [7, 8].map((n) => grown(cypress(n), 1100, { long: 0.42, wide: 0.05, out: 0.22, lift: 1.3 }, CYPRESS, '#93857f', n)),
     blossom: [9, 10].map((n) => grown(almond(n), 1000, { long: 0.2, wide: 0.075, out: 0.4, bloom: [9, '#8f9a56'] }, bloom, '#87767c', n)),
+    willow: [1, 2].map((n) => grown(willow(n), 2100, { long: 0.62, wide: 0.036, out: 0.16, droop: 1.9 }, WILLOW, BARK, n + 20)),
     palm: palms.map((p): Model => ({ middle: p.fronds, wood: p.trunk })),
   }
   type Kind = keyof typeof kinds
-  const puts: Record<Kind, Put[]> = { oak: [], pine: [], cypress: [], blossom: [], palm: [] }, bushes: Put[] = [], litter: Put[] = [], ivy: Put[] = [], petals: Put[] = [], grass: Put[] = []
+  const puts: Record<Kind, Put[]> = { oak: [], pine: [], cypress: [], blossom: [], willow: [], palm: [] }, bushes: Put[] = [], litter: Put[] = [], ivy: Put[] = [], petals: Put[] = [], grass: Put[] = []
   const g = plan.grove, rand = rng(23), petal = ['#5666c4', '#6a7bd0', '#f3ead6', '#5666c4', '#7a70c4', '#ead183'].map((c) => new Color(c)), green = () => new Color().setHSL(0.17 + rand() * 0.12, 0.3, 0.84 + rand() * 0.12)
 
-  for (const p of [[-46, 5], [-36, 3], [-28, 5], [-10, 5.5], [14, 6], [22, 7], [30, 9], [38, 12], [-40, 8], [2, 8], [-54, 9], [-64, 14], [-73, 20], [46, 12], [54, 13], [62, 17], [68, 20]]) {
+  if (plan.kind === 'bay') for (const p of [[-46, 5], [-36, 3], [-28, 5], [-10, 5.5], [14, 6], [22, 7], [30, 9], [38, 12], [-40, 8], [2, 8], [-54, 9], [-64, 14], [-73, 20], [46, 12], [54, 13], [62, 17], [68, 20]]) {
     const z = plan.city ? coast(p[0]) - 7 - (p[1] % 3) * 0.8 : Math.min(p[1], coast(p[0]) - 7)
     if (plan.city && (Math.abs(p[0] - GIFT.x) < 4 || Math.abs(p[0] - streamX(z)) < 5 || blocked(p[0], z, 1) || roadDistance(p[0], z) < 2.2 || Math.hypot(p[0], z) > 104)) continue
     puts.palm.push({ m: stand(p[0], z, height(p[0], z), rand() * 6, 0.85 + rand() * 0.4), start: 0.25 + rand() * 0.3 }); TREES.push({ x: p[0], z, r: 1.4 })
   }
+  if (plan.kind === 'lake' || plan.kind === 'river') for (let i = 0, n = 0; i < 2500 && n < 30; i++) { // willows lean over the banks
+    const p = beachAt(rand(), 1.6 + rand() * 2.6)!
+    if (Math.hypot(p.x - GIFT.x, p.z - GIFT.z) < 5 || nearPier(p.x, 4.5) || blocked(p.x, p.z, 1) || roadDistance(p.x, p.z) < 2.6 || brook(p.x, p.z) < 4.5 || BRIDGES.some((b) => b.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 5)) || BENCHES.some((o) => Math.hypot(o.x - p.x, o.z - p.z) < 2.2) || OBSTACLES.some((o) => Math.hypot(o.x - p.x, o.z - p.z) < o.r + 0.8) || TREES.some((t) => Math.hypot(t.x - p.x, t.z - p.z) < 9)) continue
+    puts.willow.push({ m: stand(p.x, p.z, height(p.x, p.z), rand() * 6, 0.85 + rand() * 0.4), start: 0.2 + rand() * 0.35, tint: green() }); TREES.push({ x: p.x, z: p.z, r: 1.5 }); n++
+  }
+  if (plan.kind === 'island' || plan.kind === 'oasis') for (let i = 0, n = 0, want = plan.kind === 'oasis' ? 64 : 46; i < 3000 && n < want; i++) { // palms all the way round the water
+    const p = beachAt(rand(), plan.beach * 0.6 + rand() * (plan.kind === 'oasis' ? 16 : 5))!
+    if (Math.hypot(p.x - GIFT.x, p.z - GIFT.z) < 4.5 || Math.hypot(p.x - PLAZA.x, p.z - PLAZA.z) < 8 || blocked(p.x, p.z, 1) || nearPier(p.x, 3) || roadDistance(p.x, p.z) < 2 || BENCHES.some((o) => Math.hypot(o.x - p.x, o.z - p.z) < 1.8) || OBSTACLES.some((o) => Math.hypot(o.x - p.x, o.z - p.z) < o.r + 0.7) || TREES.some((t) => Math.hypot(t.x - p.x, t.z - p.z) < 2.8)) continue
+    puts.palm.push({ m: stand(p.x, p.z, height(p.x, p.z), rand() * 6, 0.8 + rand() * 0.5), start: 0.25 + rand() * 0.3 }); TREES.push({ x: p.x, z: p.z, r: 1.4 }); n++
+  }
   puts.blossom.push({ m: stand(GIFT.x, GIFT.z, height(GIFT.x, GIFT.z), 1, 1.05), start: 0.6 }); TREES.push({ ...GIFT, r: 1.6 })
-  for (let i = 0; i < 60000 && TREES.length < 640; i++) {
-    const q = 124 * Math.sqrt(rand()), a = rand() * 6.283, x = q * Math.cos(a), z = q * Math.sin(a), d = coast(x) - z, h = height(x, z)
-    if (d < 11 || h < 0.8 || roadDistance(x, z) < 2.9 || blocked(x, z, 1.35) || Math.abs(x - streamX(z)) < 3.4 || Math.hypot(x - PLAZA.x, z - PLAZA.z) < 8.5) continue
-    const wild = d > plan.hillFrom + 8, gap = wild ? 3.3 : 4.2
+  const many = { bay: 640, lake: 680, river: 640, island: 420, valley: 680, hill: 560, woods: 800, oasis: 190 }[plan.kind]
+  for (let i = 0; i < 60000 && TREES.length < many; i++) {
+    const q = 124 * Math.sqrt(rand()), a = rand() * 6.283, x = q * Math.cos(a), z = q * Math.sin(a), d = shore(x, z), h = height(x, z)
+    if (d < plan.edge - 1.5 || h < 0.8 || roadDistance(x, z) < 2.9 || blocked(x, z, 1.35) || brook(x, z) < 3.4 || Math.hypot(x - PLAZA.x, z - PLAZA.z) < 8.5) continue
+    const wild = plan.kind === 'bay' ? d > plan.hillFrom + 8 : plan.kind === 'valley' ? Math.abs(x - streamX(z)) > 50 : Math.hypot(x, z) > plan.wild, gap = wild ? 3.3 : 4.2
+    if (plan.kind === 'oasis' && rand() < smooth(16, 40, d)) continue // nothing but sand further out
     if (!wild && noise(x * 0.1 + plan.shift, 9, z * 0.1) < 0.36) continue
     if (OBSTACLES.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + 0.7) || TREES.some((t) => Math.hypot(t.x - x, t.z - z) < gap) || Math.hypot(x - FACTORY.x, z - FACTORY.z) < 11) continue
-    const v = rand(), kind: Kind = wild ? (v < 0.42 + (0.34 - g.oak) * 0.47 ? 'pine' : v < 0.85 + (0.2 - g.cypress) * 0.6 ? 'oak' : 'cypress') : v < g.oak ? 'oak' : v < g.oak + g.blossom ? 'blossom' : v < g.oak + g.blossom + g.cypress ? 'cypress' : 'pine'
+    const v = rand(); let kind: Kind = wild ? (v < 0.42 + (0.34 - g.oak) * 0.47 ? 'pine' : v < 0.85 + (0.2 - g.cypress) * 0.6 ? 'oak' : 'cypress') : v < g.oak ? 'oak' : v < g.oak + g.blossom ? 'blossom' : v < g.oak + g.blossom + g.cypress ? 'cypress' : 'pine', leafy_ = { lake: 0.7, river: 0.8, valley: 0.6, woods: 0.55, oasis: 0.5, hill: 0.3, bay: 0, island: 0 }[plan.kind], wet = (plan.wet && !plan.sea && d < 17) || brook(x, z) < 9
+    if (leafy_ && kind !== 'blossom' && wet && plan.kind !== 'oasis' && rand() < 0.62) kind = 'willow'; else if (leafy_ && kind === 'pine' && rand() < leafy_) kind = 'oak'
     puts[kind].push({ m: stand(x, z, h, rand() * 6.3, (wild ? 0.9 : 0.74) + rand() * 0.42), start: 0.22 + rand() * 0.5, tint: kind === 'blossom' ? undefined : green() })
     litter.push({ m: stand(x, z, h, rand() * 6.3, 0.9 + rand() * 0.3), start: 0.3 + rand() * 0.4 })
     TREES.push({ x, z, r: 1.6 })
@@ -142,14 +156,14 @@ export function makePlants() {
     else (b.kind === 'ivy' ? ivy : bushes).push({ m, start: b.start, tint: green() })
   }
   for (let i = 0, n = 0; i < 16000 && n < 760; i++) {
-    const x = (rand() - 0.5) * 190, z = (rand() - 0.5) * 190, d = coast(x) - z
-    if (d < 9 || Math.hypot(x, z) > 106 || roadDistance(x, z) < 2.4 || blocked(x, z, 0.1) || Math.abs(x - streamX(z)) < 2.7 || Math.hypot(x - PLAZA.x, z - PLAZA.z) < 7.4) continue
+    const x = (rand() - 0.5) * 190, z = (rand() - 0.5) * 190, d = shore(x, z)
+    if (d < plan.edge - 3.5 || Math.hypot(x, z) > 106 || roadDistance(x, z) < 2.4 || blocked(x, z, 0.1) || brook(x, z) < 2.7 || Math.hypot(x - PLAZA.x, z - PLAZA.z) < 7.4) continue
     bushes.push({ m: stand(x, z, height(x, z), rand() * 6, 0.6 + rand() * 0.7), start: 0.15 + rand() * 0.5, tint: green() }); n++
   }
   const c = new Color()
   for (let i = 0; i < 90000 && grass.length < 9500; i++) {
-    const q = 102 * Math.sqrt(rand()), a = rand() * 6.283, x = q * Math.cos(a), z = q * Math.sin(a), d = coast(x) - z
-    if (d < 10.8 || roadDistance(x, z) < 1.7 || blocked(x, z, -0.6) || Math.abs(x - streamX(z)) < 2.5 || Math.hypot(x - PLAZA.x, z - PLAZA.z) < 7) continue
+    const q = 102 * Math.sqrt(rand()), a = rand() * 6.283, x = q * Math.cos(a), z = q * Math.sin(a), d = shore(x, z)
+    if (d < plan.beach + 1.3 || roadDistance(x, z) < 1.7 || blocked(x, z, -0.6) || brook(x, z) < 2.5 || Math.hypot(x - PLAZA.x, z - PLAZA.z) < 7) continue
     const h = height(x, z), meadow = noise(x * 0.13 + 5 + plan.shift, 4, z * 0.13)
     grass.push({ m: stand(x, z, h - 0.03, rand() * 6, 0.8 + rand() * 0.5 + 0.2, 0.6 + meadow * 1.1), start: 0.05 + rand() * 0.45, tint: groundColor(x, z, h, c).clone() })
     if (meadow > 0.5 && rand() < 0.75) for (let k = 0; k < 2; k++) petals.push({ m: stand(x + (rand() - 0.5) * 1.3, z + (rand() - 0.5) * 1.3, h, rand() * 6, 0.9 + rand() * 0.6), start: 0.3 + rand() * 0.4, tint: petal[Math.floor(noise(x * 0.09, 6, z * 0.09) * 11.9) % 6] })
@@ -177,8 +191,8 @@ export function makePlants() {
   // stones lie about on the slopes and along the paths
   const rocks: Matrix4[][] = [[], [], []]
   for (let i = 0; i < 9000 && rocks[2].length < 110; i++) {
-    const x = (rand() - 0.5) * 210, z = (rand() - 0.5) * 210, d = coast(x) - z, size = 0.09 + rand() ** 3 * 0.55
-    if (d < 5 || Math.hypot(x, z) > 118 || roadDistance(x, z) < 1.7 + size || blocked(x, z, size) || Math.abs(x - streamX(z)) < 2 || Math.hypot(x - PLAZA.x, z - PLAZA.z) < 7.5 || noise(x * 0.09 + 60, 3, z * 0.09) < 0.45) continue
+    const x = (rand() - 0.5) * 210, z = (rand() - 0.5) * 210, d = shore(x, z), size = 0.09 + rand() ** 3 * 0.55
+    if (d < plan.beach * 0.5 || Math.hypot(x, z) > 118 || roadDistance(x, z) < 1.7 + size || blocked(x, z, size) || brook(x, z) < 2 || Math.hypot(x - PLAZA.x, z - PLAZA.z) < 7.5 || noise(x * 0.09 + 60, 3, z * 0.09) < 0.45) continue
     rocks[i % 3].push(stand(x, z, height(x, z), rand() * 6.3, size)); if (size > 0.3) OBSTACLES.push({ x, z, r: size })
   }
   const rocky = material({ rock: true })
@@ -186,14 +200,15 @@ export function makePlants() {
   // reeds crowd the stream, and gather in loose stands behind the beach
   const tall: Put[] = [], rust: Put[] = [], agave: Put[] = [], pears: Put[] = []
   for (let i = 0; i < 16000 && tall.length < 600; i++) {
-    const nearStream = rand() < 0.6, z = nearStream ? -98 + rand() * 112 : rand() * 130 - 100, x = nearStream ? streamX(z) + (rand() < 0.5 ? -1 : 1) * (2.5 + rand() * 2.4) : (rand() - 0.5) * 180, d = coast(x) - z
-    if (d < 7 || Math.hypot(x, z) > 106 || roadDistance(x, z) < 2.6 || blocked(x, z, 0.6) || Math.hypot(x - GIFT.x, z - GIFT.z) < 9 || (!nearStream && noise(x * 0.11 + 30, 8, z * 0.11) < 0.62)) continue
+    const fringe = (plan.wet && !plan.sea) && i % 3 > 0 ? beachAt(rand(), 0.2 + rand() ** 1.6 * 3.4) : null, nearStream = rand() < 0.6 && plan.from < plan.to, z = fringe?.z ?? (nearStream ? -98 + rand() * (plan.to < 900 ? 200 : 112) : rand() * 190 - 100), x = fringe?.x ?? (nearStream ? streamX(z) + (rand() < 0.5 ? -1 : 1) * (2.5 + rand() * 2.4) : (rand() - 0.5) * 180), d = shore(x, z)
+    if (fringe && (noise(x * 0.16 + 5, 4, z * 0.16) < 0.46 || nearPier(x, 2.5) || brook(x, z) < 3 || BENCHES.some((o) => Math.hypot(o.x - x, o.z - z) < 1.6))) continue // reeds stand in beds, with open water between
+    if (d < (fringe ? 0.1 : plan.beach - 2.5) || Math.hypot(x, z) > 106 || roadDistance(x, z) < 2.6 || blocked(x, z, 0.6) || Math.hypot(x - GIFT.x, z - GIFT.z) < 9 || (!fringe && !nearStream && noise(x * 0.11 + 30, 8, z * 0.11) < 0.62)) continue
     const m = stand(x, z, height(x, z) - 0.05, rand() * 6.3, 0.75 + rand() * 0.55)
     if (rand() < 0.2) rust.push({ m, start: 0.1 + rand() * 0.4 }); else tall.push({ m, start: 0.12 + rand() * 0.45, tint: new Color().setHSL(0.13, 0.4, 0.86 + rand() * 0.12) })
   }
   for (let i = 0; i < 8000 && agave.length < 130; i++) {
-    const x = (rand() - 0.5) * 190, z = (rand() - 0.5) * 190, d = coast(x) - z
-    if (d < 10 || Math.hypot(x, z) > 106 || roadDistance(x, z) < 2.6 || blocked(x, z, 0.8) || Math.abs(x - streamX(z)) < 4 || Math.hypot(x - GIFT.x, z - GIFT.z) < 5) continue
+    const x = (rand() - 0.5) * 190, z = (rand() - 0.5) * 190, d = shore(x, z)
+    if (d < plan.beach + 0.5 || Math.hypot(x, z) > 106 || roadDistance(x, z) < 2.6 || blocked(x, z, 0.8) || brook(x, z) < 4 || Math.hypot(x - GIFT.x, z - GIFT.z) < 5) continue
     if (agave.length % 3 === 2) { pears.push({ m: stand(x + 1.2, z, height(x + 1.2, z), rand() * 6.3, 0.8 + rand() * 0.5), start: 0.25 + rand() * 0.4 }) }
     agave.push({ m: stand(x, z, height(x, z), rand() * 6.3, 0.75 + rand() * 0.6), start: 0.2 + rand() * 0.4 })
   }

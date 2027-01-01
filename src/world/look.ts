@@ -70,7 +70,7 @@ export function makeLook(renderer: WebGLRenderer, samples: number) {
 
   // ---- The print
   const print = mat(/* glsl */ `varying vec2 vUv; ${DEPTH} ${SKY_GLSL}
-    uniform sampler2D tMain, tAir, tGlow; uniform mat4 uWas; uniform vec4 uKeep; uniform vec3 uBeamC; uniform vec2 uPx; uniform float uSmear, uDark, uGlowK, uTime, uWarm;
+    uniform sampler2D tMain, tAir, tGlow; uniform mat4 uWas; uniform vec4 uKeep; uniform vec3 uBeamC; uniform vec2 uPx; uniform float uSmear, uDark, uGlowK, uTime, uWarm, uRich;
     vec3 film(vec3 x){ // straight through the middle, a soft shoulder for everything bright
       vec3 s = .62 + .40 * (1. - exp(-(x - .62) / .46)); return mix(x, s, step(.62, x)); }
     void main(){
@@ -89,12 +89,13 @@ export function makeLook(renderer: WebGLRenderer, samples: number) {
       c = film(c * 1.02);
       float l = dot(c, vec3(.2126, .7152, .0722)); // deeper shade, cool in the shadows and warm in the light
       c *= mix(.86, 1.045, smoothstep(.0, .30, l)); c = max(mix(vec3(l), c, 1.10), 0.);
-      c *= mix(vec3(1.), mix(vec3(.95, .99, 1.07), vec3(1.035, 1.005, .955), smoothstep(.04, .55, l)), uWarm);
+      c *= mix(vec3(1.), mix(mix(vec3(.95, .99, 1.07), vec3(1.035, 1.005, .955), smoothstep(.04, .55, l)), mix(vec3(.86, .96, 1.18), vec3(1.07, 1., .90), smoothstep(.02, .55, l)), uRich), uWarm);
+      { vec3 g = sqrt(clamp(c, 0., 1.)), s = g * g * (3. - 2. * g); c = mix(c, mix(g, s, .42) * mix(g, s, .42), uRich * step(c.r + c.g + c.b, 3.)); } // the dark darker, the bright brighter
       vec2 e = vUv - .5; c *= 1. - dot(e, e) * .34;
       c += (fract(sin(dot(gl_FragCoord.xy + fract(uTime) * 97., vec2(12.9898, 78.233))) * 43758.5453) - .5) * .016 * (.25 + sqrt(max(l, 0.)));
       gl_FragColor = vec4(c, 1.);
       #include <colorspace_fragment>
-    }`, { tMain: { value: main.texture }, tDepth: depth, uBack: { value: back }, uEye: eye, tAir: { value: air.texture }, tGlow: { value: wide[0].texture }, uWas: { value: before }, uKeep: { value: new Vector4() }, uBeamC: { value: new Vector3() }, uPx: { value: new Vector2(1, 1) }, uSmear: { value: 0 }, uDark: { value: 1 }, uGlowK: { value: 0.3 }, uTime: uniforms.uTime, uClear: uniforms.uClear, uDusk: uniforms.uDusk, uWarm: { value: 1 } })
+    }`, { tMain: { value: main.texture }, tDepth: depth, uBack: { value: back }, uEye: eye, tAir: { value: air.texture }, tGlow: { value: wide[0].texture }, uWas: { value: before }, uKeep: { value: new Vector4() }, uBeamC: { value: new Vector3() }, uPx: { value: new Vector2(1, 1) }, uSmear: { value: 0 }, uDark: { value: 1 }, uGlowK: { value: 0.3 }, uTime: uniforms.uTime, uClear: uniforms.uClear, uDusk: uniforms.uDusk, uWarm: { value: 1 }, uRich: uniforms.uRich })
 
   const pass = (m: ShaderMaterial, to: WebGLRenderTarget | null) => { quad.material = m; renderer.setRenderTarget(to); renderer.render(scene, camera) }
   const white = new Vector2()
@@ -104,7 +105,7 @@ export function makeLook(renderer: WebGLRenderer, samples: number) {
     size() {
       renderer.getDrawingBufferSize(white)
       if (white.x === W && white.y === H) return
-      W = white.x; H = white.y; main.setSize(W, H); uniforms.uPx.value.set(W, H)
+      W = white.x; H = white.y; main.setSize(W, H); uniforms.uPx.value.set(W, H); uniforms.uHazePx.value.set(W, H)
       const h = [Math.max(1, W >> 1), Math.max(1, H >> 1)] as const; air.setSize(...h); air2.setSize(...h); px.value.set(1 / h[0], 1 / h[1])
       glow.forEach((g, i) => { const s = [Math.max(1, W >> (i + 2)), Math.max(1, H >> (i + 2))] as const; g.setSize(...s); if (wide[i]) wide[i].setSize(...s) })
       fresh = true

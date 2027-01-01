@@ -1,6 +1,6 @@
 // Lets the people of every city walk for a while and notes whatever they walk through.
 import { Quaternion, Vector3 } from 'three'
-import { coast, height, streamX } from '../src/world/globe.ts'
+import { brook, height, shore } from '../src/world/globe.ts'
 import * as L from '../src/world/layout.ts'
 import { BENCHES, makeTown } from '../src/world/buildings.ts'
 import { TREES, makePlants } from '../src/world/plants.ts'
@@ -30,8 +30,8 @@ for (let c = part; c < L.CITIES; c += parts) {
       jumps[n] = [w.x, w.z]
       for (const o of L.OBSTACLES) if (Math.hypot(w.x - o.x, w.z - o.z) < o.r) note('street thing')
       p.everyone.forEach((o, k) => { if (k < n && Math.hypot(w.x - o.x, w.z - o.z) < 0.3) note('each other') })
-      if (coast(w.x) - w.z < 0) note('sea')
-      if (Math.abs(w.x - streamX(w.z)) < 1.8 && L.roadDistance(w.x, w.z) > 2) note('stream, off the bridge')
+      if (shore(w.x, w.z) < 0) note('sea')
+      if (brook(w.x, w.z) < 1.8 && L.roadDistance(w.x, w.z) > 2) note('stream, off the bridge')
       for (const h of L.HOUSES) {
         const dx = w.x - h.x, dz = w.z - h.z
         if (dx * dx + dz * dz > 16) continue

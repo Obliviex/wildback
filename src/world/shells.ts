@@ -1,8 +1,9 @@
 // Seashells. New ones wash up on the beach every day, and what you find goes on the shelf in your house.
+import { plan } from './plan.ts'
 import { BufferAttribute, BufferGeometry, CatmullRomCurve3, Group, Mesh, TubeGeometry, Vector3 } from 'three'
-import { coast, height, rng, stand } from './globe.ts'
+import { height, rng, stand } from './globe.ts'
 import { material } from './heal.ts'
-import { OBSTACLES, JUNK } from './layout.ts'
+import { OBSTACLES, JUNK, beachAt } from './layout.ts'
 import { touches } from './pier.ts'
 import { Shape, type V3 } from './shape.ts'
 
@@ -66,7 +67,9 @@ export function makeShells() {
       all.length = 0
       const r = rng(day * 7 + 31)
       for (let i = 0; i < 4000 && all.length < MANY; i++) {
-        const x = (r() - 0.5) * 150, z = coast(x) - 0.5 - r() ** 1.5 * 4.2, kind = Math.floor(r() ** 1.25 * 6), turn = r() * 6.28, size = 0.17 + r() * 0.07
+        const spot = beachAt(r(), 0.5 + r() ** 1.5 * Math.min(4.2, plan.beach), -75, 75)
+        if (!spot) break
+        const { x, z } = spot, kind = Math.floor(r() ** 1.25 * 6), turn = r() * 6.28, size = 0.17 + r() * 0.07
         if (Math.hypot(x, z) > 104 || height(x, z) > 1.3 || touches(x, z, 0.4) || OBSTACLES.some((o) => Math.hypot(o.x - x, o.z - z) < o.r * 1.5 + 0.3) || JUNK.some((j) => Math.hypot(j.x - x, j.z - z) < 1.6) || all.some((o) => Math.hypot(o.x - x, o.z - z) < 2.2)) continue
         const m = new Mesh(shellShape(kind), mat), id = all.length
         stand(x, z, height(x, z) - 0.008, turn, size).decompose(m.position, m.quaternion, m.scale)

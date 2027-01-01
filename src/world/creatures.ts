@@ -1,10 +1,10 @@
 // People, animals, birds and sea life. Animals come home in groups as the bay heals.
 import { type BufferGeometry, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Vector3, type Quaternion } from 'three'
-import { bed, channel, clamp, coast, height, R, rng, stand, streamX, toWorld } from './globe.ts'
+import { bed, brook, channel, clamp, coast, height, R, rng, shore, stand, toWorld, inland } from './globe.ts'
 import { plan } from './plan.ts'
 import { healAt, inView, material, shadowMaterial, uniforms } from './heal.ts'
 import { BENCHES } from './buildings.ts'
-import { blocked, JUNK, LIGHTHOUSE, nearPier, OBSTACLES, PLAZA, type Spot } from './layout.ts'
+import { blocked, JUNK, LIGHTHOUSE, nearPier, OBSTACLES, PLAZA, type Spot, beachAt, CHURCH, RUIN } from './layout.ts'
 import { Beast, type Gait, type Ring } from './beast.ts'
 import { makePeople } from './people.ts'
 import { TREES } from './plants.ts'
@@ -21,6 +21,8 @@ export const RETURNS: { kind: Species; at: number; name: string }[] = [
   { kind: 'jellyfish', at: 4, name: 'Jellyfish' }, { kind: 'ray', at: 20, name: 'Rays' }, { kind: 'seal', at: 40, name: 'Seals' },
 ]
 
+/** Whether an animal lives in this kind of place at all. */
+export const livesHere = (kind: Species) => ['dolphin', 'whale', 'jellyfish', 'ray', 'seal', 'turtle'].includes(kind) ? plan.sea : ['duck', 'heron', 'flamingo'].includes(kind) ? plan.wet : true
 /** The little ones, some pieces after their parents: how many, how big next to a grown-up, and how many share a mother. */
 export const BABIES: Partial<Record<Species, { at: number; name: string; one: string; n: number; each: number; size: number }>> = {
   rabbit: { at: 42, name: 'Baby rabbits', one: 'baby rabbit', n: 8, each: 2, size: 0.52 }, cat: { at: 78, name: 'Kittens', one: 'kitten', n: 5, each: 3, size: 0.48 }, fox: { at: 112, name: 'Fox cubs', one: 'fox cub', n: 5, each: 3, size: 0.52 },
@@ -264,29 +266,30 @@ export function makeCreatures() {
   }
   const clear = (list: readonly Spot[], x: number, z: number, r: number) => { for (const o of list) if (Math.abs(o.x - x) < r && Math.abs(o.z - z) < r && Math.hypot(o.x - x, o.z - z) < r) return false; return true }
   // people cross the bridges; animals stay off them, and off the ends, where the boards stand clear of the ground
-  const boards = (x: number, z: number) => Math.abs(x - streamX(z)) < 7 && [[0, 0], [0.6, 0], [-0.6, 0], [0, 0.6], [0, -0.6]].some(([a, b]) => ground(x + a, z + b) > Math.max(0, height(x + a, z + b)) + 0.05)
-  const ok = (x: number, z: number, room = 0.4) => !touches(x, z, 0.35) && Math.hypot(x - PLAZA.x, z - PLAZA.z) > 3 && !blocked(x, z, room) && Math.abs(x - streamX(z)) > 2.8 && !boards(x, z) && clear(TREES, x, z, 0.8) && clear(BENCHES, x, z, 0.9) && !OBSTACLES.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + 0.35) && !JUNK.some((j) => Math.hypot(j.x - x, j.z - z) < 1.3 && healAt(j.x, j.z) < 0.6)
+  const boards = (x: number, z: number) => (brook(x, z) < 7 || (plan.kind === 'river' && shore(x, z) < 8)) && [[0, 0], [0.6, 0], [-0.6, 0], [0, 0.6], [0, -0.6]].some(([a, b]) => ground(x + a, z + b) > Math.max(0, height(x + a, z + b)) + 0.05)
+  const ok = (x: number, z: number, room = 0.4) => !touches(x, z, 0.35) && Math.hypot(x - PLAZA.x, z - PLAZA.z) > 3 && !blocked(x, z, room) && brook(x, z) > 2.8 && !boards(x, z) && clear(TREES, x, z, 0.8) && clear(BENCHES, x, z, 0.9) && !OBSTACLES.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + 0.35) && !JUNK.some((j) => Math.hypot(j.x - x, j.z - z) < 1.3 && healAt(j.x, j.z) < 0.6)
   /** Land animals keep out of the sea all the way, not only where they are going. One that is already in may come out. */
-  const dry = (kind: Species, b: Spot, x: number, z: number) => WADES.has(kind) || kind === 'duck' || coast(x) - z > Math.min(0.5, coast(b.x) - b.z - 1e-6)
-  const people = makePeople()
+  const dry = (kind: Species, b: Spot, x: number, z: number) => WADES.has(kind) || kind === 'duck' || shore(x, z) > Math.min(0.5, shore(b.x, b.z) - 1e-6)
+  const people = makePeople(), gulls = plan.kind === 'bay' ? [[LIGHTHOUSE.x - 6, 16], [-5, 26], [20, 40], [-34, 20]] : [0.05, 0.3, 0.55, 0.8].map((u) => { const p = beachAt(u, -6) ?? { x: Math.cos(u * 6.28) * 48, z: Math.sin(u * 6.28) * 48 }; return [p.x, p.z] }), singers = plan.kind === 'bay' ? [[8, -16], [-28, -28], [28, -30]] : [[PLAZA.x, PLAZA.z], [RUIN.x * 0.7, RUIN.z * 0.7], [CHURCH.x, CHURCH.z]]
   const taken: Spot[] = [] // everyone starts with some room of their own, less where the shore is crowded
   const find = (test: (x: number, z: number, d: number) => boolean): Spot => {
-    for (let i = 0; i < 16000; i++) { const x = (rand() - 0.5) * 150, z = (rand() - 0.5) * 150; if (Math.hypot(x, z) < 86 && test(x, z, coast(x) - z) && ok(x, z, 0.8) && clear(people.everyone, x, z, 1.3) && clear(taken, x, z, Math.max(0.6, 1.6 - i / 4000))) { const at = { x, z }; taken.push(at); return at } }
+    for (let i = 0; i < 16000; i++) { const x = (rand() - 0.5) * 150, z = (rand() - 0.5) * 150; if (Math.hypot(x, z) < 86 && test(x, z, inland(x, z)) && ok(x, z, 0.8) && clear(people.everyone, x, z, 1.3) && clear(taken, x, z, Math.max(0.6, 1.6 - i / 4000))) { const at = { x, z }; taken.push(at); return at } }
     return { x: 0, z: 0 }
   }
   const wants: Partial<Record<Species, (x: number, z: number, d: number) => boolean>> = {
-    squirrel: (_x, _z, d) => d > 11 && d < 60, duck: (x, _z, d) => d < -1.2 && d > -7 && Math.abs(x + 12 * plan.side) < 30 && !nearPier(x, 3), heron: (x, _z, d) => d > -1.4 && d < 1 && Math.abs(x + 14 * plan.side) < 34 && !nearPier(x, 3),
-    rabbit: (_x, _z, d) => d > 12 && d < 45, cat: (_x, _z, d) => d > 10 && d < 40, fox: (_x, _z, d) => d > 34 && d < 84, deer: (_x, _z, d) => d > 40 && d < 92, turtle: (_x, _z, d) => d > 1.5 && d < 8, flamingo: (x, _z, d) => d > -1.6 && d < 0.6 && Math.abs(x - streamX(20)) < 13 && !nearPier(x, 3),
+    squirrel: (_x, _z, d) => d > 11 && d < 60, duck: (x, _z, d) => d < -1.2 && d > -7 && (plan.kind !== 'bay' || Math.abs(x + 12 * plan.side) < 30) && !nearPier(x, 3), heron: (x, _z, d) => d > -1.4 && d < 1 && (plan.kind !== 'bay' || Math.abs(x + 14 * plan.side) < 34) && !nearPier(x, 3),
+    rabbit: (_x, _z, d) => d > 12 && d < 45, cat: (_x, _z, d) => d > 10 && d < 40, fox: (_x, _z, d) => d > 34 && d < 84, deer: (_x, _z, d) => d > 40 && d < 92, turtle: (_x, _z, d) => d > 1.5 && d < 8, flamingo: (x, _z, d) => d > -1.6 && d < 0.6 && (plan.kind !== 'bay' || brook(x, 20) < 13) && !nearPier(x, 3),
   }
   for (const r of RETURNS) {
+    if (!livesHere(r.kind)) continue
     const land = LAND[r.kind], deep = DEEP[r.kind]
     if (deep) { // each keeps to a round of its own, clear of the cliffs
       make(r.kind, models[r.kind](), deep.n, deep.size, deep.scale, r.at, () => {
         let o = { x: 0, z: 0, rx: 1, rz: 1, y: -3 }
         for (let i = 0; i < 3000; i++) {
-          const z = plan.mid + 11 + rand() * 62, x = channel(z) + (rand() - 0.5) * (i < 2000 ? 44 : 90), rx = deep.round[0] + rand() * (deep.round[1] - deep.round[0]), rz = deep.round[0] + rand() * (deep.round[1] - deep.round[0])
+          const z = plan.kind === 'island' ? (rand() - 0.5) * 200 : plan.mid + 11 + rand() * 62, x = plan.kind === 'island' ? (rand() - 0.5) * 200 : channel(z) + (rand() - 0.5) * (i < 2000 ? 44 : 90), rx = deep.round[0] + rand() * (deep.round[1] - deep.round[0]), rz = deep.round[0] + rand() * (deep.round[1] - deep.round[0])
           let floor = -99, open = true
-          for (let a = 0; a < TAU; a += 0.35) { const px = x + Math.cos(a) * rx, pz = z + Math.sin(a) * rz; floor = Math.max(floor, bed(px, pz)); if (Math.hypot(px, pz) > 106 || pz - coast(px) < 7) open = false }
+          for (let a = 0; a < TAU; a += 0.35) { const px = x + Math.cos(a) * rx, pz = z + Math.sin(a) * rz; floor = Math.max(floor, bed(px, pz)); if (Math.hypot(px, pz) > 106 || shore(px, pz) > -7) open = false }
           const low = Math.max(deep.deep[1], floor + deep.body + 0.6), y = low + rand() * (deep.deep[0] - low)
           if (!open || low > deep.deep[0]) continue
           for (let a = 0; a < TAU && open; a += 0.3) open = roomFor(x + Math.cos(a) * rx, y, z + Math.sin(a) * rz, deep.body + 0.3)
@@ -301,10 +304,11 @@ export function makeCreatures() {
   }
   // the little ones, each beside its mother; ducklings line up behind her
   for (const [kind, o] of Object.entries(BABIES) as [Species, NonNullable<(typeof BABIES)[Species]>][]) {
-    const L = LAND[kind]!, k = o.size, life: Life = { ...L, n: o.n, scale: L.scale * k, size: L.size * k, speed: L.speed * 0.95, stride: L.stride * k, bob: L.bob * k, long: L.long * k, feeds: L.feeds * 0.6 }, mums = flocks.find((f) => f.kind === kind)!.list, near: { mum: Being; x: number; z: number }[] = []
+    const L = LAND[kind]!, k = o.size, life: Life = { ...L, n: o.n, scale: L.scale * k, size: L.size * k, speed: L.speed * 0.95, stride: L.stride * k, bob: L.bob * k, long: L.long * k, feeds: L.feeds * 0.6 }, mums = flocks.find((f) => f.kind === kind)?.list, near: { mum: Being; x: number; z: number }[] = []
+    if (!mums) continue
     for (let i = 0; i < o.n; i++) {
       const mum = mums[Math.floor(i / o.each)]
-      for (let t = 0; t < 400; t++) { const a = rand() * TAU, r = L.long * 0.5 + 0.35 + rand() * (0.5 + t / 150), x = mum.x + Math.cos(a) * r, z = mum.z + Math.sin(a) * r; if (ok(x, z, 0.3) && wants[kind]!(x, z, coast(x) - z) && clear(near, x, z, life.long * 1.1 + 0.2) && clear(mums, x, z, L.long * 0.5 + 0.3) && clear(people.everyone, x, z, 0.8)) { near.push({ mum, x, z }); break } }
+      for (let t = 0; t < 400; t++) { const a = rand() * TAU, r = L.long * 0.5 + 0.35 + rand() * (0.5 + t / 150), x = mum.x + Math.cos(a) * r, z = mum.z + Math.sin(a) * r; if (ok(x, z, 0.3) && wants[kind]!(x, z, inland(x, z)) && clear(near, x, z, life.long * 1.1 + 0.2) && clear(mums, x, z, L.long * 0.5 + 0.3) && clear(people.everyone, x, z, 0.8)) { near.push({ mum, x, z }); break } }
     }
     if (!near.length) continue
     const list = make(kind, models[kind](), near.length, life.size, life.scale, o.at, (i) => ({ x: near[i].x, z: near[i].z, wait: rand() * 2 }), life, true)
@@ -315,7 +319,7 @@ export function makeCreatures() {
     const off = from ? Math.atan2(b.z - from.z, b.x - from.x) : 0
     for (let k = 0; k < 10; k++) {
       const a = from ? off + (Math.random() - 0.5) * 2.6 : Math.random() * 6.283, r = from ? 1.2 + Math.random() * 1.6 : b.mum ? LAND[kind]!.long * 0.5 + 0.3 + Math.random() * 0.7 : 1.5 + Math.random() * 4.5, at = from ? b : b.home, x = at.x + Math.cos(a) * r, z = at.z + Math.sin(a) * r, far = Math.hypot(x - b.x, z - b.z), hops = Math.ceil(far / 0.4)
-      if (far < (b.mum ? 0.3 : 0.8) || far > 9 || (kind === 'turtle' && coast(x) - z < 0.6) || (!wants[kind]!(x, z, coast(x) - z) && wants[kind]!(b.x, b.z, coast(b.x) - b.z))) continue
+      if (far < (b.mum ? 0.3 : 0.8) || far > 9 || (kind === 'turtle' && shore(x, z) < 0.6) || (!wants[kind]!(x, z, inland(x, z)) && wants[kind]!(b.x, b.z, inland(b.x, b.z)))) continue
       let free = true
       for (let n = 1; n <= hops && free; n++) { const px = b.x + ((x - b.x) * n) / hops, pz = b.z + ((z - b.z) * n) / hops; free = ok(px, pz) && dry(kind, b, px, pz) }
       if (free) { b.tx = x; b.tz = z; return true }
@@ -355,10 +359,10 @@ export function makeCreatures() {
   }
   /** Finds a clear way off, straight away from somebody if it can, and past them if it must. */
   const bolt = (kind: Species, b: Being, from: Spot) => {
-    const off = Math.atan2(b.z - from.z, b.x - from.x), side = Math.random() < 0.5 ? 1 : -1, shore = !!wants[kind] && (WADES.has(kind) || kind === 'duck' || kind === 'turtle'), room = LAND[kind]!.long * 0.4 + 0.45, now = Math.hypot(b.x - from.x, b.z - from.z)
+    const off = Math.atan2(b.z - from.z, b.x - from.x), side = Math.random() < 0.5 ? 1 : -1, wader = !!wants[kind] && (WADES.has(kind) || kind === 'duck' || kind === 'turtle'), room = LAND[kind]!.long * 0.4 + 0.45, now = Math.hypot(b.x - from.x, b.z - from.z)
     for (const far of [8, 5, 3, 1.6]) for (const bend of [0.15, -0.3, 0.6, -0.7, 1.05, -1.15, 1.6, -1.6, 2.1, -2.1, 2.6, -2.6]) {
-      const x = b.x + Math.cos(off + bend * side) * far, z = b.z + Math.sin(off + bend * side) * far, d = coast(x) - z, hops = Math.ceil(far / 0.35)
-      if (Math.hypot(x, z) > 100 || (kind === 'turtle' && d < 0.6) || (shore ? !wants[kind]!(x, z, d) && wants[kind]!(b.x, b.z, coast(b.x) - b.z) : d < 1.5)) continue
+      const x = b.x + Math.cos(off + bend * side) * far, z = b.z + Math.sin(off + bend * side) * far, d = shore(x, z), hops = Math.ceil(far / 0.35)
+      if (Math.hypot(x, z) > 100 || (kind === 'turtle' && d < 0.6) || (wader ? !wants[kind]!(x, z, d) && wants[kind]!(b.x, b.z, shore(b.x, b.z)) : d < 1.5)) continue
       let free = true
       for (let n = 1; n <= hops && free; n++) { const px = b.x + ((x - b.x) * n) / hops, pz = b.z + ((z - b.z) * n) / hops; free = ok(px, pz, 0.3) && dry(kind, b, px, pz) && Math.hypot(px - from.x, pz - from.z) > Math.min(room, now - 0.01) }
       if (free) { b.tx = x; b.tz = z; return true }
@@ -386,7 +390,8 @@ export function makeCreatures() {
   // some gulls stand about on the beach, and leave over the sea when anybody gets too close
   const beach = (from: Spot | null): Spot | null => {
     for (let k = 0; k < 60; k++) {
-      const x = from ? from.x + (Math.random() - 0.5) * 34 : (rand() - 0.5) * 90, z = coast(x) - 1.6 - (from ? Math.random() : rand()) * 10
+      const q = from ? Math.random : rand, spot = plan.kind === 'bay' ? null : beachAt(q(), 1.6 + q() * plan.beach), x = spot?.x ?? (from ? from.x + (q() - 0.5) * 34 : (q() - 0.5) * 90), z = spot?.z ?? coast(x) - 1.6 - q() * 10
+      if (!plan.wet || (from && spot && Math.hypot(x - from.x, z - from.z) > 40)) continue
       if (ok(x, z, 0.8) && !nearPier(x, 2) && clear(people.everyone, x, z, 2.6) && (!from || Math.hypot(x - from.x, z - from.z) > 7) && clear(flocks[0].list.filter((o) => o.path === null), x, z, 0.7)) return { x, z }
     }
     return null
@@ -397,7 +402,7 @@ export function makeCreatures() {
       const near = people.everyone.find((o) => Math.hypot(o.x - b.x, o.z - b.z) < 1.5), seen = Math.hypot(eye.x - b.x, eye.z - b.z) < 3.4 * noise && eye.y < 4
       if (near || seen || b.hop > 0.55 || (b.wait < dt && Math.random() < 0.1)) {
         const to = beach(b), from = near ?? eye, l = Math.hypot(b.x - from.x, b.z - from.z) || 1
-        if (to) { b.path = [b.x, b.z, b.x + ((b.x - from.x) / l) * 4, Math.max(b.z, coast(b.x)) + 6, to.x, coast(to.x) + 8, to.x, to.z]; b.time = 0; b.last = 3.4 + Math.hypot(to.x - b.x, to.z - b.z) * 0.16 }
+        if (to) { b.path = [b.x, b.z, b.x + ((b.x - from.x) / l) * 4, ...(plan.kind === 'bay' ? [Math.max(b.z, coast(b.x)) + 6, to.x, coast(to.x) + 8] : [b.z + ((b.z - from.z) / l) * 6, (b.x + to.x) / 2, (b.z + to.z) / 2]), to.x, to.z]; b.time = 0; b.last = 3.4 + Math.hypot(to.x - b.x, to.z - b.z) * 0.16 }
         b.hop = 0
       } else {
         b.wait -= dt
@@ -448,7 +453,7 @@ export function makeCreatures() {
           stand(b.x, b.z, Math.max(0.02, height(b.x, b.z)) + up + 0.215 * k * b.feed, b.turn, k, k, k, m).multiply(pitch.makeRotationX(b.path ? -0.5 * clamp(1.2 - b.time) + 0.25 * clamp(1 - (b.last - b.time)) - 0.12 : -0.2 * b.feed))
           beat = b.step; much = b.moving
         } else if (f.kind === 'gull' || f.kind === 'songbird') {
-          const gull = f.kind === 'gull', flockN = i % (gull ? 4 : 3), cx = gull ? [LIGHTHOUSE.x - 6, -5, 20, -34][flockN] : [8, -28, 28][flockN], cz = gull ? [16, 26, 40, 20][flockN] : [-16, -28, -30][flockN]
+          const gull = f.kind === 'gull', flockN = i % (gull ? 4 : 3), [cx, cz] = (gull ? gulls : singers)[flockN]
           const a = time * (gull ? 0.2 : 0.42) * (flockN % 2 ? 1 : -1) + i * (gull ? 0.62 : 0.3), r = (gull ? 13 : 8) + b.seed * 5 + Math.sin(time * 0.3 + i) * 2, way = flockN % 2 ? 1 : -1
           b.x = cx + Math.cos(a) * r; b.z = cz + Math.sin(a) * r
           const h = Math.max(0, height(b.x, b.z)) + (gull ? 11 : 9) + b.seed * 6 + Math.sin(time * 0.5 + i * 1.3) * 1.4 + b.hop * 5

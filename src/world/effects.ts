@@ -1,6 +1,6 @@
 // Short-lived things: petals and sparkles, shockwaves, chimney smoke, clouds and beach balls.
 import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, DoubleSide, Group, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Quaternion, RingGeometry, Shape as Outline, ShapeGeometry, Vector3 } from 'three'
-import { R, fromWorld, height, rng, smooth, stand, toWorld } from './globe.ts'
+import { fromWorld, height, R, rng, smooth, stand, toWorld } from './globe.ts'
 import { inView, material } from './heal.ts'
 import { Shape } from './shape.ts'
 
@@ -205,7 +205,8 @@ export function makeClouds() {
     step(time: number, clear: number, chimneys: { x: number; z: number; h: number }[], working: number, eye: Vector3) {
       const at = (i: number, h: number, size: number) => { const o = spots[i], a = o.a + (time * 0.55 * o.v) / Math.max(30, o.r), x = Math.cos(a) * o.r, z = Math.sin(a) * o.r; toWorld(x, z, h, near); size *= smooth(70, 135, near.distanceTo(eye)); return stand(x, z, h, a, size, size * 0.74, size, m) }
       let n = 0, k = 0
-      for (let i = 0; i < 46; i++) { const s = spots[i].s * clear * (spots[i].r > 32 ? 1.75 : 0); if (s) { at(i, 40 + spots[i].h * 16, s); if (inView(near, 22)) white.setMatrixAt(n++, m) } }
+      for (let i = 0; i < 46; i++) { const s = spots[i].s * clear * (spots[i].r > 32 ? 1.75 : 0) * smooth(500, 1100, Math.hypot(eye.x, eye.y + R, eye.z) - R); // only from space; down here the sky has its own clouds
+        if (s) { at(i, 40 + spots[i].h * 16, s); if (inView(near, 22)) white.setMatrixAt(n++, m) } }
       // smog over the bay thins away; the rest of the world keeps its own
       for (let i = 0; i < 130; i++) { const s = spots[i].s * (spots[i].r < 340 ? Math.max(0, 1 - clear * 1.25) * (i % 2 && spots[i].r > 42 ? 1.15 : 0) : 3.4); if (s) { at(i, 23 + spots[i].h * 9, s); if (inView(near, 40)) smog.setMatrixAt(k++, m) } }
       white.count = n; smog.count = k

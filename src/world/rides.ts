@@ -1,6 +1,7 @@
 // What you can ride: bicycles that stand about the city, and a little sailing boat moored at the pier.
+import { plan } from './plan.ts'
 import { BufferAttribute, BufferGeometry, DataTexture, DoubleSide, Euler, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, LinearFilter, PlaneGeometry, Quaternion, TorusGeometry, Vector3 } from 'three'
-import { bed, clamp, coast, height, mix, rng, smooth, stand, streamX } from './globe.ts'
+import { bed, brook, clamp, height, mix, rng, shore, smooth, stand } from './globe.ts'
 import { fist, forearm, WRIST } from './hand.ts'
 import { material } from './heal.ts'
 import { floorAt, LIGHTHOUSE, PIERS, PLAZA, ROADS, roadDistance, type Spot } from './layout.ts'
@@ -129,7 +130,7 @@ const lay = (a: Mesh, wrist: Vector3, elbow: V3) => { a.position.copy(wrist); ai
 
 function bikes(w: World, many: number): Ride[] {
   const rand = rng(913), wheels = wheel(), pedals = cranks(), paint = material({ skin: true, clean: true }), skin = material({ clean: true, own: 'hand' }), hand = fist(), arm = forearm(), at: (Spot & { turn: number })[] = []
-  const fits = (x: number, z: number) => w.solid.free(x, z, 0.62) && !w.someone(x, z, 0.9) && Math.abs(x - streamX(z)) > 4 && coast(x) - z > 9 && at.every((o) => Math.hypot(o.x - x, o.z - z) > 15)
+  const fits = (x: number, z: number) => w.solid.free(x, z, 0.62) && !w.someone(x, z, 0.9) && brook(x, z) > 4 && shore(x, z) > 9 && at.every((o) => Math.hypot(o.x - x, o.z - z) > 15)
   // one close to the square, the others spread over the streets
   for (let i = 0; i < 6000 && at.length < many; i++) {
     const road = ROADS[Math.floor(rand() * ROADS.length)], k = Math.floor(rand() * (road.length - 1)), a = road[k], b = road[k + 1], t = rand(), l = Math.hypot(b.x - a.x, b.z - a.z) || 1, dx = (b.x - a.x) / l, dz = (b.z - a.z) / l, side = (rand() < 0.5 ? 1 : -1) * (1.55 + rand() * 0.5)
@@ -290,7 +291,7 @@ function lace() {
 }
 function boat(w: World): Ride | null {
   const pier = PIERS[0]
-  if (!pier) return null
+  if (!pier || !plan.sail) return null
   const paint = material({ skin: true, clean: true }), group = new Group(), rock = new Group(), swing = new Group(), helm = new Group(), sail = lateen()
   const put = (g: BufferGeometry, into: Group, mat = paint) => { const o = new Mesh(g, mat); o.castShadow = o.receiveShadow = true; into.add(o); return o }
   group.add(rock); rock.add(swing, helm); swing.position.z = 0.85 * SIZE; helm.position.set(0, 0, -2.14 * SIZE)

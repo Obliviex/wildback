@@ -1,9 +1,9 @@
 // The town itself. Greenery is described as "beds": places on roofs, balconies and walls where plants will grow.
 import { BufferAttribute, BufferGeometry, CylinderGeometry, Group, IcosahedronGeometry, Matrix4, Mesh } from 'three'
-import { coast, height, rng, stand, streamX } from './globe.ts'
+import { brook, height, rng, shore, stand, bed } from './globe.ts'
 import { material } from './heal.ts'
 import { BOARDS, FOOT, RAMP as RISE } from './pier.ts'
-import { BRIDGES, DECK, RAMP, type Bridge, CHURCH, FACTORY, HOUSES, LIGHTHOUSE, OBSTACLES, PIERS, PLAZA, RIG, RUIN, TOWERS, TURBINES, blocked, GIFT, nearPier, roadDistance, type Spot } from './layout.ts'
+import { BRIDGES, DECK, RAMP, type Bridge, CHURCH, FACTORY, HOUSES, LIGHTHOUSE, OBSTACLES, PIERS, PLAZA, RIG, RUIN, TOWERS, TURBINES, blocked, GIFT, nearPier, roadDistance, type Spot, beachAt, promenade } from './layout.ts'
 import { plan } from './plan.ts'
 import { Shape } from './shape.ts'
 import { Builder, DROP, banner, darker, flats, house, lantern, pane, round, steps, tiled, type Pot } from './houses.ts'
@@ -135,8 +135,8 @@ export function makeTown() {
 
   // rocks: pale stones in the grass, darker ledges at the waterline
   for (let i = 0, n = 0; i < 5000 && n < 230; i++) {
-    const r = rng(i + 5000), shore = n % 3 === 0, x = (r() - 0.5) * 180, z = shore ? coast(x) + 1.6 - r() * 4 : (r() - 0.5) * 180, size = (shore ? 0.45 : 0.25) + r() * r() * (shore ? 1.6 : 1.1)
-    if (Math.hypot(x, z) > 104 || (!shore && coast(x) - z < 8) || roadDistance(x, z) < 2 + size || blocked(x, z, 0.6 + size) || nearPier(x, 3) || Math.abs(x - streamX(z)) < (shore ? 12 : 2.6) || Math.hypot(x - GIFT.x, z - GIFT.z) < 6 || Math.hypot(x - PLAZA.x, z - PLAZA.z) < 7.5 + size || (shore && Math.abs(x) < 30 && r() < 0.8)) continue
+    const r = rng(i + 5000), edge = n % 3 === 0 && plan.wet, u = r(), at = edge ? beachAt(u, r() * 4 - 1.6) : null, x = at?.x ?? (u - 0.5) * 180, z = at?.z ?? (r() - 0.5) * 180, size = (edge ? 0.45 : 0.25) + r() * r() * (edge ? 1.6 : 1.1)
+    if (Math.hypot(x, z) > 104 || (!edge && shore(x, z) < 8) || roadDistance(x, z) < 2 + size || blocked(x, z, 0.6 + size) || nearPier(x, 3) || brook(x, z) < (edge ? 12 : 2.6) || Math.hypot(x - GIFT.x, z - GIFT.z) < 6 || Math.hypot(x - PLAZA.x, z - PLAZA.z) < 7.5 + size || (edge && Math.abs(x) < 30 && r() < 0.8)) continue
     const way = r() * 6.3
     town.at(stand(x, z, height(x, z), way))
     if (!shore && size > 0.4) OBSTACLES.push({ x, z, r: size * 1.05 })
@@ -168,17 +168,18 @@ export function makeTown() {
   for (let i = 0; i < 6; i++) { const a = i * 1.047, c = Math.cos(a), n = Math.sin(a); for (let k = 0; k < 6; k++) town.breeze.solid(drop(0.034, 0.085).translate(c * 0.98, 2.1, n * 0.98), k % 2 ? '#f2fdfd' : '#c4ecf0', () => [c * 0.34, 0.15, n * 0.34, DROP + k / 6 + i * 0.09]); f.tube('#eafcfb', [c * 1.2, 0.8, n * 1.2], 0.2, 0.03, 0.24, 10).ball('#e0c9a0', [c * 1.98, 0.42, n * 1.98], [0.14, 0.14, 0.14]) }
   for (let i = 0; i < 15; i++) { const a = i * 2.4; town.breeze.solid(drop(0.035, 0.05).translate(0, 2.9, 0), i % 3 ? '#f2fdfd' : '#c4ecf0', () => [Math.cos(a) * 0.62, 1.62, Math.sin(a) * 0.62, DROP + i / 15]) }
   for (let i = 0; i < 4; i++) { const a = i * 1.571 + 0.78; bench(s, Math.cos(a) * 4.4, Math.sin(a) * 4.4, -a - Math.PI / 2); BENCHES.push({ x: PLAZA.x + Math.cos(a) * 4.4, z: PLAZA.z + Math.sin(a) * 4.4, turn: -a - Math.PI / 2 }) }
-  for (let x = -70; x < 64; x += 8) {
-    const z = coast(x) - 10.3
-    if (Math.abs(x - streamX(z)) < 5 || !(Math.round(x / 8) % 2)) continue // lanterns stand in the gaps, see street.ts
-    town.at(stand(x, z, height(x, z), 0))
-    bench(s, 0, 0, 0); BENCHES.push({ x, z, turn: 0 })
+  for (const { x, z, turn, odd } of promenade()) {
+    if (brook(x, z) < 5 || !odd || blocked(x, z, 0.9) || (plan.kind !== 'bay' && roadDistance(x, z) < 1.9)) continue // lanterns stand in the gaps, see street.ts
+    town.at(stand(x, z, height(x, z), turn))
+    bench(s, 0, 0, 0); BENCHES.push({ x, z, turn })
   }
 
   // parasols and towels on the sand, and bunting across the square
   for (let i = 0, k = 0; i < 400 && k < 10; i++) {
-    const r = rng(i + 7100), x = -66 + r() * 124, z = coast(x) - 4.2 - r() * 4
-    if (OBSTACLES.some((o) => Math.hypot(o.x - x, o.z - z) < 3.4) || nearPier(x, 4) || Math.abs(x - streamX(z)) < 7 || Math.abs(x - GIFT.x) < 7) continue
+    const r = rng(i + 7100), at = plan.sail ? beachAt(r(), plan.kind === 'bay' ? 4.2 + r() * 4 : plan.beach * (0.35 + r() * 0.4) + 1, -66, 58) : null
+    if (!at) break
+    const { x, z } = at
+    if (OBSTACLES.some((o) => Math.hypot(o.x - x, o.z - z) < 3.4) || nearPier(x, 4) || brook(x, z) < 7 || Math.abs(x - GIFT.x) < 7) continue
     town.at(stand(x, z, height(x, z), r() * 6.3))
     const c = ['#b4604d', '#6f938c', '#d8c69e', '#c8a468'][k % 4]
     town.sized(0.65, 0, () => parasol(town, c, k % 3))
@@ -302,13 +303,17 @@ export function makeTown() {
   for (let i = 0; i < 6; i++) { const w = 1.35 - i * 0.16, y = 0.8 + i * 1.3; for (const e of [-1, 1]) derrick.box('#8c4a35', [0, y, e * w / 2], [w, 0.1, 0.1]).box('#8c4a35', [e * w / 2, y, 0], [0.1, 0.1, w]).box('#8c4a35', [0, y + 0.62, e * w / 2], [Math.hypot(w, 1.2), 0.07, 0.07], [0, 0, (i % 2 ? 1 : -1) * Math.atan2(1.2, w)]).box('#8c4a35', [e * w / 2, y + 0.62, 0], [0.07, 0.07, Math.hypot(w, 1.2)], [(i % 2 ? 1 : -1) * Math.atan2(1.2, w), 0, 0]) }
   const rig = place(rigShape, RIG.x, RIG.z, 0)
   const derrickMesh = place(derrick, RIG.x + 2, RIG.z - 2, 5.8)
-  for (let i = 0; i < 34; i++) { const r = rng(i + 700); BEDS.push({ x: RIG.x + (r() - 0.5) * 7.6, z: RIG.z + (r() - 0.5) * 7.6, h: 5.8, size: 0.6 + r() * 0.6, kind: i % 3 === 0 ? 'tree' : i % 3 === 1 ? 'flowers' : 'bush', start: 0.4 + r() * 0.3 }) }
+  if (!plan.sea) group.remove(rig, derrickMesh) // only the open sea has oil under it
+  else for (let i = 0; i < 34; i++) { const r = rng(i + 700); BEDS.push({ x: RIG.x + (r() - 0.5) * 7.6, z: RIG.z + (r() - 0.5) * 7.6, h: 5.8, size: 0.6 + r() * 0.6, kind: i % 3 === 0 ? 'tree' : i % 3 === 1 ? 'flowers' : 'bush', start: 0.4 + r() * 0.3 }) }
 
-  const boats = ([[-14, 34, '#a85a4a'], [2, 42, '#5f8c86'], [-30, 38, '#c9a258'], [34, 38, '#5b7f96']] as const).map(([bx, bz, c], i) => {
-    const x = bx * plan.side, z = bz + plan.out
-    const m = place(boat(c).add(sail(), i % 2 ? '#fffaf0' : c, [0.02, 1.2, 0.2]).add(sail(), '#fffaf0', [-0.02, 1.2, 0.5], [1, 0.8, -0.6]), x, z, 0, i * 1.7, 0.65)
-    return { m, x, z, turn: i * 1.7 }
-  })
+  const boats: { m: Mesh; x: number; z: number; turn: number }[] = []
+  const moor = (c: string, x: number, z: number, i: number) => { const m = place(boat(c).add(sail(), i % 2 ? '#fffaf0' : c, [0.02, 1.2, 0.2]).add(sail(), '#fffaf0', [-0.02, 1.2, 0.5], [1, 0.8, -0.6]), x, z, 0, i * 1.7, 0.65); boats.push({ m, x, z, turn: i * 1.7 }) }
+  if (plan.kind === 'bay') ([[-14, 34, '#a85a4a'], [2, 42, '#5f8c86'], [-30, 38, '#c9a258'], [34, 38, '#5b7f96']] as const).forEach(([x, z, c], i) => moor(c, x * plan.side, z + plan.out, i))
+  else if (plan.wet) for (let i = 0, n = plan.kind === 'oasis' ? 1 : 4; i < 300 && boats.length < n; i++) {
+    const r = rng(i + 8100), at = beachAt(r(), -(plan.kind === 'oasis' ? 7 : plan.kind === 'island' ? 12 + r() * 14 : 8 + r() * 5))!
+    if (Math.hypot(at.x, at.z) > 100 || shore(at.x, at.z) > -6 || PIERS.some((p) => Math.abs(p.x - at.x) < 8 && Math.abs(p.z + 5 - at.z) < 17) || BRIDGES.some((b) => b.some((q) => Math.hypot(q.x - at.x, q.z - at.z) < 6)) || boats.some((o) => Math.hypot(o.x - at.x, o.z - at.z) < 22) || (plan.sea && Math.hypot(at.x - RIG.x, at.z - RIG.z) < 12)) continue
+    moor(['#a85a4a', '#5f8c86', '#c9a258', '#5b7f96'][boats.length], at.x, at.z, boats.length)
+  }
   return { doors, group, stacks, turbines, wheels, rig, derrick: derrickMesh, boats }
 }
 function bridge(b: Builder, deck: Bridge) {
@@ -337,7 +342,7 @@ function bridge(b: Builder, deck: Bridge) {
     beam(s, '#7d5638', point(o, side * 0.86, -0.2), point(i, side * 0.86, -0.2), 0.2, 0.16)
   })
   s.as('plain')
-  for (const at of [0.32, 0.68]) for (const side of [-1.3, 1.3]) { const i = Math.round(at * n), [x, h, z] = point(i, side, -0.2), foot = height(x, z) - 0.5; if (h - foot > 0.6) { b.at(stand(x, z, foot, 0)); s.tube('#7d5638', [0, (h - foot) / 2, 0], 0.12, h - foot, 0.11, 8) } }
+  for (const at of n < 50 ? [0.32, 0.68] : Array.from({ length: 9 }, (_, k) => (k + 1) / 10)) for (const side of [-1.3, 1.3]) { const i = Math.round(at * n), [x, h, z] = point(i, side, -0.2), foot = (n < 50 ? height(x, z) : bed(x, z)) - 0.5; if (h - foot > 0.6) { b.at(stand(x, z, foot, 0)); s.tube('#7d5638', [0, (h - foot) / 2, 0], n < 50 ? 0.12 : 0.2, h - foot, n < 50 ? 0.11 : 0.18, 8); if (n > 50 && side > 0) { b.at(stand(deck[i].x, deck[i].z, h - 0.1, Math.atan2(-deck[i].dz, deck[i].dx))); s.box('#7d5638', [0, 0, 0], [0.26, 0.26, 3.5]) } } }
   s.as('stone')
   for (const [p, way] of [[deck[0], -1], [last, 1]] as const) {
     const x = p.x + p.dx * way * RAMP, z = p.z + p.dz * way * RAMP; beam(s, '#cdb691', [p.x, p.h - 0.17, p.z], [x, height(x, z) - 0.14, z], 0.3, DECK * 2 + 0.1)

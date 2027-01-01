@@ -1,4 +1,5 @@
 // The town's festival: lanterns over the square, a laid table, a gramophone, and rockets over the sea.
+import { plan } from './plan.ts'
 import { AdditiveBlending, BufferAttribute, BufferGeometry, CanvasTexture, CircleGeometry, Color, Group, InstancedMesh, LatheGeometry, Matrix4, Mesh, MeshBasicMaterial, Points, PointsMaterial, Quaternion, SRGBColorSpace, Vector2, Vector3 } from 'three'
 import { BENCHES } from './buildings.ts'
 import { clamp, coast, height, mix, rng, stand, toWorld } from './globe.ts'
@@ -124,10 +125,10 @@ export function makeParty(clearOf: (x: number, z: number, room: number) => boole
   function launch() {
     const r = rockets.find((o) => o.t > LAST + RISE)
     if (!r) return
-    const x = PLAZA.x + (Math.random() - 0.5) * 60, z = coast(PLAZA.x) + 16 + Math.random() * 22
+    const x = PLAZA.x + (Math.random() - 0.5) * 60, z = plan.kind === 'bay' ? coast(PLAZA.x) + 16 + Math.random() * 22 : PLAZA.z + (Math.random() - 0.5) * 60, low = Math.max(0, height(x, z))
     r.t = 0; r.bang = false; r.kind = Math.floor(Math.random() * 3); r.high = 20 + Math.random() * 13
     r.hue.set(['#ff8a5c', '#ffd36b', '#7fe0d0', '#ff8fb4', '#a9c4ff'][Math.floor(Math.random() * 5)]); r.alt.set(r.kind === 1 ? '#fff2c8' : '#ffc35a')
-    toWorld(x, z, 0.4, r.from); toWorld(x + (Math.random() - 0.5) * 4, z, r.high, r.top); r.up.copy(r.top).sub(r.from).normalize()
+    toWorld(x, z, low + 0.4, r.from); toWorld(x + (Math.random() - 0.5) * 4, z, low + r.high, r.top); r.up.copy(r.top).sub(r.from).normalize()
   }
   const m = new Matrix4(), turn = new Matrix4(), q = new Quaternion()
   return {

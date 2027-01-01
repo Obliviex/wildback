@@ -1,6 +1,6 @@
 // The painted ground picture, and the thick carpet of grass that follows the camera around.
 import { BufferAttribute, Color, DataTexture, DataUtils, DoubleSide, Group, HalfFloatType, InstancedBufferAttribute, InstancedBufferGeometry, LinearFilter, Mesh, RGBAFormat, SRGBColorSpace, UnsignedByteType } from 'three'
-import { PATCH, coast, height, noise, rng, smooth, streamX } from './globe.ts'
+import { brook, height, noise, PATCH, rng, shore, smooth } from './globe.ts'
 import { groundColor } from './ground.ts'
 import { material, uniforms } from './heal.ts'
 import { CHURCH, FACTORY, HOUSES, LIGHTHOUSE, PLAZA, ROADS, RUIN, TOWERS, blocked } from './layout.ts'
@@ -34,10 +34,10 @@ export function paintGround() {
   for (let v = 0, k = 0; v < N; v++) for (let u = 0; u < N; u++, k++) {
     const x = ((u + 0.5) / N) * 2 * PATCH - PATCH, z = ((v + 0.5) / N) * 2 * PATCH - PATCH, r = Math.hypot(x, z)
     if (r > PATCH * 1.06) continue
-    const h = height(x, z), d = coast(x) - z, near = Math.min(road[k], walk[k]), square = Math.hypot(x - PLAZA.x, z - PLAZA.z), inTown = r < 126
+    const h = height(x, z), d = shore(x, z), near = Math.min(road[k], walk[k]), square = Math.hypot(x - PLAZA.x, z - PLAZA.z), inTown = r < 126
     groundColor(x, z, h, c, near)
     let grass = inTown ? smooth(9.6, 11.4, d) : smooth(1.4, 2.2, h)
-    if (inTown && grass) grass *= smooth(1.25, 1.9, near) * smooth(PLAZA.r, PLAZA.r + 0.8, square) * smooth(2.1, 3, Math.abs(x - streamX(z))) * (full[k] || (near > 2 && blocked(x, z, -1.3)) ? 0 : 1)
+    if (inTown && grass) grass *= smooth(1.25, 1.9, near) * smooth(PLAZA.r, PLAZA.r + 0.8, square) * smooth(2.1, 3, brook(x, z)) * (full[k] || (near > 2 && blocked(x, z, -1.3)) ? 0 : 1)
     if (grass) c.lerp(olive.copy(leafy).multiplyScalar(0.9 + noise(x * 0.6, 8, z * 0.6) * 0.2), under[k] * grass * 0.72)
     c.convertLinearToSRGB()
     px.set([c.r * 255, c.g * 255, c.b * 255, grass * 255], k * 4)

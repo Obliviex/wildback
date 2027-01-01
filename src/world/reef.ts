@@ -1,9 +1,9 @@
 // Under the bay: cliffs with green lids, drowned ruins, kelp and coral, the fish that live there, and the trash somebody dropped in.
 import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, DoubleSide, Group, IcosahedronGeometry, InstancedBufferAttribute, InstancedBufferGeometry, InstancedMesh, Matrix4, Mesh, Points, ShaderMaterial, Vector3, type DataTexture } from 'three'
-import { PATCH, R, bed, channel, clamp, coast, mix, noise, rng, smooth, stand, toWorld } from './globe.ts'
+import { bed, channel, clamp, coast, mix, noise, PATCH, R, rng, smooth, stand, toWorld, lane, shore } from './globe.ts'
 import { floorOf } from './ground.ts'
 import { DEEP_GLSL, DEEP_VIEW, GLSL, lookAgain, material, thin, uniforms } from './heal.ts'
-import { LIGHTHOUSE, PIERS, RIG, type Spot } from './layout.ts'
+import { LIGHTHOUSE, PIERS, RIG, type Spot, BRIDGES } from './layout.ts'
 import { plan } from './plan.ts'
 import { Shape, type V3 } from './shape.ts'
 
@@ -298,7 +298,9 @@ export const SUNKEN = 46
 
 export function makeReef(kinds: Junkyard) {
   LUMPS.length = 0
-  const group = new Group(), r = rng(431), sea = (x: number, z: number) => z - coast(x), river = (x: number, z: number) => Math.abs(x - channel(z)), first = plan.mid
+  const group = new Group(), r = rng(431), sea = (x: number, z: number) => -shore(x, z), river = lane, first = plan.mid, isle = plan.kind === 'island'
+  /** Round an island the sea floor goes on all the way, so things are spread round it too. */
+  const spin = (x: number, z: number): [number, number] => { if (!isle || r() < 0.3) return [x, z]; const a = r() * 6.283, c = Math.cos(a), s = Math.sin(a); return [x * c - z * s, x * s + z * c] }
   group.visible = false
   const clearOf = (x: number, z: number, room: number) => !LUMPS.some((l) => Math.hypot(l.x - x, l.z - z) < l.r + room)
   const inst = (g: BufferGeometry, mat: ReturnType<typeof material>, list: Matrix4[], reach: number, shadow = false, tints?: Color[]) => {
@@ -314,8 +316,8 @@ export function makeReef(kinds: Junkyard) {
   // cliffs with overhanging tops line the sandy path; they shrink to fit under the surface
   const crags: Matrix4[][] = [[], []], tops: { x: number; z: number; y: number; r: number }[] = []
   for (let i = 0; i < 700 && tops.length < 13; i++) {
-    const z = first + 16 + r() * 72, x = (r() - 0.5) * 128, wide = 3 + r() * 2.7, off = river(x, z)
-    if (sea(x, z) < 17 || Math.hypot(x, z) > 104 || off < wide + 2.4 || (tops.length < 7 && off > 15) || !clearOf(x, z, wide + 2) || Math.hypot(x - RIG.x, z - RIG.z) < 9 + wide || (plan.islet && Math.hypot(x - LIGHTHOUSE.x, z - LIGHTHOUSE.z) < 18 + wide)) continue
+    const [x, z] = isle ? spin((r() - 0.5) * 128, first + 10 + r() * 30) : ((q: number): [number, number] => [(r() - 0.5) * 128, q])(first + 16 + r() * 72), wide = (3 + r() * 2.7) * (plan.sea ? 1 : 0.6), off = river(x, z)
+    if (sea(x, z) < (plan.sea ? 17 : 13) || BRIDGES.some((b) => b.length > 50 && b.some((q) => Math.hypot(q.x - x, q.z - z) < wide + 3)) || Math.hypot(x, z) > 104 || off < wide + 2.4 || (tops.length < 7 && off > 15) || !clearOf(x, z, wide + 2) || (plan.sea && Math.hypot(x - RIG.x, z - RIG.z) < 9 + wide) || (plan.islet && Math.hypot(x - LIGHTHOUSE.x, z - LIGHTHOUSE.z) < 18 + wide)) continue
     const b = bed(x, z), top = Math.min(-2.3, b + 5 + r() * 4), tall = (top - b + 1) / 1.45
     if (tall < 2.2) continue
     const y = b - 0.6 + tall * 0.86, turn = r() * 6.28
@@ -325,7 +327,7 @@ export function makeReef(kinds: Junkyard) {
   crags.forEach((l, i) => inst(crag(i + 3, true), stone, l, 95, true))
   const boulders: Matrix4[][] = [[], [], []]
   for (let i = 0; i < 2600 && boulders[0].length + boulders[1].length + boulders[2].length < 190; i++) {
-    const z = first - 4 + r() * 92, x = (r() - 0.5) * 180, s = 0.22 + r() ** 3 * 2.1, near = LUMPS.some((l) => l.r > 2 && Math.hypot(l.x - x, l.z - z) < l.r + 3)
+    const [x, z] = ((q: number) => spin((r() - 0.5) * 180, q))(first - 4 + r() * 92), s = 0.22 + r() ** 3 * 2.1, near = LUMPS.some((l) => l.r > 2 && Math.hypot(l.x - x, l.z - z) < l.r + 3)
     if (sea(x, z) < 5 + s * 3 || Math.hypot(x, z) > 108 || river(x, z) < 1.4 + s || (!near && r() < 0.72) || !clearOf(x, z, s > 0.6 ? s * 0.4 : -0.6) || PIERS.some((p) => Math.hypot(p.x - x, p.z + 5 - z) < 6)) continue
     const b = bed(x, z); if (b + s * 1.3 > -0.3) continue
     boulders[i % 3].push(stand(x, z, b + s * 0.1, r() * 6.28, s, s * (0.8 + r() * 0.5), s)); if (s > 0.5) LUMPS.push({ x, z, y: b + s * 0.15, r: s * 0.82 })
@@ -341,20 +343,22 @@ export function makeReef(kinds: Junkyard) {
     for (let k = 0; k <= 10; k++) { const a = (k / 10) * Math.PI, y = h + 0.35 + Math.sin(a) * span * 0.36; ruin.box(old[k % 3], [-Math.cos(a) * span / 2, y, (r() - 0.5) * 0.08], [span * 0.165, 0.7, 0.95], [0, 0, Math.atan2(Math.cos(a) * 0.72, Math.sin(a))]); toWorld(x, z, 0, new Vector3()); LUMPS.push({ x: x - Math.cos(a) * dx, z: z - Math.cos(a) * dz, y: b + y, r: 0.55 }) }
     for (const s of [-1, 1]) ruin.box(old[0], [s * span / 2, h + 0.12, 0], [1.3, 0.3, 1.3])
   }
-  for (const [k, out] of [30, 38, 46].entries()) { const z = coast(channel(first + out)) + out, x = channel(z); if (LUMPS.every((l) => Math.hypot(l.x - x, l.z - z) > l.r + 3.4)) arch(x, z, Math.atan2(channel(z - 1) - channel(z + 1), 2) * -1, 5.6 - k * 0.4, 3.1 - k * 0.3) }
-  for (let i = 0, n = 0; i < 300 && n < 9; i++) { const z = first + 22 + r() * 34, x = channel(z) + (r() < 0.5 ? -1 : 1) * (4.4 + r() * 4); if (!clearOf(x, z, 1.3) || bed(x, z) > -6) continue; post(x, z, 0.9 + r() * 3.2); n++ }
+  if (plan.kind === 'bay' || isle) for (const [k, out] of (isle ? [20, 27, 34] : [30, 38, 46]).entries()) { const z = coast(channel(first + out)) + out, x = channel(z); if (LUMPS.every((l) => Math.hypot(l.x - x, l.z - z) > l.r + 3.4)) arch(x, z, Math.atan2(channel(z - 1) - channel(z + 1), 2) * -1, 5.6 - k * 0.4, 3.1 - k * 0.3) }
+  if (plan.sea || plan.kind === 'lake') for (let i = 0, n = 0; i < 300 && n < 9; i++) { const z = first + 22 + r() * 34, x = channel(z) + (r() < 0.5 ? -1 : 1) * (4.4 + r() * 4); if (!clearOf(x, z, 1.3) || bed(x, z) > -6) continue; post(x, z, 0.9 + r() * 3.2); n++ }
   // the pier and the oil platform stand on the bottom too
   const wood = new Shape()
   for (const p of PIERS) for (const [px, k] of [...[-1.3, 1.3].flatMap((x) => [-4, -1, 2, 5, 8].map((q) => [x, q])), [-2.8, 11.4], [2.8, 11.4], [-2.8, 14.9], [2.8, 14.9], [0, 14.9]]) {
     const b = bed(p.x + px, p.z + k); wood.base.copy(stand(p.x + px, p.z + k, 0)); wood.tube('#7b6248', [0, (b - 1.2) / 2, 0], 0.18, -b + 0.4, 0.17, 8); if (b < -0.9) LUMPS.push({ x: p.x + px, z: p.z + k, y: b / 2, r: 0.2, tall: -b / 2 })
   }
-  for (const px of [-3, 3]) for (const pz of [-3, 3]) { const b = bed(RIG.x + px, RIG.z + pz); wood.base.copy(stand(RIG.x, RIG.z, 0)); wood.tube('#a8674a', [px, b / 2 - 1, pz], 0.52, -b + 2, 0.5, 12); LUMPS.push({ x: RIG.x + px, z: RIG.z + pz, y: b / 2, r: 0.55, tall: -b / 2 }) }
+  if (plan.sea) for (const px of [-3, 3]) for (const pz of [-3, 3]) { const b = bed(RIG.x + px, RIG.z + pz); wood.base.copy(stand(RIG.x, RIG.z, 0)); wood.tube('#a8674a', [px, b / 2 - 1, pz], 0.52, -b + 2, 0.5, 12); LUMPS.push({ x: RIG.x + px, z: RIG.z + pz, y: b / 2, r: 0.55, tall: -b / 2 }) }
+  // the legs of the long bridges, for whoever swims between them
+  for (const d of BRIDGES) if (d.length > 50) for (let k = 1; k < 10; k++) for (const side of [-1.3, 1.3]) { const p = d[Math.round((k / 10) * (d.length - 1))], x = p.x - p.dz * side, z = p.z + p.dx * side, b = bed(x, z); if (b < -0.5) LUMPS.push({ x, z, y: b / 2, r: 0.24, tall: -b / 2 }) }
   // an old rowing boat that never came home
-  { let x = 0, z = 0; for (let i = 0; i < 400; i++) { z = first + 15 + r() * 14; x = channel(z) + (r() < 0.5 ? -1 : 1) * (3 + r() * 4); if (clearOf(x, z, 2.4)) break }
+  if (plan.swim) { let x = 0, z = 0; for (let i = 0; i < 400; i++) { z = first + 15 + r() * 14; x = channel(z) + (r() < 0.5 ? -1 : 1) * (3 + r() * 4); if (clearOf(x, z, 2.4) && sea(x, z) > 7) break }
     const b = bed(x, z); wood.base.copy(stand(x, z, b + 0.5, 0.8)).multiply(new Matrix4().makeRotationZ(0.5))
     for (let k = 0; k < 9; k++) { const t = k / 8 - 0.5, w = 1.05 * Math.sqrt(1 - (t * 1.9) ** 2 + 0.02); for (const s of [-1, 1]) { wood.box('#8a6a49', [s * w * 0.85, 0.32, t * 4.2], [0.09, 0.85, 0.1], [0, 0, -s * 0.5]); if (k < 8 && !(k === 3 && s > 0)) for (const y of [0, 0.3, 0.6]) wood.box(['#7a6047', '#91714f', '#6b563f'][(k + (y > 0 ? 1 : 0)) % 3], [s * w * (0.62 + y * 0.5), y, t * 4.2 + 0.26], [0.06, 0.29, 0.56], [0, s * (t + 0.06) * 0.9, -s * 0.45]) } }
     wood.box('#6b563f', [0, -0.14, 0], [0.25, 0.14, 4.2]).box('#91714f', [0, 0.5, 0.6], [1.6, 0.06, 0.3]); LUMPS.push({ x, z, y: b + 0.4, r: 1 }) }
-  for (const s of [ruin, wood]) { const m = new Mesh(s.build(), material({ clean: true, reef: 'stone' })); m.castShadow = m.receiveShadow = true; group.add(m) }
+  for (const s of [ruin, wood]) { if (!s.parts.length) continue; const m = new Mesh(s.build(), material({ clean: true, reef: 'stone' })); m.castShadow = m.receiveShadow = true; group.add(m) }
 
   // ---- what grows
   const weed = (swell: number) => material({ clean: true, reef: 'weed', swell }, { side: DoubleSide }), glow = (swell: number) => material({ clean: true, reef: 'glow', swell }, { side: DoubleSide })
@@ -372,7 +376,7 @@ export function makeReef(kinds: Junkyard) {
   for (const [k, o] of beds.entries()) {
     const list: Matrix4[] = []
     for (let i = 0; i < o.n * 60 && list.length < o.n; i++) {
-      const z = first - 6 + r() * 98, x = (r() - 0.5) * 170, s = mix(...o.size, r())
+      const [x, z] = ((q: number) => spin((r() - 0.5) * 170, q))(first - 6 + r() * 98), s = mix(...o.size, r())
       if (Math.hypot(x, z) > 108 || sea(x, z) < 7 || (o.gather && noise(x * 0.13 + k * 13, k, z * 0.13) < o.gather)) continue
       const b = bed(x, z)
       if (b + (o.tall ?? 1.4) * s > -0.7 || !o.fit(x, z, floorOf(x, z, b)[0], b) || !clearOf(x, z, -0.5)) continue
@@ -386,25 +390,25 @@ export function makeReef(kinds: Junkyard) {
   // ---- fish, wherever there is open water for them
   const LOOKS: [string, string][] = [['#5f9fc0', '#e8f6f6'], ['#ff8a2a', '#ffd9a0'], ['#2557c8', '#7fc3ff'], ['#ffc22e', '#fff3b8'], ['#d8527e', '#ffd4d0'], ['#43b3a0', '#f2ffd8']]
   const schools: School[] = []
-  const lane = (o: School) => { let top = -99; for (let a = 0; a < 6.28; a += 0.25) { const x = o.x + Math.cos(a) * o.rx, z = o.z + Math.sin(a) * o.rz; if (Math.hypot(x, z) > 110 || sea(x, z) < 6) return false; top = Math.max(top, bed(x, z)); if (LUMPS.some((l) => Math.hypot(l.x - x, l.z - z) < l.r + o.spread * 0.45 && Math.abs(l.y - o.y) < (l.tall ?? 0) + l.r + o.tall * 0.5)) return false } return o.y - o.tall / 2 > top + 0.5 && o.y + o.tall / 2 < -0.5 }
+  const round = (o: School) => { let top = -99; for (let a = 0; a < 6.28; a += 0.25) { const x = o.x + Math.cos(a) * o.rx, z = o.z + Math.sin(a) * o.rz; if (Math.hypot(x, z) > 110 || sea(x, z) < 6) return false; top = Math.max(top, bed(x, z)); if (LUMPS.some((l) => Math.hypot(l.x - x, l.z - z) < l.r + o.spread * 0.45 && Math.abs(l.y - o.y) < (l.tall ?? 0) + l.r + o.tall * 0.5)) return false } return o.y - o.tall / 2 > top + 0.5 && o.y + o.tall / 2 < -0.5 }
   const hall = channel(first + 27)
-  for (let i = 0; i < 400 && !schools.length; i++) { const z = first + 22 + r() * 30, x = hall + (r() - 0.5) * 30, o: School = { x, z, y: -4.6, rx: 3.6, rz: 3.6, n: 520, speed: 0.55, spread: 2.4, tall: 5.4, size: 0.34, look: LOOKS[0], fat: 0.72, ball: true }; if (lane({ ...o, tall: 4.6 }) || i > 380) schools.push(o) }
-  for (let i = 0; i < 9000 && schools.length < 30; i++) {
-    const k = schools.length, kind = k % 6, z = first + 9 + r() * 74, x = (k < 16 ? channel(z) : 0) + (r() - 0.5) * (k < 16 ? 26 : 120), few = [70, 14, 22, 16, 12, 34][kind], size = [0.3, 0.62, 0.42, 0.5, 0.46, 0.34][kind]
+  for (let i = 0; i < 400 && !schools.length; i++) { const z = first + 22 + r() * 30, x = hall + (r() - 0.5) * 30, o: School = { x, z, y: -4.6, rx: 3.6, rz: 3.6, n: 520, speed: 0.55, spread: 2.4, tall: 5.4, size: 0.34, look: LOOKS[0], fat: 0.72, ball: true }; if (round({ ...o, tall: 4.6 }) || (i > 380 && plan.kind === 'bay')) schools.push(o) }
+  if (plan.swim) for (let i = 0; i < 9000 && schools.length < 30; i++) {
+    const k = schools.length, kind = k % 6, [x, z] = ((q: number) => spin((k < 16 ? channel(q) : 0) + (r() - 0.5) * (k < 16 ? 26 : 120), q))(first + 9 + r() * (isle ? 30 : 74)), few = [70, 14, 22, 16, 12, 34][kind], size = [0.3, 0.62, 0.42, 0.5, 0.46, 0.34][kind]
     const o: School = { x, z, y: -1.4 - r() * 8, rx: 2.5 + r() * 7, rz: 2.5 + r() * 6, n: few, speed: 0, spread: [3.4, 2.4, 2.4, 2.6, 2, 3][kind], tall: [1.8, 0.9, 1.3, 1, 0.9, 1.4][kind], size, look: LOOKS[kind], fat: [0.72, 1.05, 1.35, 1.5, 1.15, 0.8][kind] }
     o.speed = ((r() < 0.5 ? -1 : 1) * [1.1, 0.5, 0.6, 0.55, 0.45, 0.9][kind]) / ((o.rx + o.rz) / 2)
-    if (lane(o)) schools.push(o)
+    if (round(o)) schools.push(o)
   }
   const swarm = makeFish(schools), ceiling = makeCeiling(), beams = makeBeams()
   const vents: { x: number; z: number; y: number }[] = []
-  for (let i = 0; i < 900 && vents.length < 9; i++) { const z = first + 14 + r() * 60, x = channel(z) + (r() - 0.5) * 20; if (clearOf(x, z, 0.5) && bed(x, z) < -4.5 && vents.every((v) => Math.hypot(v.x - x, v.z - z) > 9)) vents.push({ x, z, y: bed(x, z) }) }
+  for (let i = 0; i < 900 && vents.length < 9; i++) { const z = first + 14 + r() * 60, x = channel(z) + (r() - 0.5) * 20; if (clearOf(x, z, 0.5) && bed(x, z) < (plan.sea ? -4.5 : -2) && vents.every((v) => Math.hypot(v.x - x, v.z - z) > 9)) vents.push({ x, z, y: bed(x, z) }) }
   const drift = makeDrift(vents)
   group.add(swarm.mesh, ceiling, beams, drift.motes, drift.foam)
 
   // ---- the trash that sank
   const bits: (Sunk & { kind: number; shape: number; mesh: Mesh })[] = [], pr = rng(977), bare = material({ clean: true, skin: true, worn: true }), taken = new Set<number>()
-  for (let i = 0; i < 6000 && bits.length < SUNKEN; i++) {
-    const z = first + 1 + pr() * 66, x = channel(z) + (pr() - 0.5) * (pr() < 0.6 ? 14 : 64), k = Math.floor(pr() * kinds.length), shape = Math.floor(pr() * kinds[k].shapes.length)
+  if (plan.swim) for (let i = 0; i < 9000 && bits.length < (plan.kind === 'oasis' ? 16 : SUNKEN); i++) {
+    const q = first + 1 + pr() * 66, c0 = channel(q) + (pr() - 0.5) * (pr() < 0.6 ? 14 : 64), a = isle && pr() > 0.4 ? pr() * 6.283 : 0, x = c0 * Math.cos(a) - q * Math.sin(a), z = c0 * Math.sin(a) + q * Math.cos(a), k = Math.floor(pr() * kinds.length), shape = Math.floor(pr() * kinds[k].shapes.length)
     if (sea(x, z) < 6 || bed(x, z) > -1.5 || Math.hypot(x, z) > 100 || !clearOf(x, z, 0.4) || bits.some((b) => Math.hypot(b.x - x, b.z - z) < 2.2)) continue
     const g = kinds[k].shapes[shape]; if (!g.boundingSphere) g.computeBoundingSphere()
     const scale = clamp(0.2 / g.boundingSphere!.radius, 0.6, 1.9), y = bed(x, z), mesh = new Mesh(g.clone(), bare); tint.set(kinds[k].tints[Math.floor(pr() * kinds[k].tints.length)])
@@ -417,7 +421,7 @@ export function makeReef(kinds: Junkyard) {
   let moving = false, share = 0
   const wake = (b: Spot) => { for (let v = 0; v < N; v++) { const dz = cell(v) - b.z; if (Math.abs(dz) > 13) continue; for (let u = 0; u < N; u++) { const d = Math.hypot(cell(u) - b.x, dz); if (d < 13) want[v * N + u] = Math.max(want[v * N + u], smooth(13, 5, d)) } } moving = true }
   const write = () => { const px = map.image.data as Uint8Array; for (let k = 0; k < now.length; k++) px[k] = now[k] * 255; map.needsUpdate = true }
-  const tell = () => { uniforms.uPure.value = clamp(0.22 + 0.78 * Math.max(share, taken.size / bits.length)); swarm.some(0.35 + 0.65 * uniforms.uPure.value); for (const b of bits) b.mesh.visible = !taken.has(b.id) }
+  const tell = () => { uniforms.uPure.value = clamp(0.22 + 0.78 * Math.max(share, bits.length ? taken.size / bits.length : 1)); swarm.some(0.35 + 0.65 * uniforms.uPure.value); for (const b of bits) b.mesh.visible = !taken.has(b.id) }
   write(); tell()
 
   return {

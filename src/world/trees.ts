@@ -119,6 +119,20 @@ export function oak(seed: number): Grown {
   stubs(trunk, limbs, 1, r)
   return { clumps, limbs }
 }
+/** Weeping willow: a leaning trunk, a high round crown, and long curtains that hang nearly to the ground. */
+export function willow(seed: number): Grown {
+  const r = rng(seed * 67 + 9), a = r() * 6.283, high = 2.3 + r() * 0.5, top = V(Math.cos(a) * 0.5, high, Math.sin(a) * 0.5), clumps: Clump[] = [], trunk = [V(0, -0.5, 0), V(top.x * 0.2, high * 0.4, top.z * 0.2), top], limbs: Limb[] = [{ path: trunk, r0: 0.42, r1: 0.3, root: true }]
+  for (let i = 0; i < 5; i++) {
+    const b = a + i * 1.257 + (r() - 0.5) * 0.5, far = 1.1 + r() * 0.5, end = V(top.x + Math.cos(b) * far, high + 2 + r() * 0.6, top.z + Math.sin(b) * far)
+    limbs.push({ path: reach(along(trunk, 0.9), end, 0.25, r), r0: 0.19, r1: 0.06 }); clumps.push([end.x, end.y, end.z, 0.95 + r() * 0.3, 0.62 + r() * 0.2])
+  }
+  clumps.push([top.x, high + 2.9, top.z, 1.25, 0.7])
+  for (let i = 0; i < 17; i++) { // the curtains, an outer ring and a few further in
+    const b = i * 2.4 + r() * 0.5, far = (i < 12 ? 1.95 : 1.15) + r() * 0.4, long = 0.95 + r() * 0.75, y = high + 1.75 + r() * 0.5
+    clumps.push([top.x + Math.cos(b) * far, y - long * 0.8, top.z + Math.sin(b) * far, 0.27 + r() * 0.16, long])
+  }
+  return { clumps, limbs }
+}
 /** Almond and other blossom trees: low, open and many-stemmed. */
 export function almond(seed: number): Grown {
   const r = rng(seed * 57 + 11), a = r() * 6.283, high = 0.8 + r() * 0.4, top = V(Math.cos(a) * 0.15, high, Math.sin(a) * 0.15), clumps: Clump[] = [], trunk = [V(0, -0.4, 0), V((r() - 0.5) * 0.12, high * 0.5, (r() - 0.5) * 0.12), top], limbs: Limb[] = [{ path: trunk, r0: 0.25, r1: 0.2, root: true }]

@@ -9,7 +9,7 @@ import { FAVOURS } from './scenes.ts'
 import type { Deed } from './quests.ts'
 import { SUNK } from './world/reef.ts'
 import { chat, feelOf, who, type Line, type Place } from './talk.ts'
-import { BABIES, RETURNS, type Species } from './world/creatures.ts'
+import { BABIES, livesHere, RETURNS, type Species } from './world/creatures.ts'
 import type { Someone, Sown, Tool, World } from './world/world.ts'
 import type { Target } from './world/visitor.ts'
 
@@ -244,6 +244,6 @@ export function makeStroll(o: Needs) {
       if (what === 'treat' || o.data.seeds < u.cost) { w.walk.tool = null; seeds() }
     },
     /** The animals that have come back so far. */
-    home: (cleared: number) => RETURNS.filter((r) => cleared >= r.at).map((r) => r.name),
+    home: (cleared: number) => RETURNS.filter((r) => cleared >= r.at && livesHere(r.kind)).map((r) => r.name),
   }
 }

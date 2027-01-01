@@ -1,13 +1,13 @@
 // Finding a way through the city: what is solid, how to walk around it, and where nobody can stand.
 import { BENCHES } from './buildings.ts'
-import { coast, height, streamX } from './globe.ts'
+import { brook, height, shore } from './globe.ts'
 import { BRIDGES, DECK, RAMP, deckAt, CHURCH, FACTORY, HOUSES, JUNK, LIGHTHOUSE, OBSTACLES, PLAZA, RUIN, TOWERS, roadDistance, type Spot } from './layout.ts'
 import { touches } from './pier.ts'
 import { TREES } from './plants.ts'
 
 /** At home in any water, or only in the sea. */
 type Swims = boolean | 'sea'
-type Thing = Spot & { r: number; w: number; d: number; turn: number; junk: number }
+type Thing = Spot & { r: number; w: number; d: number; turn: number; junk: number; /** Part of a long bridge, which you can also be underneath. */ rail?: boolean }
 let cleared: ReadonlySet<number> = new Set()
 /** Junk in this set has been taken away, so the ground under it is free again. */
 export const setCleared = (ids: ReadonlySet<number>) => { cleared = ids }
@@ -36,7 +36,7 @@ export function obstacles() {
   for (const b of BENCHES) add({ x: b.x, z: b.z, r: 0.92, w: 0.87, d: 0.33, turn: b.turn, junk: -1 })
   for (const o of OBSTACLES) round(o, o.r)
   // the railings of a bridge, so nobody steps on or off it halfway
-  for (const b of BRIDGES) for (let i = 2; i < b.length - 1; i += 2) for (const side of [-DECK, DECK]) { const p = b[i - 1], q = b[Math.min(i + 1, b.length - 1)], long = Math.hypot(q.x - p.x, q.z - p.z) / 2; add({ x: (p.x + q.x) / 2 - b[i].dz * side, z: (p.z + q.z) / 2 + b[i].dx * side, r: long + 0.1, w: long, d: 0.08, turn: Math.atan2(-(q.z - p.z), q.x - p.x), junk: -1 }) }
+  for (const b of BRIDGES) for (let i = 2; i < b.length - 1; i += 2) for (const side of [-DECK, DECK]) { const p = b[i - 1], q = b[Math.min(i + 1, b.length - 1)], long = Math.hypot(q.x - p.x, q.z - p.z) / 2; add({ x: (p.x + q.x) / 2 - b[i].dz * side, z: (p.z + q.z) / 2 + b[i].dx * side, r: long + 0.1, w: long, d: 0.08, turn: Math.atan2(-(q.z - p.z), q.x - p.x), junk: -1, rail: b.length > 50 }) }
   for (const j of JUNK) round(j, 0.8 * j.size, j.id)
   // and the open sides of the ramps, where they stand too high to step onto
   for (const b of BRIDGES) for (const [p, way] of [[b[0], -1], [b[b.length - 1], 1]] as const) for (const side of [-DECK, DECK]) for (const k of [0.15, 0.45, 0.75, 1.05]) {
@@ -46,8 +46,9 @@ export function obstacles() {
   const near = (x: number, z: number) => cells.get(cellOf(x, z)) ?? none
 
   /** How deep a spot is inside something, and the shortest way out in `out`. */
-  const out = { x: 0, z: 0 }
+  const out = { x: 0, z: 0 }, at = { /** Down in the water, under the long bridges. */ low: false }
   function depth(t: Thing, x: number, z: number, room: number) {
+    if (t.rail && at.low) return 0
     const dx = x - t.x, dz = z - t.z, far = t.r + room, d2 = dx * dx + dz * dz
     if (d2 >= far * far || (t.junk >= 0 && cleared.has(t.junk))) return 0
     if (!t.w) { const d = Math.sqrt(d2) || 0.001; out.x = dx / d; out.z = dz / d; return far - d }
@@ -58,8 +59,8 @@ export function obstacles() {
     return eb
   }
   /** Nobody but you uses the ramps of the piers. */
-  const pier = (x: number, z: number, room: number, swims: Swims) => swims !== 'sea' && coast(x) - z < 6 && touches(x, z, room)
-  const wet = (x: number, z: number, sea = false) => sea && coast(x) - z < 2.5 ? false : coast(x) - z < 1 || (Math.abs(x - streamX(z)) < 1.95 && deckAt(x, z) === undefined)
+  const pier = (x: number, z: number, room: number, swims: Swims) => swims !== 'sea' && shore(x, z) < 6 && touches(x, z, room)
+  const wet = (x: number, z: number, sea = false) => sea && shore(x, z) < 2.5 ? false : (shore(x, z) < 1 || brook(x, z) < 1.95) && deckAt(x, z) === undefined
   /** Can someone this wide stand here? `swims` for those at home in the water. */
   function free(x: number, z: number, room: number, swims: Swims = false) {
     for (const t of near(x, z)) if (depth(t, x, z, room) > 0.001) return false
@@ -95,7 +96,7 @@ export function obstacles() {
     }
     if (push) bend(h, push)
   }
-  return { free, clear, move, steer }
+  return { free, clear, move, steer, at }
 }
 /** Turns a unit vector towards its left by `push`. */
 export function bend(h: Spot, push: number) {

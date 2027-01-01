@@ -1,13 +1,15 @@
 // Puts the planet together, moves the camera, and turns minutes of focus into a cleaner bay.
+import { makeTowns } from './towns.ts'
+import { bakeSky } from './evening.ts'
 import type { Feel } from '../talk.ts'
-import { Color, ConeGeometry, DirectionalLight, Group, HemisphereLight, type InstancedMesh, DoubleSide, Mesh, type Object3D, MeshBasicMaterial, PCFShadowMap, RingGeometry, PerspectiveCamera, Quaternion, Raycaster, Scene, Vector2, Vector3, WebGLRenderer } from 'three'
+import { Color, ConeGeometry, DirectionalLight, Group, HemisphereLight, type InstancedMesh, DoubleSide, Mesh, type Object3D, MeshBasicMaterial, Matrix3, PCFShadowMap, RingGeometry, PerspectiveCamera, Quaternion, Raycaster, Scene, Vector2, Vector3, WebGLRenderer } from 'three'
 import { makeBins } from './bins.ts'
 import { makeTown } from './buildings.ts'
-import { BABIES, makeCreatures, RETURNS, type Species } from './creatures.ts'
+import { BABIES, livesHere, makeCreatures, RETURNS, type Species } from './creatures.ts'
 import { UNDER } from '../wildlife.ts'
 import { LEAF, makeClouds, PUFF_HIDES, makeEffects, PARTY } from './effects.ts'
-import { R, bed, clamp, coast, dirAt, fromWorld, height, mix, smooth, stand, toWorld } from './globe.ts'
-import { clearness, makeFarCities, makeGround, mixPaints, makeSky } from './ground.ts'
+import { bed, clamp, coast, dirAt, fromWorld, height, mix, R, smooth, stand, toWorld, shore } from './globe.ts'
+import { clearness, makeGround, mixPaints, makeSky } from './ground.ts'
 import { clearLand, healAt, healed, lookFrom, material, setGift, setHealed, showEverything, stepHeal, uniforms, untouched } from './heal.ts'
 import { BINS, blocked, FACTORY, floorAt, OBSTACLES, GIFT, JUNK, PIERS, PLAZA, ROADS, nextPiece, PIECES, type Junk } from './layout.ts'
 import { makeJunk, models } from './junk.ts'
@@ -78,6 +80,12 @@ type Events = {
 }
 
 /** `page` is for the website: the world sits behind a scrolling page, so it leaves scrolling and zooming alone. */
+/** Where the evening sun stands: ahead of you and off to one side as you look at the city from home, so it glitters on the water and lights the edges of things. */
+function sunFor() {
+  const look = { bay: 0.32, lake: 0.32, river: 0.62, island: 0.32, valley: 0.16, hill: 0.4, woods: 0.5, oasis: 0.42 }[plan.kind] * plan.side, a = look + SUN_SIDE * (plan.side > 0 ? 1 : -1), up = 0.42
+  return new Vector3(-Math.sin(a) * Math.cos(up), Math.sin(up), -Math.cos(a) * Math.cos(up))
+}
+const SUN_SIDE = 1.25
 export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => boolean, page = false) {
   const renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: 'low-power' })
   renderer.shadowMap.enabled = true
@@ -86,7 +94,9 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   const small = matchMedia('(pointer: coarse)').matches // phones get fewer, cheaper effects
   const scene = new Scene(), camera = new PerspectiveCamera(44, 1, 1, 6000), look_ = makeLook(renderer, small ? 2 : 4), mirror = makeMirror(renderer)
   renderer.info.autoReset = false
-  const sunDir = uniforms.uSunDir.value.clone()
+  // the sun stands low, a little to one side of where you look from home; seen from space it is higher, or half the planet would be dark
+  const lowSun = sunFor(), highSun = new Vector3(-0.42, 0.66, 0.66).normalize(), sunDir = lowSun.clone(); uniforms.uSunDir.value.copy(lowSun)
+  const eve = bakeSky(renderer, lowSun, plan.city, small); uniforms.uSky.value = eve.texture
   const sun = new DirectionalLight('#fff', 3), sky = new HemisphereLight('#f4f5f2', '#d8d0ca', 1)
   sun.castShadow = true
   sun.shadow.mapSize.set(2048, 2048)
@@ -106,7 +116,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   const plants = makePlants(); took('plants')
   paintGround(); took('paint')
   const junk = makeJunk(), reef = makeReef(junk.loose.kinds); took('reef')
-  const water = makeWater([town.group, streets.group], town.derrick), air = makeSky(), life = makeCreatures(), fx = makeEffects(), clouds = makeClouds(), cities = makeFarCities()
+  const water = makeWater([town.group, streets.group], town.derrick), air = makeSky(), life = makeCreatures(), fx = makeEffects(), clouds = makeClouds(), cities = makeTowns()
   took('rest'); paintTall(); took('tall')
   const spray = makeSpray()
   life.onSplash((x, z, big) => spray.splash(x, z, big))
@@ -138,6 +148,10 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
 
   // ---- Camera ----
   const HOME = { x: 2, z: plan.city ? coast(2) - 17.3 : 0, yaw: 0.32 * plan.side, pitch: 0.125, dist: 47 }
+  if (plan.kind !== 'bay') Object.assign(HOME, { // where each kind of place looks its best from
+    lake: { x: plan.pool.x, z: coast(plan.pool.x) - 15, dist: 62, pitch: 0.17 }, river: { x: PLAZA.x - 6, z: coast(PLAZA.x) + 6, yaw: 0.62 * plan.side, dist: 58, pitch: 0.2 }, island: { x: PLAZA.x, z: coast(PLAZA.x) - 24, dist: 76, pitch: 0.16 },
+    valley: { x: PLAZA.x - plan.side * 10, z: PLAZA.z - 8, yaw: 0.16 * plan.side, dist: 58, pitch: 0.24 }, hill: { x: plan.crest.x, z: plan.crest.z + 16, yaw: 0.4 * plan.side, dist: 70, pitch: 0.13 }, woods: { x: PLAZA.x, z: PLAZA.z, yaw: 0.5 * plan.side, dist: 48, pitch: 0.34 }, oasis: { x: plan.pool.x, z: plan.pool.z - plan.pool.b - 4, yaw: 0.42 * plan.side, dist: 54, pitch: 0.2 }, bay: {},
+  }[plan.kind])
   const SPACE = { x: 0, z: 0, yaw: 0.7, pitch: 1.12, dist: 2150 }
   const cam = { ...SPACE }, goal = { ...SPACE }, spin = { yaw: 0, pitch: 0 }
   const ease = { rise: 0, reach: 1 } // how far the camera has moved aside to see past the buildings
@@ -182,29 +196,35 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     const onFoot = visit.on && !shift.moving
     camera.setViewOffset(w, h, onFoot ? 0 : -w * aside, onFoot ? 0 : h * lift, w, h)
     camera.updateProjectionMatrix()
+    cities.from(camera.position.distanceTo(centre) - R)
     lookFrom(camera, cam.dist); streets.near(camera.position)
+    { const p = camera.projectionMatrix.elements; camera.updateMatrixWorld(); uniforms.uWay.value.set(1 / p[0], 0, p[8] / p[0], 0, 1 / p[5], p[9] / p[5], 0, 0, -1).premultiply(turnOnly.setFromMatrix4(camera.matrixWorld)) }
     const space = smooth(230, 1240, camera.position.distanceTo(centre) - R)
     air.u.uSpace.value = space
     return space
   }
+  const turnOnly = new Matrix3()
   let lift = 0.08, liftGoal = 0.08, aside = 0, asideGoal = 0
 
   // ---- What the world looks like at a given amount of healing ----
-  const goldHaze = new Color('#ecd3a0'), dirtyHaze = new Color('#8d6c4e'), cleanHaze = new Color('#bfdde2'), evening = new Color('#a9655f'), ember = new Color('#ff9455'), violet = new Color('#9d95cc'), plum = new Color('#8a6a78'), dirtySun = new Color('#ffcf94'), cleanSun = new Color('#fff0d0'), blue = new Color('#5b8fc4'), above = new Color(), glowing = new Color(), duskTop = new Color(0.24, 0.13, 0.27), duskLow = new Color(0.92, 0.42, 0.24)
+  const goldHaze = new Color('#ecd3a0'), dirtyHaze = new Color('#8d6c4e'), cleanHaze = new Color('#a3a6bd'), sunHaze = new Color('#f0bd8c'), evening = new Color('#a9655f'), ember = new Color('#ff9455'), violet = new Color('#9d95cc'), plum = new Color('#8a6a78'), dirtySun = new Color('#ffcf94'), cleanSun = new Color('#ffbd7c'), blue = new Color('#5b8fc4'), above = new Color(), glowing = new Color(), duskTop = new Color(0.24, 0.13, 0.27), duskLow = new Color(0.92, 0.42, 0.24)
   const count = () => cleared.size
   function paint(c: number, m: number[], space: number) {
     uniforms.uHaze.value.copy(dirtyHaze).lerp(goldHaze, clamp(c * 2)).lerp(cleanHaze, clamp(c * 2 - 1)).lerp(blue, space * 0.5)
-    uniforms.uHazeAmount.value = mix(mix(0.0074, 0.0050, c) / (1 + Math.max(0, cam.dist - 55) / 75), 0.00005, Math.sqrt(space)) // it thins out as you rise above it
+    uniforms.uHazeAmount.value = mix(mix(0.0074, 0.0040, c) / (1 + Math.max(0, cam.dist - 55) / 75), 0.00005, Math.sqrt(space)) // it thins out as you rise above it
     sun.color.copy(dirtySun).lerp(cleanSun, c)
-    sun.intensity = mix(2, 2.55, c)
-    sky.intensity = mix(0.95, 1.02, c)
+    sun.intensity = mix(mix(2, 4.1, c), 3.5, space)
+    sky.intensity = mix(0.95, mix(0.80, 1.02, space), c)
     if (uniforms.uUnder.value) { sky.intensity = 1.62; sky.color.set('#d6fbff'); sky.groundColor.set('#7fb9b0'); sun.intensity = 3.1; sun.color.set('#fff6d8') } else { sky.color.set('#f4f5f2'); sky.groundColor.set('#d8d0ca') }
     uniforms.uClear.value = c
+    uniforms.uRich.value = smooth(0.4, 1, c) * (1 - space)
+    uniforms.uHazeSun.value.copy(uniforms.uHaze.value).lerp(sunHaze, smooth(0.3, 1, c) * (1 - space))
+    sunDir.copy(lowSun).lerp(highSun, smooth(0.02, 0.5, space)).normalize(); uniforms.uSunDir.value.copy(sunDir)
     const k = fest.dusk * (uniforms.uUnder.value ? 0.4 : 1)
     uniforms.uDusk.value = smooth(0, 1, k)
     if (!uniforms.uUnder.value) { // the sky lights the shade: its own colour from above, and what the horizon gives back from below
       const e = smooth(0, 1, k), tint = (top: Color, to: Color, much: number) => { const l = top.r * 0.3 + top.g * 0.55 + top.b * 0.15; to.lerp(glowing.copy(top).multiplyScalar(0.92 / Math.max(l, 0.05)), much) }
-      tint(above.setRGB(mix(0.30, 0.20, c), mix(0.23, 0.53, c), mix(0.18, 0.80, c)).lerp(duskTop, e), sky.color, 0.17); tint(above.setRGB(mix(0.44, 0.70, c), mix(0.30, 0.80, c), mix(0.19, 0.74, c)).lerp(duskLow, e), sky.groundColor, 0.14)
+      tint(above.setRGB(mix(0.30, 0.34, c), mix(0.23, 0.42, c), mix(0.18, 0.72, c)).lerp(duskTop, e), sky.color, mix(0.17, 0.5, c)); tint(above.setRGB(mix(0.44, 0.70, c), mix(0.30, 0.80, c), mix(0.19, 0.74, c)).lerp(duskLow, e), sky.groundColor, 0.14)
     }
     if (k) { uniforms.uHaze.value.lerp(evening, k * 0.8 * (1 - space)); sun.color.lerp(ember, k * 0.75); sun.intensity *= 1 - k * 0.5; sky.color.lerp(violet, k); sky.groundColor.lerp(plum, k); sky.intensity *= 1 - k * 0.12 }
     water.flow.value = m[0]
@@ -706,7 +726,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     let best = { yaw: 0.35, dist: 18, pitch: 0.24 }, least = Infinity
     const base = Math.max(0, height(j.x, j.z)) + 1.1, close = <T extends { x: number; z: number }>(l: T[]) => l.filter((o) => Math.hypot(o.x - j.x, o.z - j.z) < 46), posts = close(OBSTACLES), trees = close(TREES).filter((o) => healAt(o.x, o.z) > 0.2)
     for (const dist of [13, 17, 22, 9]) for (const pitch of [0.13, 0.22, 0.34, 0.5, 0.75, 1.05]) for (let yaw = -2.8; yaw < 3.4; yaw += 0.22) {
-      let bad = Math.abs(yaw - 0.35) * 0.22 + (coast(j.x + Math.sin(yaw) * dist) - j.z - Math.cos(yaw) * dist < 2 ? 1.6 : 0) + pitch * 2.2 + Math.abs(dist - 16) * 0.03 + sight.blocked(j.x, j.z, yaw, pitch, dist, true) * 4
+      let bad = Math.abs(yaw - 0.35) * 0.22 + (shore(j.x + Math.sin(yaw) * dist, j.z + Math.cos(yaw) * dist) < 2 ? 1.6 : 0) + pitch * 2.2 + Math.abs(dist - 16) * 0.03 + sight.blocked(j.x, j.z, yaw, pitch, dist, true) * 4
       if (bad >= least) continue
       for (const side of [-0.17, 0.17, -0.32, 0.32]) bad += Math.min(6, sight.blocked(j.x, j.z, yaw + side, pitch, dist, true)) * 0.35 // nor a wall filling half the picture
       if (bad >= least) continue
@@ -735,7 +755,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
       enter() {
         if (visit.on || film) return
         canvas.focus({ preventScroll: true }) // so that Space jumps instead of pressing the last button
-        const far = cam.dist > 300, at = far ? { x: HOME.x, z: HOME.z } : { x: clamp(goal.x, -84, 84), z: clamp(goal.z, -84, 48) }
+        const far = cam.dist > 300, at = far ? { x: HOME.x, z: HOME.z } : { x: clamp(goal.x, -84, 84), z: clamp(goal.z, -84, plan.kind === 'bay' ? 48 : 84) }
         // start on the nearest street, facing the closest thing to clean, or down the street
         let best = Infinity, start = at, to: { x: number; z: number } | null = null
         for (const road of ROADS) for (let i = 1; i < road.length; i++) for (let t = 0; t <= 1; t += 0.1) { const x = mix(road[i - 1].x, road[i].x, t), z = mix(road[i - 1].z, road[i].z, t), d = Math.hypot(x - at.x, z - at.z); if (d < best) { best = d; start = { x, z }; to = t < 0.5 ? road[i] : road[i - 1] } }
@@ -891,9 +911,9 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
       const j = current
       cleared.add(j.id)
       pop(j)
-      const back = RETURNS.find((r) => r.at === count())
+      const back = RETURNS.find((r) => r.at === count() && livesHere(r.kind))
       if (back) on.returned(back.name)
-      const young = Object.values(BABIES).find((r) => r.at === count())
+      const young = Object.entries(BABIES).find(([k, r]) => r.at === count() && livesHere(k as Species))?.[1]
       if (young) on.born?.(young.name)
       work = { x: j.x, z: j.z }
       current = nextPiece(cleared, work)
@@ -948,7 +968,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     destroy() {
       gone = true
       if (visit.on) visit.leave()
-      house.dispose(); look_.dispose(); mirror.dispose()
+      house.dispose(); eve.dispose(); look_.dispose(); mirror.dispose()
       watch.disconnect()
       scene.traverse((o) => { const m = o as Mesh; m.geometry?.dispose(); if (m.material) for (const k of [m.material].flat()) k.dispose(); m.customDepthMaterial?.dispose() })
       renderer.dispose(); renderer.forceContextLoss()

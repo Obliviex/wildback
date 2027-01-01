@@ -3,8 +3,8 @@ import test from 'node:test'
 import { Quaternion, Vector3 } from 'three'
 import { footAt } from '../src/world/beast.ts'
 import { BENCHES, makeTown } from '../src/world/buildings.ts'
-import { FLEES, LAND, makeCreatures, models, RETURNS, type Species } from '../src/world/creatures.ts'
-import { coast, height } from '../src/world/globe.ts'
+import { FLEES, LAND, livesHere, makeCreatures, models, RETURNS, type Species } from '../src/world/creatures.ts'
+import { height, shore } from '../src/world/globe.ts'
 import { uniforms } from '../src/world/heal.ts'
 import * as L from '../src/world/layout.ts'
 import { TREES, makePlants } from '../src/world/plants.ts'
@@ -46,7 +46,7 @@ for (const city of [0, 36, 47, 101]) test(`animals in city ${city} never walk th
       }
       life.flocks.forEach((f, k) => {
         if (f.kind === 'dolphin' && f.list.some((b) => [-3, 3].some((x) => [-3, 3].some((z) => Math.hypot(L.RIG.x + x - b.x, L.RIG.z + z - b.z) < 0.9)))) wrong.set(`${city} dolphin swims into the platform`, 1)
-        if (f.kind === 'gull') { f.list.forEach((b, n) => { if (n % 3 === 0 && b.home.x !== 0 && Math.hypot(b.x - was[k][n][0], b.z - was[k][n][1]) > 14 * dt) wrong.set(`${city} gull jumps`, 1); if (n % 3 === 0 && b.home.x !== 0 && !b.path && (L.blocked(b.x, b.z) || coast(b.x) < b.z)) wrong.set(`${city} gull stands in something`, 1) }); return }
+        if (f.kind === 'gull') { f.list.forEach((b, n) => { if (n % 3 === 0 && b.home.x !== 0 && Math.hypot(b.x - was[k][n][0], b.z - was[k][n][1]) > 14 * dt) wrong.set(`${city} gull jumps`, 1); if (n % 3 === 0 && b.home.x !== 0 && !b.path && (L.blocked(b.x, b.z) || shore(b.x, b.z) < 0)) wrong.set(`${city} gull stands in something`, 1) }); return }
         if (!LAND[f.kind]) return
         f.list.forEach((b, n) => {
           const bad = (why: string) => wrong.set(`${city} ${f.kind} ${why}`, (wrong.get(`${city} ${f.kind} ${why}`) ?? 0) + 1)
@@ -60,12 +60,12 @@ for (const city of [0, 36, 47, 101]) test(`animals in city ${city} never walk th
           if (L.blocked(b.x, b.z)) bad('is inside a building')
           if (TREES.some((t) => Math.hypot(t.x - b.x, t.z - b.z) < 0.4)) bad('is inside a tree')
           if (BENCHES.some((t) => Math.hypot(t.x - b.x, t.z - b.z) < 0.4)) bad('is inside a bench')
-          if (f.kind !== 'duck' && f.kind !== 'heron' && f.kind !== 'flamingo' && coast(b.x) < b.z) bad('is in the sea')
+          if (f.kind !== 'duck' && f.kind !== 'heron' && f.kind !== 'flamingo' && shore(b.x, b.z) < 0) bad('is in the sea')
           for (const o of f.list) if (o !== b && Math.hypot(o.x - b.x, o.z - b.z) < 0.12) bad('is inside another')
         })
       })
     }
-    for (const kind of Object.keys(LAND) as Species[]) if (!(gone[kind]! > 1)) wrong.set(`${city} ${kind} never moves`, 1)
+    for (const kind of Object.keys(LAND) as Species[]) if (livesHere(kind) && !(gone[kind]! > 1)) wrong.set(`${city} ${kind} never moves`, 1)
   }
   assert.deepEqual([...wrong], [])
 })
@@ -95,7 +95,7 @@ for (const city of [0, 47]) test(`animals in city ${city} run from you when you 
         x = b.x; z = b.z
         if (L.blocked(x, z)) bad(`${f.kind} runs into a building`)
         if (TREES.some((t) => Math.hypot(t.x - x, t.z - z) < 0.4)) bad(`${f.kind} runs into a tree`)
-        if (!['duck', 'heron', 'flamingo'].includes(f.kind) && coast(x) < z) bad(`${f.kind} runs into the sea`)
+        if (!['duck', 'heron', 'flamingo'].includes(f.kind) && shore(x, z) < 0) bad(`${f.kind} runs into the sea`)
       })
       if (first) closest[way].push(first)
       if (way === 'walk') far += Math.hypot(b.x - at[0], b.z - at[1]) / 5
