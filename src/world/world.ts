@@ -1,6 +1,8 @@
 // Puts the planet together, moves the camera, and turns minutes of focus into a cleaner bay.
 import { makeTowns } from './towns.ts'
-import { bakeSky } from './evening.ts'
+import { hourOf, lightAt, type Time } from './day.ts'
+import { makeEvening } from './evening.ts'
+import { makeLamps } from './lamps.ts'
 import type { Feel } from '../talk.ts'
 import { Color, ConeGeometry, DirectionalLight, Group, HemisphereLight, type InstancedMesh, DoubleSide, Mesh, type Object3D, MeshBasicMaterial, Matrix3, PCFShadowMap, RingGeometry, PerspectiveCamera, Quaternion, Raycaster, Scene, Vector2, Vector3, WebGLRenderer } from 'three'
 import { makeBins } from './bins.ts'
@@ -81,9 +83,9 @@ type Events = {
 
 /** `page` is for the website: the world sits behind a scrolling page, so it leaves scrolling and zooming alone. */
 /** Where the evening sun stands: ahead of you and off to one side as you look at the city from home, so it glitters on the water and lights the edges of things. */
-function sunFor() {
-  const look = { bay: 0.32, lake: 0.32, river: 0.62, island: 0.32, valley: 0.16, hill: 0.4, woods: 0.5, oasis: 0.42 }[plan.kind] * plan.side, a = look + SUN_SIDE * (plan.side > 0 ? 1 : -1), up = 0.42
-  return new Vector3(-Math.sin(a) * Math.cos(up), Math.sin(up), -Math.cos(a) * Math.cos(up))
+function sunSide() {
+  const look = { bay: 0.32, lake: 0.32, river: 0.62, island: 0.32, valley: 0.16, hill: 0.4, woods: 0.5, oasis: 0.42 }[plan.kind] * plan.side
+  return look + SUN_SIDE * (plan.side > 0 ? 1 : -1)
 }
 const SUN_SIDE = 1.25
 export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => boolean, page = false) {
@@ -95,8 +97,11 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   const scene = new Scene(), camera = new PerspectiveCamera(44, 1, 1, 6000), look_ = makeLook(renderer, small ? 2 : 4), mirror = makeMirror(renderer)
   renderer.info.autoReset = false
   // the sun stands low, a little to one side of where you look from home; seen from space it is higher, or half the planet would be dark
-  const lowSun = sunFor(), highSun = new Vector3(-0.42, 0.66, 0.66).normalize(), sunDir = lowSun.clone(); uniforms.uSunDir.value.copy(lowSun)
-  const eve = bakeSky(renderer, lowSun, plan.city, small); uniforms.uSky.value = eve.texture
+  const highSun = new Vector3(-0.42, 0.66, 0.66).normalize(), side = sunSide(), round = plan.side > 0 ? 1 : -1
+  // the website always shows late afternoon
+  let timeOfDay: Time = page ? 'sunset' : 'day', hour = hourOf(timeOfDay, Date.now()), light = lightAt(hour, side, round), sunDir = light.dir.clone(); uniforms.uSunDir.value.copy(sunDir)
+  const eve = makeEvening(renderer, plan.city, small); eve.now(light.sky)
+  const castAt = sunDir.clone()
   const sun = new DirectionalLight('#fff', 3), sky = new HemisphereLight('#f4f5f2', '#d8d0ca', 1)
   sun.castShadow = true
   sun.shadow.mapSize.set(2048, 2048)
@@ -118,14 +123,14 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   const junk = makeJunk(), reef = makeReef(junk.loose.kinds); took('reef')
   const water = makeWater([town.group, streets.group], town.derrick), air = makeSky(), life = makeCreatures(), fx = makeEffects(), clouds = makeClouds(), cities = makeTowns()
   took('rest'); paintTall(); took('tall')
-  const spray = makeSpray()
+  const spray = makeSpray(), lamps = makeLamps()
   life.onSplash((x, z, big) => spray.splash(x, z, big))
   const joy = makeJoy(), garden = makeGarden(plants.userData.garden)
   const sight = makeSight([town.group]); took('sight')
   water.sun.copy(sunDir)
-  scene.add(reef.group, air.sky, makeGround(), water.group, cities.group, town.group, streets.group, plants, lawn, junk.group, junk.all, junk.litter, life.group, clouds.group, fx.group, joy.group, air.air, garden.group, spray.mesh)
+  scene.add(reef.group, air.sky, makeGround(), water.group, cities.group, town.group, streets.group, plants, lawn, junk.group, junk.all, junk.litter, life.group, clouds.group, fx.group, joy.group, air.air, garden.group, spray.mesh, lamps.group)
   /** What can't be seen from under water, so it isn't drawn then. */
-  const dry = [plants, streets.group, clouds.group, cities.group, junk.litter, garden.group, air.air, water.group, life.people.group]
+  const dry = [lamps.group, plants, streets.group, clouds.group, cities.group, junk.litter, garden.group, air.air, water.group, life.people.group]
   for (const g of [junk.group, junk.all, junk.litter, life.group]) detailAll(g)
   for (const m of [...plants.children] as InstancedMesh[]) if (m.userData.blades) detail(m, sparser(m.geometry, 3, 1.75), m.userData.blades, true); else if (m.userData.crown) detail(m, plainer(m.geometry, 0.14), 9)
   took('detail')
@@ -207,24 +212,33 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   let lift = 0.08, liftGoal = 0.08, aside = 0, asideGoal = 0
 
   // ---- What the world looks like at a given amount of healing ----
-  const goldHaze = new Color('#ecd3a0'), dirtyHaze = new Color('#8d6c4e'), cleanHaze = new Color('#a3a6bd'), sunHaze = new Color('#f0bd8c'), evening = new Color('#a9655f'), ember = new Color('#ff9455'), violet = new Color('#9d95cc'), plum = new Color('#8a6a78'), dirtySun = new Color('#ffcf94'), cleanSun = new Color('#ffbd7c'), blue = new Color('#5b8fc4'), above = new Color(), glowing = new Color(), duskTop = new Color(0.24, 0.13, 0.27), duskLow = new Color(0.92, 0.42, 0.24)
+  const goldHaze = new Color('#ecd3a0'), dirtyHaze = new Color('#8d6c4e'), cleanHaze = new Color('#a3a6bd'), sunHaze = new Color('#f0bd8c'), evening = new Color('#a9655f'), ember = new Color('#ff9455'), violet = new Color('#9d95cc'), plum = new Color('#8a6a78'), dirtySun = new Color('#ffcf94'), cleanSun = new Color('#ffbd7c'), noonSun = new Color('#fff3dc'), redSun = new Color('#ff7f45'), moonSun = new Color('#9fbcff'), noonHaze = new Color('#bcd6e2'), nightHaze = new Color('#141d36'), sunTone = new Color(), hazeTone = new Color(), nightTop = new Color(0.20, 0.32, 0.78), noonShade = new Color(0.30, 0.50, 0.78), blue = new Color('#5b8fc4'), above = new Color(), glowing = new Color(), duskTop = new Color(0.24, 0.13, 0.27), duskLow = new Color(0.92, 0.42, 0.24)
   const count = () => cleared.size
   function paint(c: number, m: number[], space: number) {
-    uniforms.uHaze.value.copy(dirtyHaze).lerp(goldHaze, clamp(c * 2)).lerp(cleanHaze, clamp(c * 2 - 1)).lerp(blue, space * 0.5)
+    const plain = timeOfDay === 'plain', gold = plain ? 0 : light.gold, night = light.night * (1 - space)
+    uniforms.uGold.value = gold; uniforms.uNight.value = night; uniforms.uEve.value = plain ? 0 : 1; uniforms.uRed.value = light.red; uniforms.uMoon.value = light.moon ? 1 : 0; uniforms.uLamp.value = light.lamps * (1 - space)
+    sunTone.copy(noonSun).lerp(cleanSun, gold).lerp(redSun, light.red * 0.75); hazeTone.copy(noonHaze).lerp(cleanHaze, gold)
+    uniforms.uHaze.value.copy(dirtyHaze).lerp(goldHaze, clamp(c * 2)).lerp(hazeTone, clamp(c * 2 - 1)).lerp(blue, space * 0.5)
     uniforms.uHazeAmount.value = mix(mix(0.0074, 0.0040, c) / (1 + Math.max(0, cam.dist - 55) / 75), 0.00005, Math.sqrt(space)) // it thins out as you rise above it
-    sun.color.copy(dirtySun).lerp(cleanSun, c)
-    sun.intensity = mix(mix(2, 4.1, c), 3.5, space)
-    sky.intensity = mix(0.95, mix(0.80, 1.02, space), c)
+    sun.color.copy(dirtySun).lerp(sunTone, c)
+    sun.intensity = mix(mix(2, mix(3.0, 4.1, gold), c) * (plain ? 0.85 : light.bright), 3.5, space)
+    sky.intensity = mix(0.95, mix(mix(1.0, 0.80, gold), 1.02, space), c)
     if (uniforms.uUnder.value) { sky.intensity = 1.62; sky.color.set('#d6fbff'); sky.groundColor.set('#7fb9b0'); sun.intensity = 3.1; sun.color.set('#fff6d8') } else { sky.color.set('#f4f5f2'); sky.groundColor.set('#d8d0ca') }
     uniforms.uClear.value = c
-    uniforms.uRich.value = smooth(0.4, 1, c) * (1 - space)
-    uniforms.uHazeSun.value.copy(uniforms.uHaze.value).lerp(sunHaze, smooth(0.3, 1, c) * (1 - space))
-    sunDir.copy(lowSun).lerp(highSun, smooth(0.02, 0.5, space)).normalize(); uniforms.uSunDir.value.copy(sunDir)
-    const k = fest.dusk * (uniforms.uUnder.value ? 0.4 : 1)
+    uniforms.uRich.value = plain ? 0 : smooth(0.4, 1, c) * (1 - space) * mix(0.72, 1, gold)
+    uniforms.uHazeSun.value.copy(uniforms.uHaze.value).lerp(sunHaze, smooth(0.3, 1, c) * (1 - space) * gold)
+    sunDir.copy(plain ? highSun : light.dir).lerp(highSun, smooth(0.02, 0.5, space)).normalize(); uniforms.uSunDir.value.copy(sunDir)
+    const k = fest.dusk * (uniforms.uUnder.value ? 0.4 : 1) * (1 - night * 0.85)
     uniforms.uDusk.value = smooth(0, 1, k)
     if (!uniforms.uUnder.value) { // the sky lights the shade: its own colour from above, and what the horizon gives back from below
       const e = smooth(0, 1, k), tint = (top: Color, to: Color, much: number) => { const l = top.r * 0.3 + top.g * 0.55 + top.b * 0.15; to.lerp(glowing.copy(top).multiplyScalar(0.92 / Math.max(l, 0.05)), much) }
-      tint(above.setRGB(mix(0.30, 0.34, c), mix(0.23, 0.42, c), mix(0.18, 0.72, c)).lerp(duskTop, e), sky.color, mix(0.17, 0.5, c)); tint(above.setRGB(mix(0.44, 0.70, c), mix(0.30, 0.80, c), mix(0.19, 0.74, c)).lerp(duskLow, e), sky.groundColor, 0.14)
+      noonShade.setRGB(mix(0.34, 0.38, gold), mix(0.50, 0.42, gold), mix(0.72, 0.72, gold)).lerp(nightTop, night)
+      tint(above.setRGB(0.30, 0.23, 0.18).lerp(noonShade, c).lerp(duskTop, e), sky.color, mix(0.17, 0.5, c)); tint(above.setRGB(mix(0.44, 0.70, c), mix(0.30, 0.80, c), mix(0.19, 0.74, c)).lerp(duskLow, e), sky.groundColor, 0.14)
+    }
+    if (night) { // the night is blue and never so dark that you can't see where you are going
+      uniforms.uHaze.value.lerp(nightHaze, night * mix(0.7, 1, c)); uniforms.uHazeSun.value.lerp(nightHaze, night)
+      if (light.moon && !uniforms.uUnder.value) { sun.color.lerp(moonSun, mix(0.5, 1, c)); sun.intensity = mix(1.05 * light.bright, sun.intensity, space) }
+      sky.intensity *= 1 - night * 0.52; if (uniforms.uUnder.value) sun.intensity *= 1 - night * 0.55
     }
     if (k) { uniforms.uHaze.value.lerp(evening, k * 0.8 * (1 - space)); sun.color.lerp(ember, k * 0.75); sun.intensity *= 1 - k * 0.5; sky.color.lerp(violet, k); sky.groundColor.lerp(plum, k); sky.intensity *= 1 - k * 0.12 }
     water.flow.value = m[0]
@@ -294,6 +308,8 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     town.turbines.forEach((t, i) => { t.rotor.rotation.z -= d * (1.1 + i * 0.13) * (still() ? 0.15 : 1) })
     town.wheels.forEach((w) => { w.m.rotation.z -= d * w.speed * (still() ? 0.2 : 1) * smooth(0.1, 0.6, clear) })
     town.boats.forEach((b, i) => { toWorld(b.x, b.z, Math.sin(time * 1.1 + i * 2) * 0.14 - 0.05, b.m.position); b.m.quaternion.copy(b.m.userData.home as Quaternion); b.m.rotateZ(Math.sin(time * 0.9 + i) * 0.06); b.m.rotateX(Math.sin(time * 0.7 + i * 3) * 0.04) })
+    hour = hourOf(timeOfDay, Date.now()); light = lightAt(hour, side, round)
+    lamps.step(light.lamps, time, still())
     life.step(still() ? d * 0.4 : d, count(), uniforms.uPointer.value.y > -900 ? { x: uniforms.uPointer.value.x, z: uniforms.uPointer.value.z } : null, camera, visit.on ? { x: visit.me.x, z: visit.me.z, noise: visit.noise, deep: visit.swim.on ? visit.swim.y : undefined } : null)
     joy.step(dt, camera.position); garden.step(dt)
     fest.step(dt, time, still(), camera.position, (far) => on.banged?.(far))
@@ -359,6 +375,8 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     const sc = sun.shadow.camera
     if (Math.abs(sc.right - size) > 0.5) { sc.left = sc.bottom = -size; sc.right = sc.top = size; sc.near = 20; sc.far = 300; sc.updateProjectionMatrix() }
     const now = performance.now()
+    if (timeOfDay !== 'plain' && !inside) eve.step(light.sky, dt)
+    if (castAt.angleTo(sunDir) > 0.012) { castAt.copy(sunDir); far.position.copy(sunDir).multiplyScalar(200).add({ x: 0, y: 0, z: -8 }); water.sun.copy(sunDir); shadedFar = 0 }
     renderer.shadowMap.needsUpdate = film || now - shaded > (sharp > 1.1 ? 42 : 90)
     if (renderer.shadowMap.needsUpdate) { shaded = now; if (now - shadedFar > (tier > 1 ? 420 : 1500) || !far.shadow.map) { shadedFar = now; far.shadow.needsUpdate = true } }
     look_.tier = tier; uniforms.uFine.value = tier > 0 ? 1 : 0; look_.size()
@@ -927,6 +945,9 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     /** Moves the view sideways, as a share of the width, to make room for something beside it. */
     set aside(v: number) { asideGoal = v },
     /** How many other cities on the planet have already healed. */
+    /** What the light does: goes round all day, follows the clock, or stays at one time. */
+    set time(t: Time) { if (t === timeOfDay) return; timeOfDay = t; hour = hourOf(t, Date.now()); light = lightAt(hour, side, round); eve.now(light.sky) },
+    get time() { return timeOfDay }, get hour() { return hour },
     set healedCities(n: number) { cities.heal(n) },
     set compare(v: number | null) {
       if ((v === null) !== (compare === null)) showEverything(v !== null)

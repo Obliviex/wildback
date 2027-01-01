@@ -161,16 +161,17 @@ export function makeWater(town: Object3D[], skip: Object3D) {
         float low = smoothstep(1.1, .5, length(cameraPosition + vec3(0., 680., 0.)) - 680.) * hl * smoothstep(45., 3., vFar);
         if (low > .01) {
           float down = smoothstep(.015, .24, max(dot(v, up), 0.)); vec2 lq = q + (vec2(w, soft(q * .8 + 7.)) - .5) * .8, la = cells(lq * 3.1 + t * .09), lb = cells(lq * 1.7 - t * .07 + 9.);
-          vec3 clear = mix(vec3(.10,.60,.60), vec3(.02,.36,.50), smoothstep(.2, 2.2, dep)); clear += vec3(.16,.26,.22) * (smoothstep(.13, .0, la.y) * .34 + smoothstep(.10, .0, lb.y) * .42) * smoothstep(14., 2., vFar) * (.35 + .65 * down); clear *= .9 + .22 * soft(q * vec2(.7, 1.6) + t * .1);
+          vec3 clear = mix(vec3(.10,.60,.60), vec3(.02,.36,.50), smoothstep(.2, 2.2, dep)); clear += vec3(.16,.26,.22) * (smoothstep(.13, .0, la.y) * .34 + smoothstep(.10, .0, lb.y) * .42) * smoothstep(14., 2., vFar) * (.35 + .65 * down); clear *= (.9 + .22 * soft(q * vec2(.7, 1.6) + t * .1)) * mix(vec3(1.), vec3(.12,.20,.36), uNight);
           c = mix(c, clear, low * mix(.45, .84, down) * (1. - smoothstep(.2, .6, thick)));
         }
         // glitter under the sun
         vec3 hv = normalize(v + uSun); float nh = max(dot(n, hv), 0.), spark = pow(nh, 130.) * smoothstep(.56, .68, soft(q * vec2(2., 5.) + t * .9)) * 1.1 + pow(nh, 420.) * smoothstep(.50, .72, soft(q * vec2(5.5, 13.) - t * 1.7)) * 2.;
-        c += mix(vec3(1.,.74,.44), vec3(1.,.50,.26), uDusk) * (spark * 2.6 + pow(nh, 46.) * .20) * hl * 1.5 * near * (1. - .8 * low) * (1. - smoothstep(.3, .8, thick) * .8);
+        c += mix(mix(mix(vec3(1.,.96,.84), vec3(1.,.74,.44), uGold), vec3(.10,.13,.20), uNight), vec3(1.,.50,.26), uDusk) * (spark * 2.6 + pow(nh, 46.) * .20) * hl * 1.5 * near * (1. - .8 * low) * (1. - smoothstep(.3, .8, thick) * .8);
         c *= .3 + .75 * smoothstep(-.25, .5, dot(up, uSun));
         { // thin evening mist lies on the water further out, and drifts
           vec2 mq = townXZ(vAt) * vec2(.022, .05); float bank = smoothstep(.42, .78, soft(mq + uTime * .012) * .62 + soft(mq * 2.7 - uTime * .018) * .38);
           c = mix(c, mix(uHaze, uHazeSun, .5) * 1.04, bank * smoothstep(18., 95., vFar) * (1. - smoothstep(150., 320., length(cameraPosition + vec3(0., ${R.toFixed(1)}, 0.)) - ${R.toFixed(1)})) * uRich * hl * .42 * (1. - .6 * uDusk)); }
+        c *= mix(vec3(1.), vec3(.55,.62,.82), uNight);
         gl_FragColor = vec4(hazed(c, vFar), 1.);
         #include <colorspace_fragment>
       }`,

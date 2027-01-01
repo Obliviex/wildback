@@ -89,13 +89,13 @@ export function makeLook(renderer: WebGLRenderer, samples: number) {
       c = film(c * 1.02);
       float l = dot(c, vec3(.2126, .7152, .0722)); // deeper shade, cool in the shadows and warm in the light
       c *= mix(.86, 1.045, smoothstep(.0, .30, l)); c = max(mix(vec3(l), c, 1.10), 0.);
-      c *= mix(vec3(1.), mix(mix(vec3(.95, .99, 1.07), vec3(1.035, 1.005, .955), smoothstep(.04, .55, l)), mix(vec3(.86, .96, 1.18), vec3(1.07, 1., .90), smoothstep(.02, .55, l)), uRich), uWarm);
+      c *= mix(vec3(1.), mix(mix(vec3(.95, .99, 1.07), vec3(1.035, 1.005, .955), smoothstep(.04, .55, l)), mix(mix(vec3(.92, .99, 1.10), vec3(.86, .96, 1.18), uGold), mix(vec3(1.03, 1.01, .97), vec3(1.07, 1., .90), uGold * (1. - uNight)), smoothstep(.02, .55, l)), uRich), uWarm);
       { vec3 g = sqrt(clamp(c, 0., 1.)), s = g * g * (3. - 2. * g); c = mix(c, mix(g, s, .42) * mix(g, s, .42), uRich * step(c.r + c.g + c.b, 3.)); } // the dark darker, the bright brighter
       vec2 e = vUv - .5; c *= 1. - dot(e, e) * .34;
       c += (fract(sin(dot(gl_FragCoord.xy + fract(uTime) * 97., vec2(12.9898, 78.233))) * 43758.5453) - .5) * .016 * (.25 + sqrt(max(l, 0.)));
       gl_FragColor = vec4(c, 1.);
       #include <colorspace_fragment>
-    }`, { tMain: { value: main.texture }, tDepth: depth, uBack: { value: back }, uEye: eye, tAir: { value: air.texture }, tGlow: { value: wide[0].texture }, uWas: { value: before }, uKeep: { value: new Vector4() }, uBeamC: { value: new Vector3() }, uPx: { value: new Vector2(1, 1) }, uSmear: { value: 0 }, uDark: { value: 1 }, uGlowK: { value: 0.3 }, uTime: uniforms.uTime, uClear: uniforms.uClear, uDusk: uniforms.uDusk, uWarm: { value: 1 }, uRich: uniforms.uRich })
+    }`, { tMain: { value: main.texture }, tDepth: depth, uBack: { value: back }, uEye: eye, tAir: { value: air.texture }, tGlow: { value: wide[0].texture }, uWas: { value: before }, uKeep: { value: new Vector4() }, uBeamC: { value: new Vector3() }, uPx: { value: new Vector2(1, 1) }, uSmear: { value: 0 }, uDark: { value: 1 }, uGlowK: { value: 0.3 }, uTime: uniforms.uTime, uClear: uniforms.uClear, uDusk: uniforms.uDusk, uGold: uniforms.uGold, uNight: uniforms.uNight, uWarm: { value: 1 }, uRich: uniforms.uRich })
 
   const pass = (m: ShaderMaterial, to: WebGLRenderTarget | null) => { quad.material = m; renderer.setRenderTarget(to); renderer.render(scene, camera) }
   const white = new Vector2()

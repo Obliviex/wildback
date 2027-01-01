@@ -1,4 +1,5 @@
 // Everyday things along the streets: lamps, telephone wires, stone walls, fences, cafe tables, bicycles, pots and boats on the sand.
+import { LAMPS } from './lamps.ts'
 import { Group, Matrix4, Mesh, Vector3 } from 'three'
 import { brook, height, rng, shore, stand } from './globe.ts'
 import { BEDS } from './buildings.ts'
@@ -11,6 +12,7 @@ const IRON = '#3d4a48', WOOD = '#a98660', PALE = '#cbb591', CLAY = ['#b5694a', '
 
 /** Big things are always drawn. Small ones are kept in small blocks that only appear when you are close to them. */
 export function makeStreets() {
+  LAMPS.length = 0
   const group = new Group(), big = new Shape(true), fine = new Shape(true), rand = rng(515), stone = ['#c9b49a', '#bda58b', '#d6c3a8']
   const at = (x: number, z: number, turn: number, lift = 0) => { stand(x, z, height(x, z) + lift, turn, 1, 1, 1, big.base); fine.base.copy(big.base); big.seed = fine.seed = Math.floor(rand() * 40) * 1.7 }
   const solid = (x: number, z: number, r: number) => OBSTACLES.push({ x, z, r })
@@ -19,7 +21,8 @@ export function makeStreets() {
 
   // ---- Small things, each drawn around the spot it stands on ----
   const pot = (dx = 0, dz = 0, size = 1) => { fine.as('plain').tube(pick(CLAY), [dx, 0.17 * size, dz], 0.13 * size, 0.34 * size, 0.2 * size, 12).tube('#8f4d37', [dx, 0.33 * size, dz], 0.215 * size, 0.05 * size, 0.215 * size, 12).tube('#5a4636', [dx, 0.345 * size, dz], 0.18 * size, 0.03, 0.18 * size, 10) }
-  const lamp = () => {
+  const lamp = (x: number, z: number) => {
+    LAMPS.push({ x, z, h: 2.58 })
     big.as('plain').tube(IRON, [0, 0.18, 0], 0.1, 0.36, 0.075, 8).tube(IRON, [0, 1.3, 0], 0.042, 2.2, 0.032, 7)
     fine.as('plain').tube(IRON, [0, 0.4, 0], 0.075, 0.06, 0.075, 8).tube(IRON, [0, 1.9, 0], 0.055, 0.05, 0.055, 8).box(IRON, [0, 2.1, 0], [0.42, 0.025, 0.025]).tube(IRON, [0, 2.38, 0], 0.07, 0.05, 0.11, 6).cone(IRON, [0, 2.83, 0], 0.17, 0.14, 6).ball(IRON, [0, 2.92, 0], [0.03, 0.04, 0.03])
     big.tube('#f3e6bd', [0, 2.58, 0], 0.085, 0.36, 0.125, 6)
@@ -63,7 +66,7 @@ export function makeStreets() {
   // ---- Lanterns along the promenade, in the gaps between the benches ----
   for (const { x, z, odd } of promenade()) {
     if (odd || (plan.kind !== 'bay' && (roadDistance(x, z) < 1.7 || !free(x, z, 0.3))) || brook(x, z) < 5 || Math.hypot(x - GIFT.x, z - GIFT.z) < 4.5) continue
-    at(x, z, 0); lamp(); solid(x, z, 0.2)
+    at(x, z, 0); lamp(x, z); solid(x, z, 0.2)
   }
 
   // ---- Along every street ----
@@ -83,7 +86,7 @@ export function makeStreets() {
           for (const k of [-0.48, 0.48]) fine.as('plain').tube('#dfe5de', [0, 4.99, k], 0.03, 0.1, 0.04, 6)
           solid(x, z, 0.2); line.push(new Vector3(0, 5, 0).applyMatrix4(big.base)); since = 0; continue
         }
-        if (old && light > 8.4 && side === (n % 2 ? -1 : 1)) { at(x, z, face); lamp(); solid(x, z, 0.2); light = 0; continue }
+        if (old && light > 8.4 && side === (n % 2 ? -1 : 1)) { at(x, z, face); lamp(x, z); solid(x, z, 0.2); light = 0; continue }
         const v = rand()
         if (n && !old && side === wallSide && (run > 0 || v < 0.12)) { // dry stone walls and rail fences beside the country lanes
           if (run <= 0) { run = 6 + Math.floor(rand() * 8); wallSide = side }

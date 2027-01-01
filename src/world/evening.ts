@@ -1,10 +1,11 @@
 // The evening sky, worked out once for each city: air that scatters the light of a low sun, heaps of cloud lit from the side, and streaks of ice high above.
 // It is the backdrop, and the blurrier copies of it are what the water mirrors.
 import { ClampToEdgeWrapping, Data3DTexture, DataTexture, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Mesh, OrthographicCamera, PlaneGeometry, RedFormat, RepeatWrapping, Scene, ShaderMaterial, Vector2, Vector3, WebGLRenderTarget, type WebGLRenderer } from 'three'
-import { rng } from './globe.ts'
+import { rng, smooth } from './globe.ts'
+import { uniforms } from './heal.ts'
 
 const BAKE = /* glsl */ `
-precision highp float; precision highp sampler3D; varying vec2 vUv; uniform vec3 uSun; uniform vec2 uWhere; uniform sampler2D uNoise; uniform sampler3D uVol;
+precision highp float; precision highp sampler3D; varying vec2 vUv; uniform vec3 uSun; uniform float uLow, uExpose; uniform vec2 uWhere; uniform sampler2D uNoise; uniform sampler3D uVol;
 const float RE = 6360e3, RA = 6420e3; const vec3 BR = vec3(5.8e-6, 13.5e-6, 33.1e-6), OZ = vec3(.65e-6, 1.88e-6, .085e-6) * 1.5; const float BM = 9e-6;
 vec2 ballAt(vec3 o, vec3 d, float r){ float b = dot(o, d), c = dot(o, o) - r * r, q = b * b - c; if (q < 0.) return vec2(1e9, -1e9); q = sqrt(q); return vec2(-b - q, -b + q); }
 vec3 through(vec3 p, vec3 l){ float t = ballAt(p, l, RA).y / 8.; vec2 o = vec2(0.); float z = 0.; for (int i = 0; i < 8; i++) { float h = max(0., length(p + l * t * (float(i) + .5)) - RE); o += exp(-h / vec2(8000., 1200.)) * t; z += max(0., 1. - abs(h - 25000.) / 15000.) * t; } return exp(-(BR * o.x + BM * 1.1 * o.y + OZ * z)); }
@@ -19,7 +20,7 @@ float heap(vec3 p, float h){ // flat underneath, billowing on top
   return clamp((t * smoothstep(0., .1, h) * (1. - smoothstep(.25 + .3 * t, .35 + .75 * t, h)) - (1. - n) * (.72 + .25 * h)) * 4.5, 0., 1.); }
 void main(){
   float az = (vUv.x - .5) * 6.283185, el = vUv.y * vUv.y * 1.570796; vec3 d = vec3(sin(az) * cos(el), sin(el), -cos(az) * cos(el)); float m = dot(d, uSun);
-  vec3 low = normalize(vec3(uSun.x, .105, uSun.z)), c = airAt(normalize(vec3(d.x, max(d.y, .004), d.z)), low, m), sun = through(vec3(0., RE + 2500., 0.), low) * 22.;
+  vec3 low = normalize(vec3(uSun.x, uLow, uSun.z)), c = airAt(normalize(vec3(d.x, max(d.y, .004), d.z)), low, m), sun = through(vec3(0., RE + 2500., 0.), low) * 22.;
   vec3 zen = airAt(vec3(0., 1., 0.), low, uSun.y) * 1.3 + vec3(.05, .06, .09), o = vec3(0., RE, 0.);
   { float t = ballAt(o, d, RE + 7500.).y; vec3 p = d * t; vec2 q = mat2(.83, .55, -.55, .83) * (p.xz + uWhere * 3.); q += 1700. * (textureLod(uNoise, q * .00002, 0.).rg - .5); float a = textureLod(uNoise, q * vec2(.000013, .00006), 0.).r, b = textureLod(uNoise, q * vec2(.00005, .00026), 0.).r, w = smoothstep(.47, .8, a * .68 + b * .4) * .62 * exp(-t * 7e-6);
     c = mix(c, sun * (.035 + .8 * hg(m, .6) + .1 * hg(m, .0)) + zen * .9, w); }
@@ -30,8 +31,8 @@ void main(){
       float a = exp(-thick); L += T * (1. - a) * e; T *= a; }
     float far = exp(-max(0., t0 - 6000.) * 3.2e-5); c = mix(c, c * T + L, far * smoothstep(.0, .035, d.y)); }
   // the film: from any amount of light to what fits in a picture, with a little left over so the brightest edges glow
-  c = min(c, 60.) * .60; vec3 f = (c * (2.51 * c + .03)) / (c * (2.43 * c + .59) + .14); f = mix(vec3(dot(f, vec3(.21, .72, .07))), f, 1.12);
-  f *= mix(vec3(1.), vec3(1.06, .90, 1.16), smoothstep(.34, .02, el) * .9); // the lowest air turns to rose rather than yellow
+  c = min(c, 60.) * uExpose; vec3 f = (c * (2.51 * c + .03)) / (c * (2.43 * c + .59) + .14); f = mix(vec3(dot(f, vec3(.21, .72, .07))), f, 1.12);
+  f *= mix(vec3(1.), vec3(1.06, .90, 1.16), smoothstep(.34, .02, el) * .9 * smoothstep(.55, .25, uLow)); // the lowest air turns to rose rather than yellow
   gl_FragColor = vec4(max(f, 0.) * 1.04 + max(c - 3., 0.) * .03, 1.);
 }`
 
@@ -70,14 +71,32 @@ function patches(n: number) {
   return t
 }
 
-/** Paints the sky over one city. `where` picks which clouds drift over it. */
-export function bakeSky(renderer: WebGLRenderer, sun: Vector3, where: number, small: boolean) {
-  const W = small ? 1536 : 4096, rt = new WebGLRenderTarget(W, W / 4, { type: HalfFloatType, depthBuffer: false, generateMipmaps: true, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter })
-  rt.texture.wrapS = RepeatWrapping; rt.texture.wrapT = ClampToEdgeWrapping
-  const vol = billows(small ? 32 : 48), noise = patches(256), r = rng(where + 5), was = renderer.getRenderTarget()
-  const m = new ShaderMaterial({ vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: BAKE, depthTest: false, depthWrite: false, uniforms: { uSun: { value: sun.clone() }, uWhere: { value: new Vector2(r() * 60000, r() * 60000) }, uNoise: { value: noise }, uVol: { value: vol } } })
-  const quad = new Mesh(new PlaneGeometry(2, 2), m), scene = new Scene(), shadows = renderer.shadowMap.needsUpdate; quad.frustumCulled = false; scene.add(quad)
-  renderer.shadowMap.needsUpdate = false; renderer.setRenderTarget(rt); renderer.render(scene, new OrthographicCamera()); renderer.setRenderTarget(was); renderer.shadowMap.needsUpdate = shadows
-  m.dispose(); vol.dispose(); noise.dispose(); quad.geometry.dispose()
-  return rt
+/** Paints the sky over one city, a narrow strip at a time so that nothing stutters. `where` picks which clouds drift over it. */
+export function makeEvening(renderer: WebGLRenderer, where: number, small: boolean) {
+  const W = small ? 1536 : 4096, H = W / 4, target = () => { const rt = new WebGLRenderTarget(W, H, { type: HalfFloatType, depthBuffer: false, generateMipmaps: false, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter }); rt.texture.wrapS = RepeatWrapping; rt.texture.wrapT = ClampToEdgeWrapping; rt.scissorTest = true; return rt }
+  let front = target(), back = target(), row = -1, ready = false, mixed = 0
+  const vol = billows(small ? 32 : 48), noise = patches(256), r = rng(where + 5), sunNow = new Vector3(), sunNext = new Vector3()
+  const m = new ShaderMaterial({ vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: BAKE, depthTest: false, depthWrite: false, uniforms: { uSun: { value: new Vector3() }, uLow: { value: 0.1 }, uExpose: { value: 0.6 }, uWhere: { value: new Vector2(r() * 60000, r() * 60000) }, uNoise: { value: noise }, uVol: { value: vol } } })
+  const quad = new Mesh(new PlaneGeometry(2, 2), m), scene = new Scene(), eye = new OrthographicCamera(); quad.frustumCulled = false; scene.add(quad)
+  const strip = (rt: WebGLRenderTarget, from: number, rows: number, last: boolean) => {
+    const was = renderer.getRenderTarget(), shadows = renderer.shadowMap.needsUpdate, clear = renderer.autoClear
+    renderer.shadowMap.needsUpdate = false; renderer.autoClear = false; rt.scissor.set(0, from, W, rows); rt.texture.generateMipmaps = last
+    renderer.setRenderTarget(rt); renderer.render(scene, eye); renderer.setRenderTarget(was); renderer.shadowMap.needsUpdate = shadows; renderer.autoClear = clear
+  }
+  const aim = (sun: Vector3) => { // the light stays golden for longer than it really would
+    const up = Math.asin(sun.y), low = up < 0.42 ? 0.012 + up * 0.222 : 0.105 + 0.8 * smooth(0.42, 1.06, up); m.uniforms.uLow.value = low; m.uniforms.uExpose.value = 0.6 - 0.2 * smooth(0.15, 0.7, low); m.uniforms.uSun.value.set(sun.x, Math.max(sun.y, 0.06), sun.z).normalize()
+  }
+  const show = () => { uniforms.uSky.value = front.texture; uniforms.uSkyNext.value = back.texture; uniforms.uSkyMix.value = mixed }
+  return {
+    /** All of it at once, for the first picture and for when the time jumps. */
+    now(sun: Vector3) { aim(sun); strip(front, 0, H, true); sunNow.copy(sun); row = -1; ready = false; mixed = 0; show() },
+    /** A little further along. When a whole new sky is ready it slowly takes the place of the old one. */
+    step(sun: Vector3, dt: number) {
+      if (ready) { mixed = Math.min(1, mixed + dt / 3.5); if (mixed >= 1) { [front, back] = [back, front]; sunNow.copy(sunNext); ready = false; mixed = 0 } show(); return }
+      if (row < 0) { if (sunNow.angleTo(sun) < 0.03) return; if (sunNow.angleTo(sun) > 0.5) { this.now(sun); return } row = 0; sunNext.copy(sun); aim(sun) }
+      const rows = small ? 6 : 8; strip(back, row, Math.min(rows, H - row), row + rows >= H); row += rows
+      if (row >= H) { row = -1; ready = true }
+    },
+    dispose() { front.dispose(); back.dispose(); m.dispose(); vol.dispose(); noise.dispose(); quad.geometry.dispose() },
+  }
 }

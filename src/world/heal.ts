@@ -48,7 +48,9 @@ export const uniforms = {
   /** The haze on the side of the sun, how deep the colours are, and how to get from a dot on the screen to the way it looks. */
   uHazeSun: { value: new Color() }, uRich: { value: 0 }, uWay: { value: new Matrix3() },
   /** The evening sky, all the way round. */
-  uSky: { value: null as Texture | null },
+  uSky: { value: null as Texture | null }, uSkyNext: { value: null as Texture | null }, uSkyMix: { value: 0 },
+  /** The time of day: how low and golden the sun is, how far into the night, how much the painted sky counts, how red the sun is, and how brightly lamps and windows burn. */
+  uGold: { value: 1 }, uNight: { value: 0 }, uEve: { value: 1 }, uRed: { value: 0 }, uLamp: { value: 0 }, uMoon: { value: 0 },
   uPaint: { value: null as Texture | null }, // ground colours, and how grassy each spot is
   uLay: { value: null as Texture | null }, // ground height
   uWide: { value: null as Texture | null }, // which parts of the rest of the planet have healed
@@ -57,7 +59,7 @@ export const uniforms = {
   uLawn: { value: new Vector4(0, 0, 30, 1) }, // middle x, z, reach, how tall
 }
 /** The same sun, under the name the haze knows it by. */
-Object.assign(uniforms, { uHazeTo: uniforms.uSunDir })
+Object.assign(uniforms, { uHazeTo: uniforms.uSunDir, uNightSea: uniforms.uNight })
 export const healed = uniforms.uHeal.value as DataTexture
 export const untouched = map()
 
@@ -228,31 +230,32 @@ vec3 hazed(vec3 c, float d){
 
 /** The colour of the sky in any direction. The sky itself, the sea and everything that shines all use it, so they always agree. */
 export const SKY_GLSL = /* glsl */ `
-uniform float uClear, uDusk;
+uniform float uClear, uDusk, uGold, uNight;
 vec3 airColor(float e, float s){
-  vec3 lo = mix(vec3(.44,.30,.19), mix(vec3(.50,.47,.56), vec3(.98,.66,.38), smoothstep(-.3, .95, s)), uClear), mid = mix(vec3(.36,.27,.20), mix(vec3(.27,.36,.58), vec3(.62,.52,.52), smoothstep(.1, 1., s)), uClear), hi = mix(vec3(.19,.15,.13), vec3(.10,.20,.46), uClear);
+  vec3 lo = mix(vec3(.44,.30,.19), mix(vec3(.70,.84,.90), mix(vec3(.50,.47,.56), vec3(.98,.66,.38), smoothstep(-.3, .95, s)), uGold), uClear), mid = mix(vec3(.36,.27,.20), mix(vec3(.30,.58,.82), mix(vec3(.27,.36,.58), vec3(.62,.52,.52), smoothstep(.1, 1., s)), uGold), uClear), hi = mix(vec3(.19,.15,.13), mix(vec3(.085,.34,.70), vec3(.10,.20,.46), uGold), uClear);
   float half_ = 1. - abs(uClear * 2. - 1.); lo = mix(lo, vec3(.88,.66,.38), half_ * .75); mid = mix(mid, vec3(.55,.62,.62), half_ * .7);
   lo = mix(lo, vec3(.92,.42,.24), uDusk); mid = mix(mid, vec3(.36,.17,.33), uDusk); hi = mix(hi, vec3(.035,.045,.16), uDusk);
   vec3 c = mix(lo, mid, smoothstep(-.10, .17, e)); c = mix(c, hi, smoothstep(.17, .9, e));
-  s = max(s, 0.); return c + vec3(1.,.76,.44) * (pow(s, 5.) * .15 + pow(s, 40.) * .22) * mix(.6, 1., uClear); }
+  s = max(s, 0.); c +=  vec3(1.,.76,.44) * (pow(s, 5.) * .15 + pow(s, 40.) * .22) * mix(.6, 1., uClear) * (1. - uNight) ; return mix(c, c * vec3(.055,.080,.165) + vec3(.004,.007,.020), uNight); }
+vec3 nightly(vec3 c){ return mix(c, c * vec3(.050,.075,.155) + vec3(.004,.007,.020), uNight); }
 `
 /** The evening sky as it was painted: `e` up from the horizon, `d` the way you look, and `lod` how blurred. Before the air is clean it is brown and plain. */
 export const DUSK_GLSL = /* glsl */ `
-uniform sampler2D uSky;
-vec3 skyMap(vec3 d, float e, float lod){ return textureLod(uSky, vec2(atan(d.x, -d.z) / 6.283185 + .5, sqrt(asin(clamp(e, 0., 1.)) / 1.570796)), lod).rgb; }
-vec3 skyAt(vec3 d, float e, float s, float lod){ float k = smoothstep(.45, .95, uClear) * (1. - .85 * uDusk); vec3 c = airColor(e, s); return k > 0. ? mix(c, skyMap(d, e, lod), k) : c; }
+uniform sampler2D uSky, uSkyNext; uniform float uSkyMix, uEve;
+vec3 skyMap(vec3 d, float e, float lod){ vec2 at = vec2(atan(d.x, -d.z) / 6.283185 + .5, sqrt(asin(clamp(e, 0., 1.)) / 1.570796)); vec3 c = textureLod(uSky, at, lod).rgb; if (uSkyMix > 0.) c = mix(c, textureLod(uSkyNext, at, lod).rgb, uSkyMix); return nightly(c); }
+vec3 skyAt(vec3 d, float e, float s, float lod){ float k = smoothstep(.45, .95, uClear) * (1. - .85 * uDusk) * uEve; vec3 c = airColor(e, s); return k > 0. ? mix(c, skyMap(d, e, lod), k) : c; }
 `
 
 /** Light under water. Far things melt into a glowing blue, brighter towards the sun; sunlight dances on whatever faces up. */
 export const DEEP_VIEW = /* glsl */ `
-uniform float uUnder, uPure; uniform vec3 uSunDir; uniform sampler2D uWake;
+uniform float uUnder, uPure, uNightSea; uniform vec3 uSunDir; uniform sampler2D uWake;
 vec3 seaUp(){ return normalize(cameraPosition + vec3(0., ${R.toFixed(1)}, 0.)); }
 float wakeOf(vec2 q){ return max(uPure, texture2D(uWake, clamp(q / ${(PATCH * 2).toFixed(1)} + .5, 0., 1.)).r); }
 vec3 seaGlow(vec3 d){
   float u = dot(d, seaUp()), s = max(dot(d, uSunDir), 0.);
   vec3 c = mix(vec3(.020,.420,.780), vec3(.008,.165,.440), smoothstep(.02, -.75, u)); c = mix(c, vec3(.070,.620,.920), smoothstep(-.10, .5, u) * .75);
   c += vec3(.22,.42,.30) * pow(s, 4.) * .6; vec2 flat_ = normalize(d.xz + 1e-4); c = mix(c, c * vec3(.8,1.10,.92), .3 + .3 * sin(flat_.x * 1.7 + 1.));
-  return mix(vec3(.075,.150,.130) * (.75 + .5 * smoothstep(-.6, .6, u)), c, .42 + .58 * uPure); }
+  return mix(vec3(.075,.150,.130) * (.75 + .5 * smoothstep(-.6, .6, u)), c, .42 + .58 * uPure) * mix(vec3(1.), vec3(.16,.24,.40), uNightSea); }
 `
 export const DEEP_GLSL = DEEP_VIEW + SKY_GLSL + /* glsl */ `
 float caustic(vec2 q, float t){ vec2 w = vec2(soft(q * .7 + t * .13), soft(q * .7 - t * .11 + 9.)) * 1.5; float a = abs(soft(q * .95 + w + t * .16) - .5), b = abs(soft(q * 1.35 - w - t * .19 + 31.) - .5); return smoothstep(.10, .0, a) * .75 + smoothstep(.08, .0, b) * .6; }
@@ -368,7 +371,7 @@ vec3 worn(vec3 b, vec2 p, bool metal){
   return b; }`
 
 /** How rough a surface is and how much it shines; each kind of surface fills these in. */
-const SHINE = 'uniform float uFlip, uFine; float gRough = .9, gSpec = 0.; vec3 gShine = vec3(0.);'
+const SHINE = 'uniform float uFlip, uFine; float gRough = .9, gSpec = 0.; uniform float uLamp; vec3 gShine = vec3(0.), gLamp = vec3(0.);'
 const ONE_SUN = ShaderChunk.lights_fragment_begin.replace('for ( int i = 0; i < NUM_DIR_LIGHTS; i ++ )', 'for ( int i = 0; i < 1; i ++ )')
 /** Every surface is worked out from real lengths, and melts into its plain colour far away so that it never shimmers. */
 const SKIN = /* glsl */ `
@@ -416,7 +419,8 @@ const SKIN = /* glsl */ `
         vec3 wr = (vec4(r, 0.) * viewMatrix).xyz; float puff = smoothstep(.5, .62, soft(wr.xz * 3.5 + wr.y * 5.) * .7 + soft(wr.xz * 9.) * .3);
         vec3 sky = airColor(max(rise, 0.), 0.) * .92; sky = mix(sky, vec3(.86, .90, .88), puff * .5 * step(0., rise));
         vec3 land = mix(vec3(.30, .30, .17), vec3(.20, .23, .15), soft(wr.xz * 14.));
-        diffuseColor.rgb = mix(base * vec3(.40, .46, .50), mix(land, sky, smoothstep(-.03, .05, rise + (soft(wr.xz * 11.) - .5) * .12)), .42 + .5 * fr); }
+        diffuseColor.rgb = mix(base * vec3(.40, .46, .50), mix(land, sky, smoothstep(-.03, .05, rise + (soft(wr.xz * 11.) - .5) * .12)), .42 + .5 * fr);
+        if (uLamp > 0.) { float home = smoothstep(.50, .56, soft(vec2(vAt.x + vAt.z * .7, vAt.y * .8 + vAt.z * .5) * .55 + 4.)), room = .75 + .35 * soft(p * 3.); gLamp = vec3(1.0, .56, .20) * home * room * uLamp * .95 * mix(.35, 1., smoothstep(.1, .6, uClear)); } }
       else if (id == 6) { // shutters
         float det = smoothstep(.05, .012, fw), f = fract(p.y / .088); diffuseColor.rgb = base * mix(.9, mix(.62, 1.12, f) * (1. + (speck(vec2(floor(p.y / .088), 4.)) - .5) * .1), det);
         float cf = smoothstep(.014, .004, fw); if (cf > 0.) { diffuseColor.rgb *= 1. + cf * (soft(p * vec2(9., 70.)) - .5) * .2; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.52, .44, .35), cf * .75 * smoothstep(.70, .73, soft(p * 7. + 4.) * .6 + soft(p * 27.) * .4)); } } // paint flaking off old wood
@@ -531,7 +535,7 @@ function patch(m: Material, k: Kind) {
             vec3 rw = (vec4(reflect(-VV, nn), 0.) * viewMatrix).xyz; float up_ = dot(rw, seaUp()), Fr = .04 + max(1. - gRough - .04, 0.) * pow(1. - nv, 5.);
             gShine += airColor(up_, dot(rw, uSunDir) * (1. - gRough)) * Fr * gSpec * smoothstep(-.25, .2, up_) * 1.1; }`}
         }
-      #endif`).replace('#include <opaque_fragment>', 'outgoingLight += gShine;\n#include <opaque_fragment>')
+      #endif`).replace('#include <opaque_fragment>', 'outgoingLight += gShine + gLamp;\n#include <opaque_fragment>')
     // added first so that it ends up last: grime goes over everything else
     if (!k.clean) s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
       vec2 atXZ = townXZ(vAt); float hl = smoothstep(.05, .7, length(atXZ) > 146. ? wideOf(vAt) : healOf(atXZ)); if (uUnder > .5) hl = max(hl, wakeOf(atXZ) * .75 + .25);

@@ -111,15 +111,15 @@ export function ball(detail: number) {
 
 /** The other cities, still grey, spread evenly over the rest of the world's land. */
 export function makeSky() {
-  const u = { uSun: uniforms.uSunDir, uSpace: { value: 0 }, uClear: uniforms.uClear, uDusk: uniforms.uDusk }
+  const u = { uSun: uniforms.uSunDir, uSpace: { value: 0 }, uClear: uniforms.uClear, uDusk: uniforms.uDusk, uGold: uniforms.uGold, uNight: uniforms.uNight }
   const sky = new Mesh(new IcosahedronGeometry(1, 4), new ShaderMaterial({
     uniforms: { ...uniforms, uSpace: u.uSpace }, side: BackSide, depthWrite: false,
     vertexShader: 'varying vec3 vD; void main(){ vD = position; vec4 p = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.); gl_Position = p.xyww; }',
-    fragmentShader: `${QUICK} ${SKY_GLSL} ${DUSK_GLSL} varying vec3 vD; uniform vec3 uSunDir; uniform float uSpace;
+    fragmentShader: `${QUICK} ${SKY_GLSL} ${DUSK_GLSL} varying vec3 vD; uniform vec3 uSunDir; uniform float uSpace, uRed, uMoon;
       float h3(vec3 p){ return fract(sin(dot(p, vec3(127.1,311.7,74.7))) * 43758.5); }
       float heap(vec2 p){ return soft(p) * .5 + soft(p * 2.1 + 7.) * .27 + soft(p * 4.3 + 3.) * .15 + soft(p * 9.1) * .08; }
       void main(){ vec3 d = normalize(vD); float e = dot(d, normalize(cameraPosition + vec3(0., ${R.toFixed(1)}, 0.))), s = max(dot(d, uSunDir), 0.);
-        float eve = smoothstep(.45, .95, uClear) * (1. - uSpace), dull = 1. - eve; vec3 c = airColor(e, dot(d, uSunDir));
+        float eve = smoothstep(.45, .95, uClear) * (1. - uSpace) * uEve, dull = 1. - eve; vec3 c = airColor(e, dot(d, uSunDir));
         float up_ = max(length(cameraPosition + vec3(0., ${R.toFixed(1)}, 0.)) - ${R.toFixed(1)}, 0.), dip = min(sqrt(2. * up_ / ${R.toFixed(1)}), 1.) * .92, rise = (e + dip) / (1. + dip); // the higher you are, the lower the horizon sinks
         if (eve > 0.) c = mix(c, skyMap(d, max(rise, 0.), 0.), eve * (1. - .85 * uDusk));
         if (uSpace < .98 && e > 0. && dull > .01) { vec3 clean_ = c;
@@ -140,12 +140,13 @@ export function makeSky() {
             #define RIDGE(p) ((1. - abs(soft(p) * 2. - 1.)) * .55 + (1. - abs(soft((p) * 2.3 + 4.) * 2. - 1.)) * .29 + soft((p) * 5.9) * .16)
             float rib = .5 + (RIDGE(m_) - RIDGE(m_ + o_)) * 1.25, face = clamp(.44 + (rib - .5) * 1.5, 0., 1.);
             vec3 rock = mix(vec3(.17,.20,.32), vec3(.62,.44,.40), face); rock = mix(rock, mix(vec3(.45,.50,.68), vec3(1.0,.80,.66), face), smoothstep(.035, .085, e + (rib - .5) * .05) * .7);
-            rock = mix(vec3(dot(rock, vec3(.3,.5,.2))) * vec3(.9,.75,.55), rock, smoothstep(.4, .9, uClear));
+            rock = mix(mix(vec3(.30,.38,.50), vec3(.66,.72,.78), face), rock, uGold); rock = nightly(rock); rock = mix(vec3(dot(rock, vec3(.3,.5,.2))) * vec3(.9,.75,.55), rock, smoothstep(.4, .9, uClear));
             c = mix(c, mix(rock, air_, clamp(.72 - fi * .15 + smoothstep(.0, .11, down) * .28, 0., 1.)), on * ranges); } }
-        c += vec3(1.,.86,.62) * (pow(s, 700.) * 1.1 + smoothstep(.99962, .99982, s) * 9.) * mix(.25, 1., uClear) * (1. - .55 * uDusk) * smoothstep(.04, .07, e);
+        vec3 disc = uMoon > .5 ? vec3(.80,.88,1.) * (pow(s, 900.) * .16 + smoothstep(.99955, .99966, s) * (.95 + .5 * (soft(d.xz * 190.) - .5))) * uNight : mix(vec3(1.,.86,.62), vec3(1.,.52,.24), uRed) * (pow(s, 700.) * 1.1 + smoothstep(.99962, .99982, s) * 9.) * (1. - uNight);
+        c += disc * mix(.25, 1., uClear) * (1. - .55 * uDusk) * smoothstep(.04, .07, e);
         vec3 g = floor(d * 130.); float st = step(.9965, h3(g)) * smoothstep(.55, .1, length(fract(d * 130.) - .5));
         vec3 sp = mix(vec3(.004,.008,.024), vec3(.014,.012,.05), d.y * .5 + .5) + st * vec3(.8,.85,1.) * 1.3;
-        c += st * smoothstep(.12, .5, e) * uDusk * vec3(.75,.8,1.);
+        c += st * smoothstep(.12, .5, e) * max(uDusk, uNight * mix(.15, 1., uClear)) * (.7 + .3 * sin(uTime * 1.7 + g.x + g.y * 3.)) * vec3(.75,.8,1.);
         gl_FragColor = vec4(mix(c, sp, uSpace), 1.);
         #include <colorspace_fragment>
       }`,

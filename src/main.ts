@@ -19,6 +19,7 @@ import { CITIES, PIECES, WORLD, buildCity, cityName } from './world/layout.ts'
 import { livesHere, RETURNS } from './world/creatures.ts'
 import { makeHouse } from './house.ts'
 import { makePost } from './postcard.ts'
+import { DAY_MINUTES, TIMES, type Time } from './world/day.ts'
 import { createWorld, type Mode } from './world/world.ts'
 
 const query = new URLSearchParams(import.meta.env.DEV ? location.search : '')
@@ -76,7 +77,7 @@ const makeWorld = () => createWorld($<HTMLCanvasElement>('#world'), {
 }, still)
 let world = makeWorld()
 /** Full speed while you are here. When you are busy in another app, half of that leaves the Mac's power to your work. */
-const setSpeed = () => { world.fancy = data.fancy; world.speed = document.hasFocus() || data.speed === 30 ? data.speed : 30 }
+const setSpeed = () => { world.fancy = data.fancy; world.time = data.time; world.speed = document.hasFocus() || data.speed === 30 ? data.speed : 30 }
 setSpeed()
 addEventListener('focus', setSpeed); addEventListener('blur', () => setTimeout(setSpeed))
 const photos = makePhotos({ world: () => world, data, sound, still, city: here, cleared: () => data.bay.cleared.length, save: () => save(data), toast: (words) => toast(words), panel: (title, ...body) => panel(title, ...body) })
@@ -328,9 +329,15 @@ function speedRow() {
   setTimeout(tell)
   return h('div', { class: 'row tall' }, h('span', {}, 'Pictures per second', now), h('div', { class: 'picks', role: 'radiogroup', 'aria-label': 'Pictures per second' }, ...picks))
 }
+function timeRow() {
+  const words: Record<Time, [string, string]> = { day: ['Full day', `Sunrise, noon, sunset and night, one day every ${DAY_MINUTES} minutes`], clock: ['My clock', 'The same time as where you are'], sunrise: ['Sunrise', 'Always early morning'], noon: ['Noon', 'Always bright midday'], sunset: ['Sunset', 'Always golden evening'], night: ['Night', 'Always moonlight and lit windows'], plain: ['Classic', 'The light from before there were days and nights'] }
+  const now = h('small', { 'aria-live': 'polite' }, words[data.time][1]), picks = TIMES.map((t) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(data.time === t), onclick: () => { data.time = t; setSpeed(); save(data); sound.click(); now.textContent = words[t][1]; picks.forEach((b, i) => b.setAttribute('aria-checked', String(TIMES[i] === t))) } }, words[t][0]))
+  return h('div', { class: 'row tall' }, h('span', {}, 'Time of day', now), h('div', { class: 'picks many', role: 'radiogroup', 'aria-label': 'Time of day' }, ...picks))
+}
 function openSettings() {
   const { shut } = panel('Settings',
     toggleRow('Less motion', 'Swaps the big swoops and bursts for gentle changes', still(), (v) => { data.calm = v; applyCalm() }),
+    timeRow(),
     speedRow(),
     toggleRow('Richer light', 'Reflections, sunbeams and shine. Turn it off if your Mac feels slow or warm', data.fancy, (v) => { data.fancy = v; setSpeed() }),
     updates.row(),

@@ -1,4 +1,5 @@
 // What the app remembers, kept on this Mac only.
+import type { Time } from './world/day.ts'
 import { plainDecor, type Decor } from './decor.ts'
 import type { Deed } from './quests.ts'
 import { MINUTE, idle, type TimerState } from './timer.ts'
@@ -19,6 +20,8 @@ export type Data = {
   speed: number
   /** Film-like light: shine, reflections, beams and glow. */
   fancy: boolean
+  /** Whether the day goes round, follows the clock, or stays at one time. */
+  time: Time
   /** The song that plays, and whether it plays again instead of moving on. */
   song: string; repeat: boolean
   bay: { ms: number; cleared: number[]; at?: { x: number; z: number } }
@@ -54,7 +57,7 @@ export type Data = {
 }
 const KEY = 'wildback'
 const fresh = (): Data => ({
-  version: 1, focus: 25, rest: 5, task: '', pad: '', music: 0.6, sounds: true, calm: null, autoBreak: false, speed: 60, fancy: true, song: 'marisol', repeat: false, outside: false, came: [], posted: '', unread: false, party: { key: '', left: 0 }, opened: [], home: plainDecor(), shells: [0, 0, 0, 0, 0, 0], beach: { day: '', ids: [] },
+  version: 1, focus: 25, rest: 5, task: '', pad: '', music: 0.6, sounds: true, calm: null, autoBreak: false, speed: 60, fancy: true, time: 'day', song: 'marisol', repeat: false, outside: false, came: [], posted: '', unread: false, party: { key: '', left: 0 }, opened: [], home: plainDecor(), shells: [0, 0, 0, 0, 0, 0], beach: { day: '', ids: [] },
   bay: { ms: 0, cleared: [] }, planet: { healed: 0 }, litter: { city: 0, ids: [], total: 0, v: LITTER }, book: {}, seeds: 3, scraps: 0, garden: {}, planted: 0, errand: null, helped: [], deeds: {}, quests: [], sunk: 0, days: {}, sessions: [], timer: idle(), seen: false,
   pads: [
     { id: 'school', name: 'School', color: '#ffc93c', sites: [{ name: 'Google Docs', url: 'https://docs.google.com' }, { name: 'Wikipedia', url: 'https://www.wikipedia.org' }], apps: [] },

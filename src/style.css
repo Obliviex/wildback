@@ -344,3 +344,5 @@ body:not([data-phase='idle']) .air { bottom: 124px }
 @keyframes nudge { 0%, 88%, 100% { transform: none } 91% { transform: translateY(-4px) rotate(-9deg) } 94% { transform: translateY(0) rotate(7deg) } 97% { transform: translateY(-1px) rotate(-3deg) } }
 @media (prefers-reduced-motion: reduce) { .round[data-new]::before { animation: none } }
 a.plain { color: inherit; text-decoration: none }
+.picks.many { grid-template-columns: repeat(4, 1fr) }
+.picks.many button { font-size: 15px }
