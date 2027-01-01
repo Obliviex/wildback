@@ -33,6 +33,8 @@ export function lightAt(hour: number, set: number, way: number) {
     bright: moon ? smooth(18.45, 19.3, hour) + smooth(5.55, 4.7, hour) : smooth(-0.01, 0.16, up),
     /** Lamps and windows. */
     lamps: Math.max(smooth(16.9, 18.3, hour), smooth(6.9, 5.7, hour)),
+    /** Puddles gather through the night, from dew and the street cleaners, and dry up in the morning sun. */
+    wet: Math.max(smooth(20, 21.5, hour), smooth(11.4, 8, hour)),
     /** How red the sun is. */
     red: smooth(0.34, 0.04, up) * (1 - night), mixed: mix(0, 1, night),
   }

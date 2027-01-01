@@ -1,5 +1,6 @@
 // One small picture of the town says how healed each spot is. The ground, walls, water, plants and people all read it,
 // so clearing a piece of junk only has to paint a soft dot and the rest grows from there.
+import { DRIPS, PUDDLE, PUDDLE_GLSL } from './puddles.ts'
 import { Color, DataTexture, Frustum, InstancedMesh, LinearFilter, Matrix3, Matrix4, MeshDepthMaterial, MeshLambertMaterial, Quaternion, RedFormat, RepeatWrapping, ShaderChunk, Sphere, UnsignedByteType, Vector2, Vector3, Vector4, type Material, type PerspectiveCamera, type MeshLambertMaterialParameters, type Texture } from 'three'
 import { clamp, fromWorld, PATCH, R, smooth } from './globe.ts'
 import { BEAST } from './beast.ts'
@@ -50,7 +51,7 @@ export const uniforms = {
   /** The evening sky, all the way round. */
   uSky: { value: null as Texture | null }, uSkyNext: { value: null as Texture | null }, uSkyMix: { value: 0 },
   /** The time of day: how low and golden the sun is, how far into the night, how much the painted sky counts, how red the sun is, and how brightly lamps and windows burn. */
-  uGold: { value: 1 }, uNight: { value: 0 }, uEve: { value: 1 }, uRed: { value: 0 }, uLamp: { value: 0 }, uMoon: { value: 0 },
+  uGold: { value: 1 }, uNight: { value: 0 }, uEve: { value: 1 }, uRed: { value: 0 }, uLamp: { value: 0 }, uWet: { value: 0 }, uDrip: { value: DRIPS }, uMirrorAt: { value: 0 }, uPuddleOn: { value: 0 }, uPuddle: { value: null as Texture | null }, uFlipAt: { value: 0 }, uMoon: { value: 0 },
   uPaint: { value: null as Texture | null }, // ground colours, and how grassy each spot is
   uLay: { value: null as Texture | null }, // ground height
   uWide: { value: null as Texture | null }, // which parts of the rest of the planet have healed
@@ -298,6 +299,8 @@ type Kind = {
   swell?: number
   /** Billows, bright on top and blue underneath. */
   cloud?: boolean
+  /** Painted and varnished: a clear, shiny coat over the colour. For the bicycles and the boat. */
+  coat?: boolean
   /** Always shown at its real colours. */
   clean?: boolean
 }
@@ -371,7 +374,7 @@ vec3 worn(vec3 b, vec2 p, bool metal){
   return b; }`
 
 /** How rough a surface is and how much it shines; each kind of surface fills these in. */
-const SHINE = 'uniform float uFlip, uFine; float gRough = .9, gSpec = 0.; uniform float uLamp; vec3 gShine = vec3(0.), gLamp = vec3(0.);'
+const SHINE = 'uniform float uFlip, uFine, uFlipAt; vec4 gPool = vec4(0.), gCoat = vec4(0.); float gRough = .9, gSpec = 0.; uniform float uLamp; vec3 gShine = vec3(0.), gLamp = vec3(0.);'
 const ONE_SUN = ShaderChunk.lights_fragment_begin.replace('for ( int i = 0; i < NUM_DIR_LIGHTS; i ++ )', 'for ( int i = 0; i < 1; i ++ )')
 /** Every surface is worked out from real lengths, and melts into its plain colour far away so that it never shimmers. */
 const SKIN = /* glsl */ `
@@ -497,12 +500,12 @@ function patch(m: Material, k: Kind) {
         vec3 transformed = vec3(lq.x / lr * sin(la), cos(la), lq.y / lr * sin(la)) * (${R.toFixed(1)} + texture2D(uLay, luv).r - .04 + lv.y); transformed.y -= ${R.toFixed(1)};
         vColor.rgb = lp.rgb * (1. + color.r * vec3(.2, .24, .3) + (aSeed.w - .5) * .1);\n`
     }
-    s.vertexShader = s.vertexShader.replace('void main() {', `${QUICK}\n${attrs}uniform float uFlip; varying vec3 vAt;${k.own ? ' varying vec3 vOwn;' : ''}\nvoid main() {`)
+    s.vertexShader = s.vertexShader.replace('void main() {', `${QUICK}\n${attrs}uniform float uFlip, uFlipAt; varying vec3 vAt;${k.own ? ' varying vec3 vOwn;' : ''}\nvoid main() {`)
       .replace('#include <begin_vertex>', body)
       .replace('#include <project_vertex>', `#include <project_vertex>\nvec4 atW = vec4(transformed, 1.);\n#ifdef USE_INSTANCING\natW = instanceMatrix * atW;\n#endif\nvAt = (modelMatrix * atW).xyz;
-      if (uFlip > .5) { vec3 fc = vAt + vec3(0., ${R.toFixed(1)}, 0.); float fl = length(fc); gl_Position = projectionMatrix * viewMatrix * vec4(fc * (${(2 * R).toFixed(1)} / fl - 1.) - vec3(0., ${R.toFixed(1)}, 0.), 1.); gl_Position.x = -gl_Position.x; }`)
+      if (uFlip > .5) { vec3 fc = vAt + vec3(0., ${R.toFixed(1)}, 0.); float fl = length(fc); gl_Position = projectionMatrix * viewMatrix * vec4(fc * ((${(2 * R).toFixed(1)} + 2. * uFlipAt) / fl - 1.) - vec3(0., ${R.toFixed(1)}, 0.), 1.); gl_Position.x = -gl_Position.x; }`)
     if (m instanceof MeshDepthMaterial) return
-    s.fragmentShader = s.fragmentShader.replace('void main() {', `${QUICK}\n${HAZE_GLSL}\n${DEEP_GLSL}\n${k.skin || k.rock ? CLOSE : ''}\n${SHINE}\nvarying vec3 vAt;\nvoid main() {\nif (uFlip > .5) { float hp = length(vAt + vec3(0., ${R.toFixed(1)}, 0.)) - ${R.toFixed(1)}, he = length(cameraPosition + vec3(0., ${R.toFixed(1)}, 0.)) - ${R.toFixed(1)}; if (hp < 0. || distance(vAt, cameraPosition) > (sqrt(max(he, 0.)) + sqrt(hp)) * ${Math.sqrt(2 * R).toFixed(1)} * .8) discard; } // nothing from under the sea or from behind the horizon`)
+    s.fragmentShader = s.fragmentShader.replace('void main() {', `${QUICK}\n${HAZE_GLSL}\n${DEEP_GLSL}\n${k.skin || k.rock ? CLOSE : ''}\n${SHINE}\n${k.ground || k.coat ? DUSK_GLSL : ''}${k.ground ? PUDDLE_GLSL : ''}\nvarying vec3 vAt;\nvoid main() {\nif (uFlip > .5) { float hp = length(vAt + vec3(0., ${R.toFixed(1)}, 0.)) - ${R.toFixed(1)}, he = length(cameraPosition + vec3(0., ${R.toFixed(1)}, 0.)) - ${R.toFixed(1)}; if (hp < uFlipAt || distance(vAt, cameraPosition) > (sqrt(max(he, 0.)) + sqrt(hp)) * ${Math.sqrt(2 * R).toFixed(1)} * .8) discard; } // nothing from under the sea or from behind the horizon`)
       .replace('#include <tonemapping_fragment>', `${k.reef === 'glow' ? 'gl_FragColor.rgb = max(gl_FragColor.rgb, diffuseColor.rgb * (.35 + .5 * wakeOf(townXZ(vAt))));' : ''} gl_FragColor.rgb = uUnder > .5 ? sunk(gl_FragColor.rgb, vAt) : hazed(gl_FragColor.rgb, length(vViewPosition));\n#include <tonemapping_fragment>`)
     if (k.skin) s.fragmentShader = s.fragmentShader.replace('void main() {', 'varying vec3 vSurf;\nvoid main() {')
     // light falls in two clear tones, and shade leans cool, like gouache
@@ -528,14 +531,22 @@ function patch(m: Material, k: Kind) {
             float hh = log(max(dot(diffuseColor.rgb, vec3(.3, .55, .15)), .02)) * .011; vec3 sx = dFdx(vViewPosition), sy = dFdy(vViewPosition), r1 = cross(sy, nn), r2 = cross(nn, sx); float det_ = dot(sx, r1); det_ = abs(det_) < 1e-9 ? 1e-9 : det_;
             vec3 slope = (dFdx(hh) * r1 + dFdy(hh) * r2) / det_; float steep = length(slope); slope *= min(1., .55 / max(steep, 1e-4)) * seenB;
             float relief = dot(slope, sunL); reflectedLight.directDiffuse *= 1. + clamp(relief * ${k.ground ? '.9' : '.75'}, -.42, .34); reflectedLight.indirectDiffuse *= 1. + clamp(dot(slope, mat3(viewMatrix) * seaUp()) * .5, -.25, .2); nn = normalize(nn + slope * .35); }`}
+          ${k.coat ? `
+          { // two layers: fine flakes and hair-thin scratches in the paint, and a smooth clear coat on top with the world lying in it
+            vec3 n0 = normalize(normal), H0 = normalize(VV + sunL), rc = (vec4(reflect(-VV, n0), 0.) * viewMatrix).xyz; float lum = dot(diffuseColor.rgb, vec3(.3, .55, .15)), coat = smoothstep(.025, .07, lum), nv0 = max(dot(n0, VV), .0), up0 = dot(rc, seaUp()), close_ = smoothstep(.012, .002, fw3);
+            float fl = speck(floor(vSurf.xy * 420.) + 3.), glint = pow(max(dot(n0, H0), 0.), 14.) * step(.86, fl) * close_; gShine += diffuseColor.rgb * directionalLights[0].color * sunny * glint * .9 * coat;
+            float hair = smoothstep(.012, .0, abs(soft(vSurf.xy * vec2(9., 31.)) - .5)) * close_ * .10; diffuseColor.rgb *= 1. + hair;
+            vec3 world_ = up0 > 0. ? skyAt(rc, max(up0, .04), dot(rc, uSunDir) * .97, 3.) : mix(vec3(.16, .14, .11), vec3(.05, .06, .06), smoothstep(0., -.6, up0)) * (1. - .85 * uNight);
+            float F0 = .045 + .80 * pow(1. - nv0, 4.6); gCoat = vec4(mix(mix(vec3(.16, .14, .11) * (1. - .85 * uNight), world_, smoothstep(-.06, .08, up0)), world_, step(.08, abs(up0))), F0 * coat * .85);
+            gShine += directionalLights[0].color * sunny * coat * min(pow(max(dot(n0, H0), 0.), 420.) * 1.6, 1.6); gSpec = 0.; }` : ''}
           if (gSpec > .01) { // Cook-Torrance: a tight highlight on what is smooth, a broad faint one on what is rough, and the sky lying in it
             vec3 H = normalize(VV + sunL); float a = gRough * gRough, a2 = a * a, nl = max(dot(nn, sunL), 0.), nv = max(dot(nn, VV), .06), nh = max(dot(nn, H), 0.), q = nh * nh * (a2 - 1.) + 1., kk = (gRough + 1.) * (gRough + 1.) * .125;
             float D = a2 / (3.1416 * q * q), G = .25 / ((nl * (1. - kk) + kk) * (nv * (1. - kk) + kk)), F = .04 + .96 * pow(1. - max(dot(VV, H), 0.), 5.);
-            gShine += directionalLights[0].color * min(D * G * F * nl, 2.5) * sunny * gSpec;
+            gShine += directionalLights[0].color * min(D * G * F * nl, 2.2) * sunny * gSpec * .85;
             vec3 rw = (vec4(reflect(-VV, nn), 0.) * viewMatrix).xyz; float up_ = dot(rw, seaUp()), Fr = .04 + max(1. - gRough - .04, 0.) * pow(1. - nv, 5.);
             gShine += airColor(up_, dot(rw, uSunDir) * (1. - gRough)) * Fr * gSpec * smoothstep(-.25, .2, up_) * 1.1; }`}
         }
-      #endif`).replace('#include <opaque_fragment>', 'outgoingLight += gShine + gLamp;\n#include <opaque_fragment>')
+      #endif`).replace('#include <opaque_fragment>', 'outgoingLight += gShine + gLamp; outgoingLight = mix(outgoingLight, gPool.rgb, gPool.a); outgoingLight = mix(outgoingLight, gCoat.rgb, gCoat.a);\n#include <opaque_fragment>')
     // added first so that it ends up last: grime goes over everything else
     if (!k.clean) s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
       vec2 atXZ = townXZ(vAt); float hl = smoothstep(.05, .7, length(atXZ) > 146. ? wideOf(vAt) : healOf(atXZ)); if (uUnder > .5) hl = max(hl, wakeOf(atXZ) * .75 + .25);
@@ -632,6 +643,7 @@ function patch(m: Material, k: Kind) {
         diffuseColor.rgb = g; }
       { float gloss = max(ly.g * .55, ly.b * .7); gRough = .52; gSpec = gloss * (.55 + .45 * smoothstep(.4, .65, soft(gq * .7 + 90.)));
         float damp = smoothstep(.46, .10, ly.r + (soft(gq * .55) - .5) * .2) * bare * step(-.6, ly.r); diffuseColor.rgb *= 1. - .22 * damp; gRough = mix(gRough, .20, damp); gSpec = max(gSpec, damp * 1.3); } // sand the waves have just left shines
+      ${k.ground ? PUDDLE((PATCH * 2).toFixed(1)) : ''}
       diffuseColor.rgb *= mix(vec3(1.), vec3(.60, .60, .66), smoothstep(0., 1., ly.a) * .75);
       float alt = length(vAt + vec3(0., ${R.toFixed(1)}, 0.)) - ${R.toFixed(1)}; if (uUnder > .5 && alt < -.5) { // the sea floor: pale sand paths between soft green hills
         float md = smoothstep(.40, .56, vColor.r + (soft(gq * 1.2) - .5) * .42 + (soft(gq * 4.6) - .5) * .26), wk = wakeOf(gq), cl = smoothstep(.10, .02, gw);

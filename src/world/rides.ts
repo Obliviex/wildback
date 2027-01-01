@@ -129,7 +129,7 @@ const aim = new Vector3()
 const lay = (a: Mesh, wrist: Vector3, elbow: V3) => { a.position.copy(wrist); aim.set(...elbow).sub(wrist).normalize(); a.rotation.set(-Math.asin(aim.y), Math.atan2(aim.x, aim.z), 0, 'YXZ') }
 
 function bikes(w: World, many: number): Ride[] {
-  const rand = rng(913), wheels = wheel(), pedals = cranks(), paint = material({ skin: true, clean: true }), skin = material({ clean: true, own: 'hand' }), hand = fist(), arm = forearm(), at: (Spot & { turn: number })[] = []
+  const rand = rng(913), wheels = wheel(), pedals = cranks(), paint = material({ skin: true, clean: true, coat: true }), skin = material({ clean: true, own: 'hand' }), hand = fist(), arm = forearm(), at: (Spot & { turn: number })[] = []
   const fits = (x: number, z: number) => w.solid.free(x, z, 0.62) && !w.someone(x, z, 0.9) && brook(x, z) > 4 && shore(x, z) > 9 && at.every((o) => Math.hypot(o.x - x, o.z - z) > 15)
   // one close to the square, the others spread over the streets
   for (let i = 0; i < 6000 && at.length < many; i++) {
@@ -292,7 +292,7 @@ function lace() {
 function boat(w: World): Ride | null {
   const pier = PIERS[0]
   if (!pier || !plan.sail) return null
-  const paint = material({ skin: true, clean: true }), group = new Group(), rock = new Group(), swing = new Group(), helm = new Group(), sail = lateen()
+  const paint = material({ skin: true, clean: true, coat: true }), group = new Group(), rock = new Group(), swing = new Group(), helm = new Group(), sail = lateen()
   const put = (g: BufferGeometry, into: Group, mat = paint) => { const o = new Mesh(g, mat); o.castShadow = o.receiveShadow = true; into.add(o); return o }
   group.add(rock); rock.add(swing, helm); swing.position.z = 0.85 * SIZE; helm.position.set(0, 0, -2.14 * SIZE)
   put(hull('#2f8f8b'), rock); put(sail.yard, swing); put(sail.cloth, swing, material({ clean: true }, { side: DoubleSide }))

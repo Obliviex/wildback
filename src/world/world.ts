@@ -13,7 +13,7 @@ import { LEAF, makeClouds, PUFF_HIDES, makeEffects, PARTY } from './effects.ts'
 import { bed, clamp, coast, dirAt, fromWorld, height, mix, R, smooth, stand, toWorld, shore } from './globe.ts'
 import { clearness, makeGround, mixPaints, makeSky } from './ground.ts'
 import { clearLand, healAt, healed, lookFrom, material, setGift, setHealed, showEverything, stepHeal, uniforms, untouched } from './heal.ts'
-import { BINS, blocked, FACTORY, floorAt, OBSTACLES, GIFT, JUNK, PIERS, PLAZA, ROADS, nextPiece, PIECES, type Junk } from './layout.ts'
+import { BINS, blocked, roadDistance, FACTORY, floorAt, OBSTACLES, GIFT, JUNK, PIERS, PLAZA, ROADS, nextPiece, PIECES, type Junk } from './layout.ts'
 import { makeJunk, models } from './junk.ts'
 import { makeLawn, paintGround, paintTall } from './lawn.ts'
 import { plan } from './plan.ts'
@@ -32,6 +32,7 @@ import { makeRides, type Ride } from './rides.ts'
 import { makeAvatar } from './avatar.ts'
 import { makeHome, pickHome, type Thing } from './home.ts'
 import { makeLook, type Tier } from './look.ts'
+import { drip, poolAt, POOL } from './puddles.ts'
 import { makeMirror } from './mirror.ts'
 import { makeSpray } from './spray.ts'
 import { makeShells, SHELLS } from './shells.ts'
@@ -216,7 +217,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   const count = () => cleared.size
   function paint(c: number, m: number[], space: number) {
     const plain = timeOfDay === 'plain', gold = plain ? 0 : light.gold, night = light.night * (1 - space)
-    uniforms.uGold.value = gold; uniforms.uNight.value = night; uniforms.uEve.value = plain ? 0 : 1; uniforms.uRed.value = light.red; uniforms.uMoon.value = light.moon ? 1 : 0; uniforms.uLamp.value = light.lamps * (1 - space)
+    uniforms.uGold.value = gold; uniforms.uNight.value = night; uniforms.uEve.value = plain ? 0 : 1; uniforms.uRed.value = light.red; uniforms.uMoon.value = light.moon ? 1 : 0; uniforms.uLamp.value = light.lamps * (1 - space); uniforms.uWet.value = plain ? 0 : light.wet * smooth(0.5, 0.9, c) * (1 - space)
     sunTone.copy(noonSun).lerp(cleanSun, gold).lerp(redSun, light.red * 0.75); hazeTone.copy(noonHaze).lerp(cleanHaze, gold)
     uniforms.uHaze.value.copy(dirtyHaze).lerp(goldHaze, clamp(c * 2)).lerp(hazeTone, clamp(c * 2 - 1)).lerp(blue, space * 0.5)
     uniforms.uHazeAmount.value = mix(mix(0.0074, 0.0040, c) / (1 + Math.max(0, cam.dist - 55) / 75), 0.00005, Math.sqrt(space)) // it thins out as you rise above it
@@ -309,7 +310,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     town.wheels.forEach((w) => { w.m.rotation.z -= d * w.speed * (still() ? 0.2 : 1) * smooth(0.1, 0.6, clear) })
     town.boats.forEach((b, i) => { toWorld(b.x, b.z, Math.sin(time * 1.1 + i * 2) * 0.14 - 0.05, b.m.position); b.m.quaternion.copy(b.m.userData.home as Quaternion); b.m.rotateZ(Math.sin(time * 0.9 + i) * 0.06); b.m.rotateX(Math.sin(time * 0.7 + i * 3) * 0.04) })
     hour = hourOf(timeOfDay, Date.now()); light = lightAt(hour, side, round)
-    lamps.step(light.lamps, time, still())
+    lamps.step(light.lamps, time, still()); wade()
     life.step(still() ? d * 0.4 : d, count(), uniforms.uPointer.value.y > -900 ? { x: uniforms.uPointer.value.x, z: uniforms.uPointer.value.z } : null, camera, visit.on ? { x: visit.me.x, z: visit.me.z, noise: visit.noise, deep: visit.swim.on ? visit.swim.y : undefined } : null)
     joy.step(dt, camera.position); garden.step(dt)
     fest.step(dt, time, still(), camera.position, (far) => on.banged?.(far))
@@ -384,6 +385,10 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
       paint(clear, reached, space)
       const due = renderer.shadowMap.needsUpdate, seas = tier > 1 && !inside && !under && space < 0.02 && mirror.worth()
       uniforms.uMirrorOn.value = seas ? 1 : 0
+      // puddles only show the street upside down when you stand in it; from above they show the sky
+      const ground = visit.on ? height(visit.me.x, visit.me.z) : 0, pools = tier > 0 && !inside && !under && visit.on && !visit.swim.on && visit.ride?.kind !== 'boat' && uniforms.uWet.value > 0.05 && ground > 0.9 && poolsAhead()
+      uniforms.uPuddleOn.value = 0
+      if (pools) { renderer.shadowMap.needsUpdate = false; mirror.draw(scene, camera, look_.main.width, look_.main.height, ground + 0.02); renderer.shadowMap.needsUpdate = due; uniforms.uMirrorAt.value = ground; uniforms.uPuddleOn.value = 1 }
       if (seas) { renderer.shadowMap.needsUpdate = false; mirror.draw(scene, camera, look_.main.width, look_.main.height); renderer.shadowMap.needsUpdate = due }
       renderer.setRenderTarget(look_.main); draw(); renderer.setRenderTarget(null); develop(space, dt); return
     }
@@ -667,6 +672,32 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   scene.add(shells.group, house.group); dry.push(shells.group, house.group)
   function getOn(r: Ride) { if (cans.busy || visit.ride) return; if (visit.swim.on) { spray.splash(visit.me.x, visit.me.z, 0.8); on.wet?.('out') } tool = null; ring.visible = false; hand.settle(); visit.mount(r); on.rode?.(r.kind, 'on') }
   function getOff(r: Ride) { const to = r.leave(); r.speed = 0; visit.dismount(to); on.rode?.(r.kind, 'off') }
+  // every step that lands in a puddle sends out a ring, and yours throw up a few drops
+  const pools = new Map<number, boolean>()
+  /** Whether there is a puddle in front of you, so the street is only drawn upside down when something will show it. */
+  function poolsAhead() {
+    const { x, z } = visit.me
+    for (let a = -1; a <= 1; a += 0.25) for (const r of [0.6, 1.4, 2.4, 3.6, 5, 7, 9.5, 13]) {
+      const t = camYaw() + a, i = Math.round((x - Math.sin(t) * r) * 1.25), k = Math.round((z - Math.cos(t) * r) * 1.25), id = i * 4096 + k; let is = pools.get(id)
+      if (is === undefined) { const px = i / 1.25, pz = k / 1.25; pools.set(id, is = poolAt(px, pz) > POOL - 0.03 && (roadDistance(px, pz) < 2.2 || Math.hypot(px - PLAZA.x, pz - PLAZA.z) < PLAZA.r + 1)) }
+      if (is) return true
+    }
+    return false
+  }
+  const ahead = new Vector3(), camYaw = () => { camera.getWorldDirection(ahead); return Math.atan2(-ahead.x, -ahead.z) }
+  const trod = new Map<object, { x: number; z: number }>()
+  function wade() {
+    if (!visit.on || uniforms.uWet.value < 0.3 || inside || still()) return
+    const wheel = visit.ride?.kind === 'bike'
+    const tread = (who: { x: number; z: number }, mine: boolean) => {
+      const was = trod.get(who); if (!was) { trod.set(who, { x: who.x, z: who.z }); return }
+      const gone = Math.hypot(who.x - was.x, who.z - was.z); if (gone < (mine && wheel ? 0.35 : 0.7)) return
+      if (gone < 3 && poolAt(who.x, who.z) > POOL && height(who.x, who.z) > 0.9 && !(mine && visit.body.air > 0.05)) { drip(who.x, who.z, uniforms.uTime.value, mine ? 1 : 0.7); if (mine) for (let i = 0; i < 3; i++) { const a = Math.random() * 6.283; spray.jet(who.x, who.z, height(who.x, who.z) + 0.03, Math.cos(a) * 0.7, Math.sin(a) * 0.7, wheel ? 1.6 : 1.1, wheel ? 4 : 3, 0.5) } }
+      was.x = who.x; was.z = who.z
+    }
+    tread(visit.me, true)
+    for (const p of life.people.everyone) if (Math.abs(p.x - visit.me.x) < 12 && Math.abs(p.z - visit.me.z) < 12) tread(p, false)
+  }
   const peek = makePeek(scene, renderer), framing = makeFraming(life.flocks, peek)
   mirror.show(scene, [lawn, giftPiece], [sun, far, sky])
   let dragging = false, moved = 0
