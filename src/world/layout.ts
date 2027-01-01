@@ -15,7 +15,7 @@ export const ROADS: Spot[][] = []
 export type House = Spot & { turn: number; w: number; d: number; floors: number; seed: number }
 export const TOWERS: (Spot & { floors: number; r: number; style: 'round' | 'slab' | 'steps' })[] = [], HOUSES: House[] = []
 /** Small things that people and animals have to walk around. */
-export const OBSTACLES: (Spot & { r: number })[] = []
+export const OBSTACLES: (Spot & { r: number; /** You can push it. */ loose?: boolean })[] = []
 /** Trash cans, where a full bag can be emptied. */
 export const BINS: (Spot & { /** Where the pair stands and which way it faces. */ base: Matrix4 })[] = []
 export type Junk = Spot & { id: number; kind: number; h: number; turn: number; tilt: number; size: number }

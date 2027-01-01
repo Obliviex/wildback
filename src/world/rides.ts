@@ -1,4 +1,5 @@
 // What you can ride: bicycles that stand about the city, and a little sailing boat moored at the pier.
+import { FEEL, springy } from './feel.ts'
 import { plan } from './plan.ts'
 import { BufferAttribute, BufferGeometry, DataTexture, DoubleSide, Euler, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, LinearFilter, PlaneGeometry, Quaternion, TorusGeometry, Vector3 } from 'three'
 import { bed, brook, clamp, height, mix, rng, shore, smooth, stand } from './globe.ts'
@@ -146,7 +147,7 @@ function bikes(w: World, many: number): Ride[] {
     // your own hands, when you look down
     const arms = new Group(); arms.visible = false; body.add(arms)
     const hands = GRIPS.map((g, i) => { const k = i ? 1 : -1, hold = new Group(), h = new Mesh(hand, skin), l = new Mesh(arm, skin); h.scale.x = k; hold.add(h); hold.rotation.set(-0.12, Math.PI, k * Math.PI / 2, 'YXZ'); hold.scale.setScalar(0.94); fork.add(hold); hold.position.set(...g); arms.add(l); hold.visible = false; return { hold, l, k } })
-    let steer = 0, roll = 0, h = height(p.x, p.z), pitch = 0, beat = 0, knock = 0
+    const leans = springy(FEEL.bike), dips = springy(FEEL.bike), lags = springy({ spring: 130, damping: 15 }); let steer = 0, roll = 0, dive = 0, last = 0, h = height(p.x, p.z), pitch = 0, beat = 0, knock = 0
     const ground = (x: number, z: number) => floorAt(x, z)
     const nose = (x: number, z: number, turn: number, reach: number) => ({ x: x + Math.sin(turn) * reach, z: z + Math.cos(turn) * reach })
     const clear = (x: number, z: number, turn: number) => { const a = nose(x, z, turn, 0.42), b = nose(x, z, turn, -0.4); return w.solid.free(a.x, a.z, 0.16) && w.solid.free(b.x, b.z, 0.14) }
@@ -179,7 +180,7 @@ function bikes(w: World, many: number): Ride[] {
         back.rotation.x += went / WHEEL; ahead.rotation.x += went / WHEEL
         if (k.on > 0) crank.rotation.x += went / WHEEL / 2.1
         beat += Math.abs(went) * 1.5
-        roll += ((k.still ? 0 : -steer * clamp(pace / 9) * 0.2) - roll) * (1 - Math.exp(-dt * 6))
+        roll = k.still ? 0 : leans.to(-steer * clamp(pace / 9) * FEEL.bike.lean, dt); dive = k.still ? 0 : dips.to(dt > 0 ? clamp((ride.speed - last) / dt, -11, 6) * FEEL.bike.dive : 0, dt); last = ride.speed
         place(dt)
       },
       leave() {
@@ -192,9 +193,10 @@ function bikes(w: World, many: number): Ride[] {
       const s = Math.sin(ride.turn), c = Math.cos(ride.turn), a = ground(ride.x + s * 0.39, ride.z + c * 0.39), b = ground(ride.x - s * 0.4, ride.z - c * 0.4), soft = dt ? 1 - Math.exp(-dt * 14) : 1
       h += ((a + b) / 2 - h) * soft; pitch += (Math.atan2(a - b, 0.79) - pitch) * soft
       stand(ride.x, ride.z, h, ride.turn, 1, 1, 1, m).decompose(group.position, group.quaternion, group.scale)
-      body.rotation.set(-pitch, 0, ride.ridden ? roll : 0.14, 'YXZ'); fork.rotation.y = ride.ridden ? steer * 0.42 / (1 + Math.abs(ride.speed) * 0.18) : -0.3
+      const sunk = ride.ridden && dt ? clamp((lags.to(h, dt) - h) * 0.5, -0.05, 0.05) : 0; if (!ride.ridden) { dive = 0; lags.rest() }
+      body.rotation.set(-pitch - dive, 0, ride.ridden ? roll : 0.14, 'YXZ'); fork.rotation.y = ride.ridden ? steer * 0.42 / (1 + Math.abs(ride.speed) * 0.18) : -0.3
       const back2 = 0.3, bump = Math.sin(beat * 2.1) * 0.004 * clamp(Math.abs(ride.speed) / 5)
-      Object.assign(ride.seat, { x: ride.x - s * back2, z: ride.z - c * back2, h: h - back2 * pitch * 0.5 + 1.24 + bump, lean: -roll * 0.55 })
+      Object.assign(ride.seat, { x: ride.x - s * back2, z: ride.z - c * back2, h: h - back2 * pitch * 0.5 + 1.24 + bump + sunk * 0.6, lean: -roll * 0.55 })
       Object.assign(ride.rider, { x: ride.x - s * 0.2, z: ride.z - c * 0.2, h: h + 0.12, tilt: roll })
       stay.rotation.set(0, 0, 0); stay.visible = !ride.ridden
       const shown = ride.ridden && arms.visible
@@ -301,7 +303,7 @@ function boat(w: World): Ride | null {
   // foam: flecks that spread behind the boat and melt away
   const N = 90, foam = new InstancedMesh(new PlaneGeometry(2.6, 2.6).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: '#f6fcfa', alphaMap: lace(), transparent: true, opacity: 0.8, depthWrite: false }), N), flecks = Array.from({ length: N }, () => ({ x: 0, z: 0, vx: 0, vz: 0, r: 0, age: 9, life: 1 }))
   foam.frustumCulled = false; foam.visible = false; foam.renderOrder = 3
-  let next = 0, owed = 0, mist = 0, steer = 0, time = 0, tilt = 0, full = 0, knock = 0
+  const heels = springy(FEEL.boat), rears = springy(FEEL.boat); let before = 0, next = 0, owed = 0, mist = 0, steer = 0, time = 0, tilt = 0, full = 0, knock = 0
   const side = w.solid.free(pier.x + 4.1, pier.z + 9.6, 1, 'sea') ? 1 : -1
   /** Whether the whole boat has water under it and nothing in its way. */
   const fits = (x: number, z: number, turn: number) => {
@@ -353,9 +355,9 @@ function boat(w: World): Ride | null {
   const float = (dt: number, still: boolean) => {
     time += dt
     if (!ride.ridden) { ride.speed *= Math.exp(-dt * 1.5); steer *= Math.exp(-dt * 2); helm.rotation.y = steer * 0.5 }
-    const pace = clamp(ride.speed / 5), go = still ? 0.15 : 1, soft = 1 - Math.exp(-dt * 2.4)
-    tilt += (steer * pace * 0.13 - 0.05 * pace - tilt) * soft; full += ((ride.ridden ? 0.35 + 0.65 * pace : 0.12) - full) * soft
-    const lift = Math.sin(time * 1.15) * 0.035 * go - 0.02, roll = tilt + Math.sin(time * 0.9) * 0.028 * go, pitch = Math.sin(time * 1.15 + 1) * 0.018 * go - pace * 0.03
+    const pace = clamp(ride.speed / 5), go = still ? 0.15 : 1, soft = 1 - Math.exp(-dt * 2.4), push = dt > 0 ? clamp((ride.speed - before) / dt, -3, 2) : 0; before = ride.speed
+    tilt = still ? tilt * (1 - soft) : heels.to(steer * pace * FEEL.boat.lean - 0.05 * pace, dt); const rear = still ? 0 : rears.to(push * FEEL.boat.dive * 0.5, dt); full += ((ride.ridden ? 0.35 + 0.65 * pace : 0.12) - full) * soft
+    const lift = Math.sin(time * 1.15) * 0.035 * go - 0.02, roll = tilt + Math.sin(time * 0.9) * 0.028 * go, pitch = Math.sin(time * 1.15 + 1) * 0.018 * go - pace * 0.03 - rear
     stand(ride.x, ride.z, lift, ride.turn, 1, 1, 1, m).decompose(group.position, group.quaternion, group.scale)
     rock.rotation.set(pitch, 0, roll, 'YXZ')
     swing.rotation.y = 0.2 * full + steer * 0.24 + Math.sin(time * 1.7) * 0.02 * go; swing.children[1].scale.x = 0.25 + full + Math.sin(time * 5.1) * 0.03 * go

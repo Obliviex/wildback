@@ -72,6 +72,7 @@ const makeWorld = () => createWorld($<HTMLCanvasElement>('#world'), {
   },
   shell: (id, kind) => house.shell(id, kind), house: (what, i) => void house.use(what, i),
   banged: (far) => sound.bang(far), joined: () => { did('party'); world.celebrate(false) },
+  knock(hard, kind) { sound.ride(kind === 'ball' ? 'boat' : 'bike', 'bump', hard * (kind === 'ball' ? 0.35 : 0.7)) },
   rode(what, how, hard) { sound.ride(what, how, hard); if (how === 'on') did(what); if (how === 'light') { did('light'); toast('You sailed out to the lighthouse') } stroll.hints() },
   placed(place) { did('choose'); data.bay.at = place; save(data); if (data.timer.phase !== 'break') toast('Cleaning here next', 'spot') },
 }, still)

@@ -1,5 +1,7 @@
 // Everyday things along the streets: lamps, telephone wires, stone walls, fences, cafe tables, bicycles, pots and boats on the sand.
 import { LAMPS } from './lamps.ts'
+import { ballSpots, LOOSE } from './loose.ts'
+import type { Spot } from './layout.ts'
 import { Group, Matrix4, Mesh, Vector3 } from 'three'
 import { brook, height, rng, shore, stand } from './globe.ts'
 import { BEDS } from './buildings.ts'
@@ -12,10 +14,11 @@ const IRON = '#3d4a48', WOOD = '#a98660', PALE = '#cbb591', CLAY = ['#b5694a', '
 
 /** Big things are always drawn. Small ones are kept in small blocks that only appear when you are close to them. */
 export function makeStreets() {
-  LAMPS.length = 0
+  LAMPS.length = LOOSE.length = 0
   const group = new Group(), big = new Shape(true), fine = new Shape(true), rand = rng(515), stone = ['#c9b49a', '#bda58b', '#d6c3a8']
   const at = (x: number, z: number, turn: number, lift = 0) => { stand(x, z, height(x, z) + lift, turn, 1, 1, 1, big.base); fine.base.copy(big.base); big.seed = fine.seed = Math.floor(rand() * 40) * 1.7 }
   const solid = (x: number, z: number, r: number) => OBSTACLES.push({ x, z, r })
+  const loose = (x: number, z: number, r: number, put: (s: Spot) => void) => { const s = { x, z, r, loose: true }; OBSTACLES.push(s); put(s) }
   const free = (x: number, z: number, r: number) => !blocked(x, z, r - 0.4) && !OBSTACLES.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + r) && brook(x, z) > 3 + r && Math.hypot(x - GIFT.x, z - GIFT.z) > 4.5
   const pick = <T,>(a: readonly T[]) => a[Math.floor(rand() * a.length) % a.length]
 
@@ -34,11 +37,6 @@ export function makeStreets() {
     fine.as('plain').box(c, [-0.04, 0.56, 0], [0.5, 0.03, 0.03]).box(c, [-0.17, 0.42, 0], [0.03, 0.36, 0.03], [0, 0, 0.35]).box(c, [0.1, 0.42, 0], [0.42, 0.03, 0.03], [0, 0, 0.85]).box(c, [-0.27, 0.29, 0], [0.32, 0.025, 0.025]).box(c, [0.33, 0.48, 0], [0.03, 0.46, 0.03], [0, 0, 0.35]).box('#4a3a30', [-0.24, 0.66, 0], [0.2, 0.04, 0.1]).box('#4a4643', [0.25, 0.72, 0], [0.03, 0.03, 0.42])
     fine.as('wood').box(WOOD, [0.45, 0.62, 0], [0.2, 0.15, 0.24])
   }
-  const crates = () => { for (const [x, y, z, t, s] of [[0, 0.16, 0, 0.1, 1], [0.44, 0.16, 0.05, -0.2, 1], [0.12, 0.47, 0.02, 0.35, 0.92]] as const) {
-    for (const k of [-1, 1]) { fine.as('wood').box(PALE, [x + Math.sin(t) * 0.15 * k, y, z + Math.cos(t) * 0.15 * k], [0.4 * s, 0.28, 0.025], [0, t, 0]).box(PALE, [x + Math.cos(t) * 0.19 * k * s, y, z - Math.sin(t) * 0.19 * k * s], [0.025, 0.28, 0.3], [0, t, 0]) }
-    const fruit = pick(['#c9803a', '#b4513c', '#c7a84a', '#7d8c46'])
-    if (y > 0.2 || x > 0.3) for (let i = 0; i < 12; i++) fine.as('plain').ball(fruit, [x + ((i % 4) - 1.5) * 0.085, y + 0.12, z + (Math.floor(i / 4) - 1) * 0.085], [0.047, 0.047, 0.047])
-  } }
   /** Two open cans; their lids move, so bins.ts makes those. */
   const bins = () => { for (const [x, c] of [[-0.3, '#5f7a55'], [0.3, '#b59a4c']] as const) {
     fine.as('plain')
@@ -46,7 +44,6 @@ export function makeStreets() {
     fine.box('#1c1f1b', [x, 0.2, 0], [0.38, 0.02, 0.42]).ball('#3a3d3f', [x - 0.07, 0.21, 0.06], [0.11, 0.06, 0.1]).ball('#4d4a42', [x + 0.08, 0.2, -0.07], [0.1, 0.06, 0.11]).box('#ece5d4', [x, 0.5, 0.235], [0.18, 0.18, 0.01])
   } }
   const sign = () => { big.as('wood').tube(WOOD, [0, 0.75, 0], 0.045, 1.6, 0.04, 6); for (const [y, t, w] of [[1.35, 0.25, 0.8], [1.12, -2.2, 0.66]] as const) fine.as('wood').box(PALE, [Math.cos(t) * w * 0.34, y, -Math.sin(t) * w * 0.34], [w, 0.17, 0.035], [0, t, 0]).box('#6b5a48', [Math.cos(t) * w * 0.34, y, -Math.sin(t) * w * 0.34], [w * 0.6, 0.03, 0.045], [0, t, 0]) }
-  const barrel = () => { fine.as('wood').tube(WOOD, [0, 0.18, 0], 0.2, 0.36, 0.255, 12).tube(WOOD, [0, 0.52, 0], 0.255, 0.32, 0.2, 12).as('plain'); for (const y of [0.12, 0.35, 0.58]) fine.tube('#5b534b', [0, y, 0], y === 0.35 ? 0.262 : 0.235, 0.035, y === 0.35 ? 0.262 : 0.235, 12) }
   const table = (cover: boolean) => {
     fine.as('wood').tube(PALE, [0, 0.52, 0], 0.36, 0.035, 0.36, 16).as('plain').tube(IRON, [0, 0.26, 0], 0.03, 0.52, 0.03, 6).tube(IRON, [0, 0.03, 0], 0.2, 0.03, 0.17, 10).tube('#ece3d0', [0.12, 0.56, 0.05], 0.03, 0.05, 0.035, 8).tube('#7d9a90', [-0.1, 0.59, -0.06], 0.035, 0.11, 0.025, 8)
     const seats = 2 + Math.floor(rand() * 2), turn = rand() * 6
@@ -100,11 +97,12 @@ export function makeStreets() {
         at(x, z, face + (side > 0 ? Math.PI : 0) + (rand() - 0.5) * 0.3)
         const w = rand()
         if (w < 0.4) { const many = 1 + Math.floor(rand() * 3); for (let k = 0; k < many; k++) { const px = (k - (many - 1) / 2) * 0.46, size = 0.8 + rand() * 0.6, p = new Vector3(px, 0, 0).applyMatrix4(big.base); pot(px, 0, size); BEDS.push({ x: x + (p.x - x), z: z + (p.z - z), h: height(x, z) + 0.33 * size, size: 0.26 * size, kind: rand() < 0.5 ? 'flowers' : 'bush', start: 0.25 + rand() * 0.35 }) } solid(x, z, 0.28 + many * 0.16) }
-        else if (w < 0.55) { bicycle(); solid(x, z, 0.5) } else if (w < 0.68) { crates(); solid(x, z, 0.5) } else if (w < 0.78) { bins(); solid(x, z, 0.5); BINS.push({ x, z, base: big.base.clone() }) } else if (w < 0.9) { barrel(); solid(x, z, 0.3) } else { sign(); solid(x, z, 0.15) }
+        else if (w < 0.55) { bicycle(); solid(x, z, 0.5) } else if (w < 0.68) { const t = rand() * 6, c = Math.cos(t), n = Math.sin(t); for (const [k, h, by] of [[-0.24, 0, 0.1], [0.24, 0, -0.2], [0.02, 0.305, 0.35]]) loose(x + c * k, z + n * k, 0.24, (s) => LOOSE.push({ kind: 'crate', x: s.x, z: s.z, h, turn: -t + by, tint: rand(), spot: s })) } else if (w < 0.78) { bins(); solid(x, z, 0.5); BINS.push({ x, z, base: big.base.clone() }) } else if (w < 0.9) { loose(x, z, 0.3, (s) => LOOSE.push({ kind: 'barrel', x, z, h: 0, turn: rand() * 6, tint: rand(), spot: s })) } else { sign(); solid(x, z, 0.15) }
       }
     }
     if (line.length > 1) poles.push(line)
   }
+  for (const o of ballSpots(plan.city, (x, z) => free(x, z, 0.5) && height(x, z) > 0.2 && roadDistance(x, z) > 1 && roadDistance(x, z) < 9)) loose(o.x, o.z, 0.2, (s) => LOOSE.push({ kind: 'ball', ...o, h: 0, turn: rand() * 6, tint: 1, spot: s }))
   // wires sag between the poles, and the odd one runs down to a house
   const wire = (p: Vector3, q: Vector3, sag: number) => {
     const up = new Vector3(), dir = new Vector3(), steps = 9, m = new Matrix4(), on = (t: number) => { const v = p.clone().lerp(q, t); return v.addScaledVector(up.copy(v).setY(v.y + 680).normalize(), -sag * 4 * t * (1 - t)) }

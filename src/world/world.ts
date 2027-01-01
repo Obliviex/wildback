@@ -33,6 +33,7 @@ import { makeAvatar } from './avatar.ts'
 import { makeHome, pickHome, type Thing } from './home.ts'
 import { makeLook, type Tier } from './look.ts'
 import { drip, poolAt, POOL } from './puddles.ts'
+import { makeLoose } from './loose.ts'
 import { makeTraffic } from './traffic.ts'
 import { makeMirror } from './mirror.ts'
 import { makeSpray } from './spray.ts'
@@ -71,6 +72,8 @@ type Events = {
   stepped?(): void; jumped?(): void
   /** On foot: something to do with water. `woke` is a patch of sea floor that got its colours back. */
   wet?(what: 'in' | 'out' | 'under' | 'up' | 'stroke' | 'gasp' | 'breathe' | 'woke' | 'vent' | 'seabed' | 'seal'): void
+  /** Something was knocked over or rolled into a wall. */
+  knock?(hard: number, kind: 'barrel' | 'crate' | 'ball'): void
   /** On foot: you get on or off something to ride, ring its bell, bump into something, or sail up to the lighthouse. */
   rode?(what: Ride['kind'], how: 'on' | 'off' | 'bell' | 'bump' | 'light', hard?: number): void
   /** On foot: you pick a shell up off the beach. */
@@ -312,7 +315,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     traffic?.step(still() ? dt * 0.4 : dt, time, camera.position)
     town.boats.forEach((b, i) => { stand(b.x, b.z, Math.sin(time * 1.1 + i * 2) * 0.14 - 0.05, b.turn, 1, 1, 1, afloat).decompose(b.m.position, b.m.quaternion, unit); b.m.rotateZ(Math.sin(time * 0.9 + i) * 0.06); b.m.rotateX(Math.sin(time * 0.7 + i * 3) * 0.04) })
     hour = hourOf(timeOfDay, Date.now()); light = lightAt(hour, side, round)
-    lamps.step(light.lamps, time, still()); wade()
+    lamps.step(light.lamps, time, still()); wade(); barge(Math.min(dt, 0.05))
     life.step(still() ? d * 0.4 : d, count(), uniforms.uPointer.value.y > -900 ? { x: uniforms.uPointer.value.x, z: uniforms.uPointer.value.z } : null, camera, visit.on ? { x: visit.me.x, z: visit.me.z, noise: visit.noise, deep: visit.swim.on ? visit.swim.y : undefined } : null)
     joy.step(dt, camera.position); garden.step(dt)
     fest.step(dt, time, still(), camera.position, (far) => on.banged?.(far))
@@ -685,6 +688,18 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     if (visit.on) add(visit.me)
     return mates
   } })
+  let clunk = 0
+  const loose = makeLoose({ clear: (at, room) => visit.solid.clear(at, room), people(x, z, reach) { mates.length = 0; for (const p of life.people.everyone) if (Math.abs(p.x - x) < reach && Math.abs(p.z - z) < reach) mates.push(p); for (const o of going.movers) if (o.kind === 'bike' && o.shown && Math.abs(o.x - x) < reach && Math.abs(o.z - z) < reach) mates.push(o); return mates }, knock(hard, kind) { if (clock < clunk) return; clunk = clock + 0.14; on.knock?.(hard, kind) } })
+  for (const b of loose.bodies) life.people.animals.push({ at: b, long: 0.24 })
+  scene.add(loose.group); dry.push(loose.group)
+  /** You run into things that give way. Heavy ones slow you down, but never stop you. */
+  function barge(dt: number) {
+    if (visit.on && !inside && !visit.swim.on && visit.ride?.kind !== 'boat') {
+      const r = visit.ride, me = visit.me, v = r ? { x: Math.sin(r.turn) * r.speed, z: Math.cos(r.turn) * r.speed } : visit.pace, up = floorAt(me.x, me.z) + (r ? 0 : visit.body.air)
+      for (const k of r ? [0.5, -0.1] : [0]) { const at = r ? { x: r.x + Math.sin(r.turn) * k, z: r.z + Math.cos(r.turn) * k } : me, drag = loose.push(at.x, at.z, up, v.x, v.z, r ? 0.24 : 0.26, r ? 75 : 45); if (drag) { const keep = Math.exp(-dt * 9 * drag); if (r) r.speed *= Math.exp(-dt * 3 * drag); else { visit.pace.x *= keep; visit.pace.z *= keep } } }
+    }
+    loose.step(dt, camera.position)
+  }
   for (const o of going.movers) if (o.kind === 'bike') life.people.animals.push({ at: o, long: 0.5 })
   scene.add(going.group); dry.push(going.group)
   // every step that lands in a puddle sends out a ring, and yours throw up a few drops
@@ -1045,7 +1060,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     get count() { return count() },
     cities: cities.count,
     get place() { return work },
-    debug: { traffic: going, fest, piers: PIERS, plaza: PLAZA, home: HOME, scene, loose: junk.loose, reef, rides, avatar, house, shells, people: life.people.everyone, flocks: life.flocks, draw: () => { frames++; render() }, cam, goal, go, renderer, mirror, look: look_, get tier() { return tier }, set tier(v: Tier) { tier = v; judged = clock + 999 }, get sharp() { return sharp }, pin(v: number) { sharp = v; judged = clock + 999; resize() }, get frames() { return frames } },
+    debug: { traffic: going, knocked: loose, fest, piers: PIERS, plaza: PLAZA, home: HOME, scene, loose: junk.loose, reef, rides, avatar, house, shells, people: life.people.everyone, flocks: life.flocks, draw: () => { frames++; render() }, cam, goal, go, renderer, mirror, look: look_, get tier() { return tier }, set tier(v: Tier) { tier = v; judged = clock + 999 }, get sharp() { return sharp }, pin(v: number) { sharp = v; judged = clock + 999; resize() }, get frames() { return frames } },
   }
 }
 export type World = ReturnType<typeof createWorld>

@@ -19,11 +19,14 @@ const CELL = 4, REACH = 1.8, cellOf = (x: number, z: number) => (Math.floor(x / 
 
 /** Everyone who finds their way around keeps a map of their own; something newly planted goes on all of them. */
 const maps: ((o: Spot, r: number) => void)[] = []
-export const newMaps = () => { maps.length = 0 }
+/** Things that can be knocked over move from one place to another on everybody's map. `null` takes them off it. */
+const movers: ((o: Spot, x: number | null, z: number, r?: number) => void)[] = []
+export const moveThing = (o: Spot, x: number | null, z: number, r?: number) => { for (const f of movers) f(o, x, z, r) }
+export const newMaps = () => { maps.length = movers.length = 0 }
 export const standsNow = (o: Spot, r: number) => { for (const f of maps) f(o, r) }
 
 /** Everything solid in the city. Call it once the town, streets and plants stand. */
-export function obstacles() {
+export function obstacles(mine = false) {
   const cells = new Map<number, Thing[]>()
   const add = (t: Thing) => { const n = Math.ceil((t.r + REACH) / CELL); for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) { const k = cellOf(t.x + i * CELL, t.z + j * CELL), l = cells.get(k); if (l) l.push(t); else cells.set(k, [t]) } }
   const round = (o: Spot, r: number, junk = -1) => add({ x: o.x, z: o.z, r, w: 0, d: 0, turn: 0, junk })
@@ -34,7 +37,10 @@ export function obstacles() {
   round(PLAZA, 2.6)
   for (const t of TREES) round(t, 0.35)
   for (const b of BENCHES) add({ x: b.x, z: b.z, r: 0.92, w: 0.87, d: 0.33, turn: b.turn, junk: -1 })
-  for (const o of OBSTACLES) round(o, o.r)
+  // you can push barrels and crates out of the way; everybody else walks round them
+  const pushed = new Map<Spot, Thing>()
+  for (const o of OBSTACLES) { if (!o.loose) round(o, o.r); else if (!mine) { const t = { x: o.x, z: o.z, r: o.r, w: 0, d: 0, turn: 0, junk: -1 }; add(t); pushed.set(o, t) } }
+  if (!mine) movers.push((o, x, z, r) => { const t = pushed.get(o); if (!t) return; const own = (o as { r?: number }).r ?? t.r; t.x = 1e6; if (x === null) return; const n = { ...t, x, z, r: r ?? own }; add(n); pushed.set(o, n) })
   // the railings of a bridge, so nobody steps on or off it halfway
   for (const b of BRIDGES) for (let i = 2; i < b.length - 1; i += 2) for (const side of [-DECK, DECK]) { const p = b[i - 1], q = b[Math.min(i + 1, b.length - 1)], long = Math.hypot(q.x - p.x, q.z - p.z) / 2; add({ x: (p.x + q.x) / 2 - b[i].dz * side, z: (p.z + q.z) / 2 + b[i].dx * side, r: long + 0.1, w: long, d: 0.08, turn: Math.atan2(-(q.z - p.z), q.x - p.x), junk: -1, rail: b.length > 50 }) }
   for (const j of JUNK) round(j, 0.8 * j.size, j.id)

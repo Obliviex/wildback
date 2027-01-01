@@ -1,4 +1,5 @@
 // Walking through the city yourself, at eye height: where you stand, where you look and what is within reach.
+import { FEEL, springy } from './feel.ts'
 import { Matrix4, Quaternion, Vector3, type PerspectiveCamera } from 'three'
 import { bed, clamp, dirAt, fromWorld, R, shore, smooth, toWorld, height } from './globe.ts'
 import type { Body } from './creatures.ts'
@@ -48,9 +49,10 @@ export type Den = { airy(x: number, y: number, z: number): boolean;  move(at: Sp
 const BOARD = 1.03
 
 export function makeVisitor(canvas: HTMLCanvasElement, hooks: Hooks) {
-  const me = { x: 0, z: 0, yaw: 0, pitch: 0, up: 0 }, solid = obstacles(), held = new Set<string>()
+  const me = { x: 0, z: 0, yaw: 0, pitch: 0, up: 0 }, solid = obstacles(true), held = new Set<string>()
   /** How high off the ground you are, how fast you rise, how far you duck (0 to 1) and how much the landing bends your knees.
    *  Your eyes follow all that softly: `lift` is where they are and `sway` how fast they move, so no landing or leap jerks the view. */
+  const tips = springy(FEEL.foot), nods = springy(FEEL.foot), list = { roll: 0, nod: 0, x: 0, z: 0 }
   const body = { air: 0, rise: 0, duck: 0, dip: 0, lift: 0, sway: 0 }
   /** In the water. `y` is how high your eyes are over the surface, `v*` how you are drifting, `air` what is left of your breath, `arms` where your arms are in their stroke. */
   const swim = { on: false, y: 0, vx: 0, vy: 0, vz: 0, air: 1, arms: 0, push: 0, long: 0 }
@@ -237,6 +239,10 @@ export function makeVisitor(canvas: HTMLCanvasElement, hooks: Hooks) {
     const want = body.air - (hooks.still() ? 0 : body.dip * 0.08), stiff = 27, x = stiff * dt, ease = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x), gap = body.lift - want, carry = (body.sway + stiff * gap) * dt
     body.sway = (body.sway - stiff * carry) * ease; body.lift = want + (gap + carry) * ease
     body.dip *= Math.exp(-dt * 9); body.duck += ((sneaking ? 1 : 0) - body.duck) * (1 - Math.exp(-dt * 12))
+    { // your head leans into a turn, dips a little when you stop and lifts when you set off
+      const sn = Math.sin(me.yaw), cs = Math.cos(me.yaw), ax = dt > 0 ? (pace.x - list.x) / dt : 0, az = dt > 0 ? (pace.z - list.z) / dt : 0, calm = hooks.still() || busy ? 0 : 1
+      list.x = pace.x; list.z = pace.z; list.roll = calm * tips.to(clamp(-(ax * cs - az * sn), -9, 9) * FEEL.foot.lean * 0.5 - (pace.x * cs - pace.z * sn) * FEEL.foot.lean, dt); list.nod = calm * nods.to(clamp(-(ax * sn + az * cs), -12, 12) * FEEL.foot.dive, dt)
+    }
     pace.now += (clamp(went / Math.max(dt, 0.001) / WALK, 0, 1.4) - pace.now) * Math.min(1, dt * 9)
     const feet = footing(me.x, me.z), drop = me.up - feet
     if (drop > 0.5 && !busy && !stare) { me.up = feet; body.air += drop; body.lift += drop } // off the end of a pier
@@ -319,6 +325,7 @@ export function makeVisitor(canvas: HTMLCanvasElement, hooks: Hooks) {
     at.addScaledVector(E, cs * Math.sin(pace.stride) * 0.012 * calm).addScaledVector(S, -sn * Math.sin(pace.stride) * 0.012 * calm)
     dir.copy(E).multiplyScalar(-sn * c).addScaledVector(S, -cs * c).addScaledVector(N, Math.sin(me.pitch))
     turn.setFromRotationMatrix(m.lookAt(at, to.copy(at).add(dir), N))
+    if (!ride && !swim.on && (list.roll || list.nod)) turn.multiply(q.setFromAxisAngle(to.set(0, 0, 1), list.roll)).multiply(q.setFromAxisAngle(to.set(1, 0, 0), list.nod))
     if (ride) turn.multiply(q.setFromAxisAngle(to.set(0, 0, 1), ride.seat.lean)); else if (swim.on && !hooks.still()) turn.multiply(q.setFromAxisAngle(to.set(0, 0, 1), clamp((swim.vx * cs - swim.vz * sn) * -0.022, -0.09, 0.09) + Math.sin(swim.arms * 6.283) * 0.006 * swim.push)) // you lean into it
   }
 
