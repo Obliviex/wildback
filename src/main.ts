@@ -79,7 +79,7 @@ const makeWorld = () => createWorld($<HTMLCanvasElement>('#world'), {
 }, still)
 let world = makeWorld()
 /** Full speed while you are here. When you are busy in another app, half of that leaves the Mac's power to your work. */
-const setSpeed = () => { world.fancy = data.fancy; world.time = data.time; world.moments = data.moments; world.speed = document.hasFocus() || data.speed === 30 ? data.speed : 30 }
+const setSpeed = () => { world.fancy = data.fancy; world.time = data.time; world.moments = data.moments; world.reach = { near: 0.6, usual: 1, far: 1.6 }[data.reach]; world.speed = document.hasFocus() || data.speed === 30 ? data.speed : 30 }
 setSpeed()
 addEventListener('focus', setSpeed); addEventListener('blur', () => setTimeout(setSpeed))
 const photos = makePhotos({ world: () => world, data, sound, still, city: here, cleared: () => data.bay.cleared.length, save: () => save(data), toast: (words) => toast(words), panel: (title, ...body) => panel(title, ...body) })
@@ -325,11 +325,17 @@ function openSound() {
 function speedRow() {
   const now = h('small', { 'aria-live': 'off' }), notes: Record<number, string> = { 30: 'Cool and quiet, easy on the battery', 60: 'Smooth', 120: 'Extra smooth, if your screen can show it', 0: 'As fast as your Mac can go. Uses more battery' }
   const picks = [30, 60, 120, 0].map((v) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(data.speed === v), onclick: () => { data.speed = v; setSpeed(); save(data); sound.click(); picks.forEach((b, i) => b.setAttribute('aria-checked', String([30, 60, 120, 0][i] === v))); tell() } }, v ? String(v) : 'Unlimited'))
-  const tell = () => { now.textContent = `${notes[data.speed]}. Right now: ${Math.round(world.rate)} a second` }
+  const tell = () => { now.textContent = `${notes[data.speed]}. Right now: ${Math.round(world.rate)} a second${world.slowest ? `, ${Math.round(world.slowest)} in the slowest moments` : ''}` }
   tell()
   const timer = setInterval(() => { if (now.isConnected) tell(); else clearInterval(timer) }, 500)
   setTimeout(tell)
   return h('div', { class: 'row tall' }, h('span', {}, 'Pictures per second', now), h('div', { class: 'picks', role: 'radiogroup', 'aria-label': 'Pictures per second' }, ...picks))
+}
+/** How far away small things are still drawn. */
+function reachRow() {
+  const words = { near: ['Near', 'Small things and fine leaves only close by. Easiest on your Mac'], usual: ['Normal', 'A good mix of detail and speed'], far: ['Far', 'Fine leaves and small things much further out'] } as const, all = ['near', 'usual', 'far'] as const
+  const now = h('small', { 'aria-live': 'polite' }, words[data.reach][1]), picks = all.map((v) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(data.reach === v), onclick: () => { data.reach = v; setSpeed(); save(data); sound.click(); now.textContent = words[v][1]; picks.forEach((b, i) => b.setAttribute('aria-checked', String(all[i] === v))) } }, words[v][0]))
+  return h('div', { class: 'row tall' }, h('span', {}, 'How far you see detail', now), h('div', { class: 'picks', role: 'radiogroup', 'aria-label': 'How far you see detail' }, ...picks))
 }
 function timeRow() {
   const words: Record<Time, [string, string]> = { day: ['Full day', `Sunrise, noon, sunset and night, one day every ${DAY_MINUTES} minutes`], clock: ['My clock', 'The same time as where you are'], sunrise: ['Sunrise', 'Always early morning'], noon: ['Noon', 'Always bright midday'], sunset: ['Sunset', 'Always golden evening'], night: ['Night', 'Always moonlight and lit windows'], plain: ['Classic', 'The light from before there were days and nights'] }
@@ -341,6 +347,7 @@ function openSettings() {
     toggleRow('Less motion', 'Swaps the big swoops and bursts for gentle changes', still(), (v) => { data.calm = v; applyCalm() }),
     timeRow(),
     speedRow(),
+    reachRow(),
     toggleRow('Slow moments', 'Time slows down for a few seconds when a whale or dolphin leaps close to you', data.moments, (v) => { data.moments = v; setSpeed() }),
     toggleRow('Show paths', 'Draws the lines that cyclists and boats follow', world.paths, (v) => { world.paths = v }),
     toggleRow('Richer light', 'Reflections, sunbeams and shine. Turn it off if your Mac feels slow or warm', data.fancy, (v) => { data.fancy = v; setSpeed() }),

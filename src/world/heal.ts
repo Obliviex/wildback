@@ -1,5 +1,6 @@
 // One small picture of the town says how healed each spot is. The ground, walls, water, plants and people all read it,
 // so clearing a piece of junk only has to paint a soft dot and the rest grows from there.
+import type { Screen } from './sight.ts'
 import { DRIPS, PUDDLE, PUDDLE_GLSL } from './puddles.ts'
 import { Color, DataTexture, Frustum, InstancedMesh, LinearFilter, Matrix3, Matrix4, MeshDepthMaterial, MeshLambertMaterial, Quaternion, RedFormat, RepeatWrapping, ShaderChunk, Sphere, UnsignedByteType, Vector2, Vector3, Vector4, type Material, type PerspectiveCamera, type MeshLambertMaterialParameters, type Texture } from 'three'
 import { clamp, fromWorld, PATCH, R, smooth } from './globe.ts'
@@ -47,7 +48,7 @@ export const uniforms = {
   uHaze: { value: new Color() },
   uHazeAmount: { value: 0.01 },
   /** The haze on the side of the sun, how deep the colours are, and how to get from a dot on the screen to the way it looks. */
-  uHazeSun: { value: new Color() }, uRich: { value: 0 }, uWay: { value: new Matrix3() },
+  uHazeSun: { value: new Color() }, uRich: { value: 0 }, uReach: { value: 1 }, uWay: { value: new Matrix3() },
   /** The evening sky, all the way round. */
   uSky: { value: null as Texture | null }, uSkyNext: { value: null as Texture | null }, uSkyMix: { value: 0 },
   /** The time of day: how low and golden the sun is, how far into the night, how much the painted sky counts, how red the sun is, and how brightly lamps and windows burn. */
@@ -130,13 +131,16 @@ export function stepHeal(dt: number) {
 }
 /** Plants that have not sprouted and litter that has gone are left out entirely, which saves most of the work.
     The list is only rebuilt when a piece is cleared. */
-type Thin = { mesh: InstancedMesh; all: Matrix4[]; at: Vector3[]; keep: (heal: number, i: number) => boolean; colors: Float32Array | null; starts: Float32Array | null; cells: number[]; alive: number[]; reach: number; from: number; sharp: boolean }
+type Thin = { mesh: InstancedMesh; all: Matrix4[]; at: Vector3[]; keep: (heal: number, i: number) => boolean; colors: Float32Array | null; starts: Float32Array | null; cells: number[]; alive: number[]; reach: number; from: number; sharp: boolean; /** Where each stands on the map, how high it reaches, and how wide it is. */ spot: Float32Array }
 const thins: Thin[] = []
 const cell = (x: number, z: number) => clamp(Math.floor(((z + PATCH) / (2 * PATCH)) * N), 0, N - 1) * N + clamp(Math.floor(((x + PATCH) / (2 * PATCH)) * N), 0, N - 1)
 /** `reach` is how far away most of them are still drawn. With `from` or `sharp` it is exact: nothing nearer than `from`, nothing beyond `reach`. */
 export function thin(mesh: InstancedMesh, all: Matrix4[], keep: Thin['keep'], reach = Infinity, from = 0, sharp = from > 0) {
   const at = all.map((m) => new Vector3().setFromMatrixPosition(m))
-  thins.push({ mesh, all, at, keep, reach, from, sharp, alive: all.map((_, i) => i), cells: at.map((p) => cell(...fromWorld(p))), colors: mesh.instanceColor ? (mesh.instanceColor.array as Float32Array).slice() : null, starts: (mesh.geometry.attributes.aStart?.array as Float32Array | undefined)?.slice() ?? null })
+  if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere()
+  const b = mesh.geometry.boundingSphere!, spot = new Float32Array(all.length * 4)
+  all.forEach((m, i) => { const [x, z] = fromWorld(at[i]), big = m.getMaxScaleOnAxis(), h = Math.hypot(at[i].x, at[i].y + R, at[i].z) - R; spot.set([x, z, h + (Math.max(0, b.center.y) + b.radius) * big, (Math.hypot(b.center.x, b.center.z) + b.radius) * big], i * 4) })
+  thins.push({ spot, mesh, all, at, keep, reach, from, sharp, alive: all.map((_, i) => i), cells: at.map((p) => cell(...fromWorld(p))), colors: mesh.instanceColor ? (mesh.instanceColor.array as Float32Array).slice() : null, starts: (mesh.geometry.attributes.aStart?.array as Float32Array | undefined)?.slice() ?? null })
 }
 /** Gives every one of them a new colour, also those that are not being drawn just now. */
 export function recolor(mesh: InstancedMesh, paint: (i: number, out: Float32Array) => void) {
@@ -173,19 +177,28 @@ export const lookAgain = () => { stale = true }
 let stale = true, room = 12, seenLens = 0
 /** Whether something is on screen, or close enough to it that its shadow might be. */
 export const inView = (p: Vector3, r = 0) => { ball.center.copy(p); ball.radius = room + r; return frustum.intersectsSphere(ball) }
+/** What stands in the way, when there is a town around you. */
+let screen: Screen | null = null
+export const standBehind = (s: Screen | null) => { screen = s; stale = true }
+/** Whether something at `x, z` is completely behind a building. */
+export const behind = (x: number, z: number, top: number, r: number) => screen?.hides(x, z, top, r) ?? false
+/** How far small things and fine leaves are drawn: 1 is the usual. */
+export function setReach(k: number) { if (uniforms.uReach.value !== k) { uniforms.uReach.value = k; stale = true } }
 /** Called each frame. The lists are only rebuilt once the camera has moved a little. */
 export function lookFrom(camera: PerspectiveCamera, dist: number) {
   camera.updateMatrixWorld()
   const lens = camera.projectionMatrix.elements[0] + camera.projectionMatrix.elements[8] * 3 + camera.projectionMatrix.elements[9]
-  if (!stale && lens === seenLens && seenFrom.distanceTo(camera.position) < 1.5 + dist * 0.02 && Math.abs(seenTurn.dot(camera.quaternion)) > 0.9996) return
+  if (!stale && lens === seenLens && seenFrom.distanceTo(camera.position) < (screen?.on ? screen.slack : 1.5 + dist * 0.02) && Math.abs(seenTurn.dot(camera.quaternion)) > 0.9996) return
+  if (screen && (stale || seenFrom.distanceToSquared(camera.position) > 0)) screen.from(camera.position)
   stale = false; seenLens = lens
+  const k = uniforms.uReach.value
   seenFrom.copy(camera.position); seenTurn.copy(camera.quaternion); eye.copy(camera.position)
   room = 11 + dist * 0.09
   frustum.setFromProjectionMatrix(both.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
   for (const t of thins) {
     if (t.mesh.parent?.visible === false) continue
     let n = 0
-    const to = t.mesh.instanceMatrix.array as Float32Array, far = t.reach * t.reach, close = t.from * t.from
+    const to = t.mesh.instanceMatrix.array as Float32Array, far = (t.reach * k) ** 2, close = (t.from * k) ** 2, s = t.spot, covered = !!screen?.on
     for (const i of t.alive) {
       const p = t.at[i]
       // the far side of the planet is hidden behind the near side
@@ -193,6 +206,7 @@ export function lookFrom(camera: PerspectiveCamera, dist: number) {
       if (beyond < -45 || !inView(p)) continue
       const d = eye.distanceToSquared(p)
       if (d < close || (d >= far && (t.sharp || i % 4))) continue
+      if (covered && screen!.hides(s[i * 4], s[i * 4 + 1], s[i * 4 + 2], s[i * 4 + 3])) continue
       to.set(t.all[i].elements, n * 16)
       if (t.colors) t.mesh.instanceColor!.array.set(t.colors.subarray(i * 3, i * 3 + 3), n * 3)
       if (t.starts) t.mesh.geometry.attributes.aStart.array[n] = t.starts[i]
@@ -212,7 +226,7 @@ export function healAt(x: number, z: number) {
 }
 
 export const GLSL = /* glsl */ `
-uniform sampler2D uHeal, uPaint, uLay, uTall, uWide; uniform vec4 uLawn; uniform float uTime, uWind, uLens, uPulseSize; uniform vec3 uPointer, uPulse;
+uniform sampler2D uHeal, uPaint, uLay, uTall, uWide; uniform vec4 uLawn; uniform float uTime, uReach, uWind, uLens, uPulseSize; uniform vec3 uPointer, uPulse;
 vec2 townXZ(vec3 p){ p.y += ${R.toFixed(1)}; float r = max(length(p.xz), 1e-4); return p.xz / r * atan(r, p.y) * ${R.toFixed(1)}; }
 float healOf(vec2 q){ return texture2D(uHeal, clamp(q / ${(PATCH * 2).toFixed(1)} + .5, 0., 1.)).r; }
 float wideOf(vec3 p){ p = normalize(p + vec3(0., ${R.toFixed(1)}, 0.)); return texture2D(uWide, vec2(atan(p.z, p.x) / 6.28318 + .5, acos(clamp(p.y, -1., 1.)) / 3.14159)).r; }
@@ -485,7 +499,7 @@ function patch(m: Material, k: Kind) {
     if (k.sway) body += `float near = smoothstep(7., 0., distance(rootXZ, uPointer.xz)); float sw = pow(max(transformed.y, 0.), 1.25) * ${k.sway.toFixed(3)} * uWind;
       transformed.x += sin(uTime * 1.25 + rootXZ.x * .17 + rootXZ.y * .11) * sw + sin(uTime * 9. + rootXZ.x) * sw * near * 1.6; transformed.z += cos(uTime * .95 + rootXZ.y * .19) * sw * .7;\n`
     if (k.swell) body += `{ float sy = max(transformed.y, 0.), sm = ${k.swell.toFixed(3)} * pow(sy, 1.2); transformed.x += (sin(uTime * .9 + rootXZ.x * .21 + rootXZ.y * .16 - sy * .7) + .35 * sin(uTime * 2.1 + rootXZ.y - sy * 1.6)) * sm; transformed.z += cos(uTime * .7 + rootXZ.x * .13 - sy * .6) * sm * .8; }\n`
-    if (k.fine) body += `float fr = smoothstep(${(k.fine * 0.7).toFixed(1)}, ${k.fine.toFixed(1)}, distance(cameraPosition, (modelMatrix * instanceMatrix * vec4(0., 0., 0., 1.)).xyz)); transformed -= normal * fr * .3;\n`
+    if (k.fine) body += `float fr = smoothstep(${(k.fine * 0.7).toFixed(1)} * uReach, ${k.fine.toFixed(1)} * uReach, distance(cameraPosition, (modelMatrix * instanceMatrix * vec4(0., 0., 0., 1.)).xyz)); transformed -= normal * fr * .3;\n`
     if (k.leaves) body += 'transformed += normal * sin(uTime * 2.1 + position.x * 3. + position.z * 2.) * .03 * uWind;\n'
     if (k.lawn) {
       // each tuft belongs to a tile that repeats, so the same few thousand always surround the view

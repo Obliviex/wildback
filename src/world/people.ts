@@ -4,7 +4,7 @@ import { Color, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Quatern
 import { BENCHES } from './buildings.ts'
 import { clamp, coast, mix, rng, stand, toWorld } from './globe.ts'
 import { ARM, EYE, HEAD, LEG, MOUTH, REACH, SKIRT, TORSO, strideOf, personShadow, personSkin, skin } from './body.ts'
-import { healAt, inView, material, uniforms } from './heal.ts'
+import { behind, healAt, inView, material, uniforms } from './heal.ts'
 import { blocked, JUNK, MEET, OBSTACLES, PLAZA, ROADS, type Spot } from './layout.ts'
 import { bend, ground, obstacles } from './walk.ts'
 import { lighter, Shape } from './shape.ts'
@@ -432,7 +432,7 @@ export function makePeople() {
     if (guest) { gone.x = guest.x; gone.z = guest.z }
     function draw(w: Who, n: number) {
       const y = w.y + 0.02
-      if (!inView(toWorld(w.x, w.z, y, p), 2)) return
+      if (!inView(toWorld(w.x, w.z, y, p), 2) || behind(w.x, w.z, y + 2.4, 0.6)) return
       const k = n % KINDS + (p.distanceToSquared(eye.position) > 32 * 32 ? KINDS : 0), { mesh, step, mood, way: ways } = meshes[k], i = used[k]++
       mesh.setMatrixAt(i, stand(w.x, w.z, y, w.turn, w.size, w.size, w.size, m))
       step.setXYZW(i, w.phase, Math.max(w.walk + w.skips * w.walk, w.pivot * 0.42), w.talk, w.seed * 0.999 + (w.skip ? 1 : 0))

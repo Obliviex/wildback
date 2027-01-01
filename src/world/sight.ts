@@ -7,6 +7,53 @@ const CELL = 0.5, N = Math.round((2 * PATCH) / CELL), at = (v: number) => Math.f
 /** Room to keep between the camera and a wall. */
 const ROOM = 0.9
 
+const TURNS = 720, FAR = 96, RING = 3, RINGS = FAR / RING
+/** Works out what stands completely behind a building, so it needn't be drawn. Only the solid middle of each building counts, up to the
+ *  top of its walls, and there is a little air all round: whatever might still show by a corner is always drawn. */
+export function makeScreen(roof: Float32Array, landAt: (x: number, z: number) => number) {
+  const wall = new Float32Array(N * N).fill(-1e3), rise = new Float32Array(TURNS * RINGS), up = new Vector3(), AIR = 0.8
+  const block = (x: number, z: number, w: number, d: number, turn: number, tall: number) => {
+    w -= AIR + 0.2; d -= AIR + 0.2; if (w <= 0 || d <= 0) return
+    const cs = Math.cos(turn), sn = Math.sin(turn), base = Math.max(0, height(x, z)) + tall
+    for (let a = -w; a <= w; a += CELL * 0.6) for (let b = -d; b <= d; b += CELL * 0.6) {
+      const px = x + a * cs + b * sn, pz = z - a * sn + b * cs, i = at(px), j = at(pz); if (i < 2 || j < 2 || i >= N - 2 || j >= N - 2) continue
+      // as high as the lowest bit of roof close by: a tower that gets narrower only hides things behind its lower half
+      let low = 1e3; for (let u = -2; u <= 2; u++) for (let v = -2; v <= 2; v++) { const o = roof[(j + v) * N + i + u]; if (o < low) low = o }
+      if (low > 1.3 && height(px, pz) > 0.5) wall[j * N + i] = Math.max(wall[j * N + i], Math.min(base, landAt(px, pz) + low - 0.3))
+    }
+  }
+  for (const h of HOUSES) block(h.x, h.z, h.w / 2, h.d / 2, h.turn, h.floors * 2.1)
+  for (const t of TOWERS) block(t.x, t.z, t.r * 0.66, t.r * 0.66, 0, t.floors * 2.1)
+  let x0 = 0, z0 = 0, eye = 0, on = false
+  return {
+    /** How far the eye may move before `from` must be called again. */
+    slack: 0.6,
+    get on() { return on }, set off(v: boolean) { on = !v && on },
+    from(p: Vector3) {
+      const r = Math.hypot(p.x, p.z), y = p.y + R, k = r > 0.01 ? (Math.atan2(r, y) * R) / r : 1
+      x0 = p.x * k; z0 = p.z * k; eye = up.copy(p).setY(y).length() - R
+      on = eye < 60 && Math.hypot(x0, z0) < PATCH
+      // never from inside a wall, and under a house on stilts you can look right through
+      for (let u = -2; on && u <= 2; u++) for (let v = -2; v <= 2; v++) if ((wall[clamp(at(z0) + v, 0, N - 1) * N + clamp(at(x0) + u, 0, N - 1)]) > eye) { on = false; break }
+      if (!on) return
+      for (let a = 0; a < TURNS; a++) {
+        const c = Math.cos((a / TURNS) * 6.28319), s = Math.sin((a / TURNS) * 6.28319); let most = -9
+        for (let ring = 0, t = 1; ring < RINGS; ring++) { for (; t < (ring + 1) * RING; t += 0.45) { const i = at(x0 + c * t), j = at(z0 + s * t); if (i < 0 || j < 0 || i >= N || j >= N) break; const h = wall[j * N + i]; if (h > -1e3) most = Math.max(most, (h - (t * t) / (2 * R) - eye) / t) } rise[a * RINGS + ring] = most }
+      }
+    },
+    /** `top` is how high it reaches above the sea, and `r` how wide it is. */
+    hides(x: number, z: number, top: number, r: number) {
+      if (!on) return false
+      const dx = x - x0, dz = z - z0, d = Math.hypot(dx, dz), ring = Math.min(RINGS, Math.floor((d - r - AIR) / RING)) - 1
+      if (ring < 3) return false
+      const high = top + 0.7 - (d * d) / (2 * R) - eye, slope = high / (high > 0 ? d - r - AIR : d + r), mid = (Math.atan2(dz, dx) / 6.28319) * TURNS, half = ((r + AIR) / (d - r)) * (TURNS / 6.28319)
+      for (let a = Math.floor(mid - half); a <= Math.ceil(mid + half); a++) if (rise[(((a % TURNS) + TURNS) % TURNS) * RINGS + ring] <= slope) return false
+      return true
+    },
+  }
+}
+export type Screen = ReturnType<typeof makeScreen>
+
 /** `parts` are the buildings, already in place. For every spot on the ground it keeps the lowest and highest solid thing above it. */
 export function makeSight(parts: Object3D[]) {
   const low = new Float32Array(N * N).fill(1e3), top = new Float32Array(N * N)
@@ -43,6 +90,7 @@ export function makeSight(parts: Object3D[]) {
       }
     })
   }
+  const roof = top.slice()
   // walls and roofs are only skins, so the rooms behind them are filled in too
   const fill = (x: number, z: number, w: number, d: number, turn: number, floors: number) => {
     const cs = Math.cos(turn), sn = Math.sin(turn)
@@ -92,6 +140,6 @@ export function makeSight(parts: Object3D[]) {
     }
     return { rise, reach }
   }
-  return { solid, blocked, open, topAt: (x: number, z: number) => { const i = at(clamp(x, -PATCH + 1, PATCH - 1)), j = at(clamp(z, -PATCH + 1, PATCH - 1)); return top[j * N + i] } }
+  return { roof, landAt, solid, blocked, open, topAt: (x: number, z: number) => { const i = at(clamp(x, -PATCH + 1, PATCH - 1)), j = at(clamp(z, -PATCH + 1, PATCH - 1)); return top[j * N + i] } }
 }
 export type Sight = ReturnType<typeof makeSight>

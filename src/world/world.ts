@@ -12,13 +12,13 @@ import { UNDER } from '../wildlife.ts'
 import { LEAF, makeClouds, PUFF_HIDES, makeEffects, PARTY } from './effects.ts'
 import { brook, bed, clamp, coast, dirAt, fromWorld, height, mix, R, smooth, stand, toWorld, shore } from './globe.ts'
 import { clearness, makeGround, mixPaints, makeSky } from './ground.ts'
-import { clearLand, healAt, healed, lookFrom, material, setGift, setHealed, showEverything, stepHeal, uniforms, untouched } from './heal.ts'
+import { clearLand, healAt, healed, lookFrom, material, setReach, standBehind, setGift, setHealed, showEverything, stepHeal, uniforms, untouched } from './heal.ts'
 import { BINS, blocked, roadDistance, FACTORY, floorAt, OBSTACLES, GIFT, JUNK, PIERS, PLAZA, ROADS, nextPiece, PIECES, type Junk } from './layout.ts'
 import { makeJunk, models } from './junk.ts'
 import { makeLawn, paintGround, paintTall } from './lawn.ts'
 import { plan } from './plan.ts'
 import { frameOf, makeFraming, makePeek } from './framing.ts'
-import { makeSight } from './sight.ts'
+import { makeScreen, makeSight } from './sight.ts'
 import { makeReef, SUNK } from './reef.ts'
 import { makeStreets } from './street.ts'
 import { makePlants, TREES } from './plants.ts'
@@ -134,7 +134,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   const spray = makeSpray(), lamps = makeLamps()
   life.onSplash((x, z, big) => spray.splash(x, z, big))
   const joy = makeJoy(), garden = makeGarden(plants.userData.garden)
-  const sight = makeSight([town.group]); took('sight')
+  const sight = makeSight([town.group]), cover = makeScreen(sight.roof, sight.landAt); standBehind(cover); took('sight')
   water.sun.copy(sunDir)
   scene.add(reef.group, air.sky, makeGround(), water.group, cities.group, town.group, streets.group, plants, lawn, junk.group, junk.all, junk.litter, life.group, clouds.group, fx.group, joy.group, air.air, garden.group, spray.mesh, lamps.group)
   /** What can't be seen from under water, so it isn't drawn then. */
@@ -421,17 +421,20 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
 
   // when the Mac is busy the picture softens a little instead of stuttering, and sharpens again later
   let slowness = 0, judged = 0
+  // An even rhythm matters more than the last bit of sharpness: as soon as one picture in fifteen comes late, the picture gets a little softer.
+  let raised = -99, patience = 20
   function judge(gap: number, wanted: number) {
-    slowness += (clamp(gap / wanted, 0, 4) - slowness) * 0.05
-    if (clock - judged < 1.2) return
+    slowness += (clamp(gap / wanted, 0, 4) - slowness) * 0.03
+    if (clock - judged < 1.5) return
     // first a softer picture, then fewer effects, then softer still
     const most: Tier = !fancy ? 0 : small ? 1 : 2
-    if (slowness > 1.18 && (sharp > 0.9 || tier > 0)) {
-      if (tier > 0 && sharp <= (tier > 1 ? 1.25 : 1.05)) tier = (tier - 1) as Tier; else sharp = Math.max(0.9, sharp - (slowness > 1.6 ? 0.35 : 0.2))
-      judged = clock; resize()
-    } else if (slowness < 1.08 && clock - judged > 20 && (sharp < 1.6 || tier < most)) {
-      if (tier < most && sharp >= 1.2) tier = (tier + 1) as Tier; else sharp = Math.min(1.6, sharp + 0.2)
-      judged = clock; resize()
+    if (slowness > 1.07 && (sharp > 0.9 || tier > 0)) {
+      if (clock - raised < 15) patience = Math.min(600, patience * 3) // that was too much, so don't try it again for a while
+      if (tier > 0 && sharp <= (tier > 1 ? 1.25 : 1.05)) tier = (tier - 1) as Tier; else sharp = Math.max(0.9, sharp - (slowness > 1.6 ? 0.35 : slowness > 1.25 ? 0.2 : 0.1))
+      judged = clock; slowness = 1; resize()
+    } else if (slowness < 1.02 && clock - judged > patience && (sharp < 1.6 || tier < most)) {
+      if (tier < most && sharp >= 1.2) tier = (tier + 1) as Tier; else sharp = Math.min(1.6, sharp + 0.1)
+      judged = raised = clock; slowness = 1; resize()
     }
   }
   function resize() {
@@ -446,15 +449,24 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
   watch.observe(canvas)
   resize()
 
+  /** How long each of the last pictures took, to find the slowest one in a hundred. */
+  const gaps = new Float32Array(600); let gapAt = 0
+  /** Gets everything that isn't on screen yet ready in the background, so the first step ashore or the first puff of dust doesn't stutter. */
+  let ready = false
+  function prepare() {
+    const was = renderer.getRenderTarget()
+    renderer.setRenderTarget(look_.main); void renderer.compileAsync(scene, camera).catch(() => {}); renderer.setRenderTarget(was)
+  }
   let slowed = 1, last = 0, due = 0, speed = 60, pace60 = 60
   let gone = false
   const gl = renderer.getContext() as WebGL2RenderingContext, post = new MessageChannel()
   let sent: WebGLSync | null = null, pumping = false
   function frame(t: number) {
     const dt = Math.min(0.06, (t - last) / 1000 || 0.016), gap = t - last
-    if (last && gap < 400) { judge(gap, speed === 30 ? 34 : 17); pace60 += (gap - pace60) * 0.06 }
+    if (last && gap < 400) { judge(gap, speed === 30 ? 34 : 17); pace60 += (gap - pace60) * 0.06; gaps[gapAt++ % 600] = gap }
     last = t
     if (drama >= 0) { drama += dt; if (drama > 2.4) drama = -1 } const beat = tempo(); if (beat !== slowed) { slowed = beat; on.slow?.((1 - beat) / 0.7) }
+    if (!ready && clock > 1.2) { ready = true; prepare() }
     step(dt * beat); render(gap > 50 ? 0 : Math.max(0.004, gap / 1000)); frames++
   }
   /** `speed` is how many pictures a second to aim for; 0 draws as many as the Mac can manage. */
@@ -854,6 +866,9 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     /** Film-like light: shine, reflections, beams and glow. Off, it is plainer and quicker. */
     set fancy(v: boolean) { if (fancy === v) return; fancy = v; tier = !v ? 0 : small ? 1 : 2; judged = clock },
     /** Pictures a second right now. */
+    /** How many pictures a second in the slowest hundredth of the last ten seconds. */
+    get slowest() { const n = Math.min(gapAt, 600), all = Array.from(gaps.subarray(0, n)).sort((a, b) => b - a).slice(0, Math.max(1, Math.round(n / 100))); return n < 60 ? 0 : 1000 / (all.reduce((a, b) => a + b, 0) / all.length) },
+    set reach(k: number) { setReach(k) },
     get rate() { return 1000 / Math.max(0.5, pace60) },
     /** Walking around yourself, at eye height. */
     walk: {
@@ -1089,7 +1104,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     get count() { return count() },
     cities: cities.count,
     get place() { return work },
-    debug: { traffic: going, motes, slow() { drama = 0 }, knocked: loose, fest, piers: PIERS, plaza: PLAZA, home: HOME, scene, loose: junk.loose, reef, rides, avatar, house, shells, people: life.people.everyone, flocks: life.flocks, draw: () => { frames++; render() }, cam, goal, go, renderer, mirror, look: look_, get tier() { return tier }, set tier(v: Tier) { tier = v; judged = clock + 999 }, get sharp() { return sharp }, pin(v: number) { sharp = v; judged = clock + 999; resize() }, get frames() { return frames } },
+    debug: { cover, town: town.group, screen(on: boolean) { standBehind(on ? cover : null) }, traffic: going, motes, slow() { drama = 0 }, knocked: loose, fest, piers: PIERS, plaza: PLAZA, home: HOME, scene, loose: junk.loose, reef, rides, avatar, house, shells, people: life.people.everyone, flocks: life.flocks, draw: () => { frames++; render() }, cam, goal, go, renderer, mirror, look: look_, get tier() { return tier }, set tier(v: Tier) { tier = v; judged = clock + 999 }, get sharp() { return sharp }, pin(v: number) { sharp = v || sharp; judged = v ? clock + 999 : clock; resize() }, get frames() { return frames } },
   }
 }
 export type World = ReturnType<typeof createWorld>

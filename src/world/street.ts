@@ -5,7 +5,7 @@ import type { Spot } from './layout.ts'
 import { Group, Matrix4, Mesh, Vector3 } from 'three'
 import { brook, height, rng, shore, stand } from './globe.ts'
 import { BEDS } from './buildings.ts'
-import { material } from './heal.ts'
+import { material, uniforms } from './heal.ts'
 import { BINS, GIFT, HOUSES, LIGHTHOUSE, OBSTACLES, PLAZA, ROADS, blocked, nearPier, roadDistance, beachAt, promenade } from './layout.ts'
 import { plan } from './plan.ts'
 import { Shape, type V3 } from './shape.ts'
@@ -152,5 +152,5 @@ export function makeStreets() {
   }
   const mat = material({ skin: true })
   join(big, 64, false); join(fine, 28, true)
-  return { group, near(eye: Vector3) { for (const o of small) o.m.visible = o.at.distanceTo(eye) < 78 } }
+  return { group, near(eye: Vector3) { for (const o of small) o.m.visible = o.at.distanceTo(eye) < 78 * uniforms.uReach.value } }
 }
