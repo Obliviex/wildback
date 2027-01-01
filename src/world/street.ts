@@ -4,9 +4,10 @@ import { ballSpots, LOOSE } from './loose.ts'
 import type { Spot } from './layout.ts'
 import { Group, Matrix4, Mesh, Vector3 } from 'three'
 import { brook, height, rng, shore, stand } from './globe.ts'
-import { BEDS } from './buildings.ts'
+import { makeMarket } from './market.ts'
+import { BEDS, BENCHES } from './buildings.ts'
 import { material, uniforms } from './heal.ts'
-import { BINS, GIFT, HOUSES, LIGHTHOUSE, OBSTACLES, PLAZA, ROADS, blocked, nearPier, roadDistance, beachAt, promenade } from './layout.ts'
+import { BINS, claim, GIFT, HOUSES, JUNK, LIGHTHOUSE, STANDS, type Stand, OBSTACLES, PLAZA, ROADS, blocked, nearPier, roadDistance, beachAt, promenade } from './layout.ts'
 import { plan } from './plan.ts'
 import { Shape, type V3 } from './shape.ts'
 
@@ -66,6 +67,8 @@ export function makeStreets() {
     at(x, z, 0); lamp(x, z); solid(x, z, 0.2)
   }
 
+  // ---- A few market stalls close to the square, a food cart, and a hut on the beach ----
+  market()
   // ---- Along every street ----
   const poles: Vector3[][] = []
   for (const [n, road] of ROADS.entries()) {
@@ -133,6 +136,45 @@ export function makeStreets() {
       if (shore(x, z) < plan.edge - 3.3 || Math.hypot(x, z) > 90 || Math.hypot(x - PLAZA.x, z - PLAZA.z) < 4.6 || BINS.some((o) => Math.hypot(o.x - x, o.z - z) < 20) || roadDistance(x, z) < 1.7 || !free(x, z, 0.5)) continue
       at(x, z, Math.atan2(-dz, dx) + (side > 0 ? Math.PI : 0)); bins(); solid(x, z, 0.5); BINS.push({ x, z, base: big.base.clone() })
     }
+  }
+  function market() {
+    const r = rng(plan.city * 31 + 77), deep = { hut: 1.15 } as Record<string, number>, half = { hut: 1.35, cart: 0.8 } as Record<string, number>
+    /** Whether it can stand here: level ground, nothing in the way, no front door behind it, and room for whoever looks after it. */
+    const fits = (kind: Stand['kind'], x: number, z: number, turn: number) => {
+      const c = Math.cos(turn), s = Math.sin(turn), w = half[kind] ?? 1.15, d = deep[kind] ?? 0.5, at = (a: number, b: number) => ({ x: x + a * c + b * s, z: z - a * s + b * c }), spots = [[0, 0], [-w, -d], [w, -d], [-w, d], [w, d], [0, d]].map(([a, b]) => at(a, b)), hs = spots.map((p) => height(p.x, p.z)), keeper = at(0, -d - 0.5), front = [at(-0.5, d + 0.75), at(0.5, d + 0.75)]
+      if (Math.min(...hs) < 0.25 || Math.max(...hs) - Math.min(...hs) > (kind === 'hut' ? 0.45 : 0.24)) return null
+      if (!spots.every((p) => free(p.x, p.z, 0.4) && shore(p.x, p.z) > (kind === 'hut' ? 3.5 : 2)) || (kind !== 'hut' && !free(keeper.x, keeper.z, 0.3)) || !front.every((p) => free(p.x, p.z, 0.25))) return null
+      if (JUNK.some((j) => Math.hypot(j.x - x, j.z - z) < w + 0.4 + j.size * 0.8) || BENCHES.some((b) => Math.hypot(b.x - x, b.z - z) < w + 1.5) || STANDS.some((o) => Math.hypot(o.x - x, o.z - z) < 4.2)) return null
+      if (HOUSES.some((h) => Math.hypot(h.x + Math.sin(h.turn) * (h.d / 2 + 1) - x, h.z + Math.cos(h.turn) * (h.d / 2 + 1) - z) < w + 0.9)) return null
+      return { h: Math.max(...hs) - (kind === 'hut' ? 0.12 : 0.03) }
+    }
+    const put = (kind: Stand['kind'], x: number, z: number, turn: number) => {
+      const ok = fits(kind, x, z, turn); if (!ok) return false
+      STANDS.push({ kind, x, z, turn, h: ok.h, seed: Math.floor(r() * 1e6) }); claim(x, z, kind === 'hut' ? 3.3 : 1.5)
+      const c = Math.cos(turn), s = Math.sin(turn), ring = (a: number, b: number, q: number) => solid(x + a * c + b * s, z - a * s + b * c, q)
+      if (kind === 'hut') { for (const a of [-0.75, 0, 0.75]) for (const b of [-0.5, 0.5]) ring(a, b, 0.66); for (const b of [-0.8, -0.3, 0.3, 0.8]) ring(-2.05, b, 0.3); ring(-0.8, 1.45, 0.42); ring(1.45, 1.35, 0.22) }
+      else if (kind === 'cart') { for (const a of [-0.45, 0, 0.45]) ring(a, 0, 0.5); ring(-1.15, 0, 0.36); ring(1.12, 0.3, 0.2) }
+      else { for (const a of [-0.85, -0.3, 0.3, 0.85]) ring(a, 0.05, 0.55); for (const a of [-0.92, 0.95]) ring(a, 0.84, 0.24); ring(1.51, 0.6, 0.22) }
+      return true
+    }
+    // both sides of the streets that lead to the square, the closest spots first
+    const spots: { x: number; z: number; turn: number; d: number }[] = []
+    for (const road of ROADS) for (let i = 1; i < road.length; i++) {
+      const a = road[i - 1], b = road[i], len = Math.hypot(b.x - a.x, b.z - a.z), dx = (b.x - a.x) / len, dz = (b.z - a.z) / len
+      for (let s = 0.5; s < len; s += 0.9) for (const side of [1, -1]) for (const out of [2.5, 3]) { const x = a.x + dx * s - dz * side * out, z = a.z + dz * s + dx * side * out, d = Math.hypot(x - PLAZA.x, z - PLAZA.z); if (d > PLAZA.r + 1.4 && d < 46 && roadDistance(x, z) > out - 0.2) spots.push({ x, z, turn: Math.atan2(dz * side, -dx * side), d: d + r() * 7 }) }
+    }
+    spots.sort((a, b) => a.d - b.d)
+    const kinds: Stand['kind'][] = ['cart', 'fruit', 'flowers', 'bread', 'jars']; if (plan.wet) kinds.splice(2, 0, 'fish')
+    const first = kinds.splice(0, 2), rest = kinds.sort(() => r() - 0.5).slice(0, 3)
+    for (const kind of [...first, ...rest]) spots.some((p) => put(kind, p.x, p.z, p.turn))
+    // the hut looks out over the water, behind the boats on the sand
+    if (plan.wet && plan.kind !== 'oasis') for (let i = 0; i < 400; i++) {
+      const p = beachAt(r(), (plan.kind === 'bay' ? 6.5 : 4.2) + r() * 4, -66, 66); if (!p) break
+      const e = 1.5, gx = shore(p.x + e, p.z) - shore(p.x - e, p.z), gz = shore(p.x, p.z + e) - shore(p.x, p.z - e)
+      if (nearPier(p.x, 5) || Math.hypot(p.x - LIGHTHOUSE.x, p.z - LIGHTHOUSE.z) < 12 || roadDistance(p.x, p.z) < 3.6) continue
+      if (put('hut', p.x, p.z, Math.atan2(-gx, -gz))) break
+    }
+    group.add(makeMarket(STANDS))
   }
   function boat(c: string) {
     const ribs = 9, half = (t: number) => 0.52 * Math.sin(Math.PI * Math.min(1, t * 0.86 + 0.14)) ** 0.75

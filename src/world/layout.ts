@@ -17,6 +17,11 @@ export const TOWERS: (Spot & { floors: number; r: number; style: 'round' | 'slab
 /** Small things that people and animals have to walk around. */
 export const OBSTACLES: (Spot & { r: number; /** You can push it. */ loose?: boolean })[] = []
 /** Trash cans, where a full bag can be emptied. */
+/** Market stalls, the food cart and the fishing hut. `turn` is the way the front looks, `h` how high it stands. */
+export type Stand = Spot & { kind: 'fruit' | 'flowers' | 'fish' | 'bread' | 'jars' | 'cart' | 'hut'; turn: number; h: number; seed: number }
+export const STANDS: Stand[] = []
+/** How high the boards are that a keeper stands on, above the floor of the stall. */
+export const STEP = 0.3
 export const BINS: (Spot & { /** Where the pair stands and which way it faces. */ base: Matrix4 })[] = []
 export type Junk = Spot & { id: number; kind: number; h: number; turn: number; tilt: number; size: number }
 export const JUNK: Junk[] = []
@@ -36,6 +41,10 @@ export function roadDistance(x: number, z: number) {
 const plaza = (x: number, z: number) => Math.hypot(x - PLAZA.x, z - PLAZA.z)
 const solid: (Spot & { r: number })[] = []
 export const blocked = (x: number, z: number, room = 0) => solid.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + room)
+/** Whether a spot is under a stall or in the space kept clear around it. */
+export const atStand = (x: number, z: number, room = 0) => STANDS.some((o) => { const dx = x - o.x, dz = z - o.z, c = Math.cos(o.turn), s = Math.sin(o.turn), u = dx * c - dz * s, v = dx * s + dz * c, hut = o.kind === 'hut'; return Math.abs(u) < (hut ? 1.7 : 1.5) + room && v < (hut ? 2 : 1.7) + room && v > -(hut ? 1.3 : 1.2) - room })
+/** Keeps plants and everything that is placed later away from a spot. */
+export const claim = (x: number, z: number, r: number) => { solid.push({ x, z, r }) }
 export const nearPier = (x: number, room: number) => PIERS.some((p) => Math.abs(x - p.x) < room)
 const HILL: Record<Hill, number> = { castle: 7.5, aqueduct: 12, windmills: 10.5, stones: 8 }
 const HALL: Record<Hall, number> = { church: 6, glasshouse: 7, clock: 5, wheel: 5.5 }
@@ -43,7 +52,7 @@ const HALL: Record<Hall, number> = { church: 6, glasshouse: 7, clock: 5, wheel: 
 /** Lays out one city, replacing whatever stood here before. */
 export function buildCity(city: number) {
   usePlan(city)
-  for (const list of [PIERS, TURBINES, MEET, ROADS, TOWERS, HOUSES, JUNK, OBSTACLES, BINS, BRIDGES, solid]) list.length = 0
+  for (const list of [PIERS, TURBINES, MEET, ROADS, TOWERS, HOUSES, JUNK, OBSTACLES, BINS, BRIDGES, STANDS, solid]) list.length = 0
   Object.assign(LIGHTHOUSE, plan.light)
   const far_ = plan.kind === 'island' ? -44 * plan.side : 20
   Object.assign(RIG, { x: far_, z: plan.kind === 'island' ? coast(far_) + 24 : 50 + plan.out })

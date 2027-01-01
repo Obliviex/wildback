@@ -5,7 +5,7 @@ import { BENCHES } from './buildings.ts'
 import { clamp, coast, mix, rng, stand, toWorld } from './globe.ts'
 import { ARM, EYE, HEAD, LEG, MOUTH, REACH, SKIRT, TORSO, strideOf, personShadow, personSkin, skin } from './body.ts'
 import { behind, healAt, inView, material, uniforms } from './heal.ts'
-import { blocked, JUNK, MEET, OBSTACLES, PLAZA, ROADS, type Spot } from './layout.ts'
+import { blocked, JUNK, MEET, OBSTACLES, PLAZA, ROADS, STANDS, STEP, type Spot, type Stand } from './layout.ts'
 import { bend, ground, obstacles } from './walk.ts'
 import { lighter, Shape } from './shape.ts'
 import type { Feel } from '../talk.ts'
@@ -93,6 +93,8 @@ type Who = {
   x: number; z: number; turn: number; face: number; road: Spot[]; leg: number; dir: number; tx: number; tz: number; speed: number; size: number; seed: number
   phase: number; walk: number; talk: number; sit: number; wave: number; hop: number; shown: number
   state: 'walk' | 'rest' | 'talk' | 'sit' | 'dance'; /** Their part in the dance: in the ring, half of a pair, or clapping along. */ part: { kind: 'ring' | 'pair' | 'clap'; a: number; x: number; z: number; mate?: Who } | null; left: number; friends: Who[]; voice: number; shy: number; skip: boolean; lane: number; stuck: number; goal: number; via: 0 | 1 | 2
+  /** The stall they look after, or the one they have stopped at. */
+  keeps: Stand | null; visit: Stand | null
   host: Spot | null; speech: number; quiet: boolean; look: number; held: number; bye: Spot | null; skips: number; spell: number
   /** Which square metre or so they are in, and time saved up while they are too far off to need every frame. */
   room: number; due: number
@@ -122,7 +124,7 @@ export function makePeople() {
     const road = ROADS[Math.floor(rand() * ROADS.length)], leg = Math.floor(rand() * (road.length - 1)), t = rand(), kid = n % 7 === 3
     const w: Who = { id: n, act: 0, into: 0, hold: 0, rest: 1 + ((n * 0.618) % 1) * 9, feel: 'talk', pivot: 0, lean: 0, nod: 0,
       x: mix(road[leg].x, road[leg + 1].x, t), z: mix(road[leg].z, road[leg + 1].z, t), turn: 0, face: 0, road, leg, dir: 1, tx: 0, tz: 0, speed: kid ? 0.68 : 0.75 + rand() * 0.25, size: kid ? 0.47 : 0.69 + rand() * 0.05, seed: rand(),
-      phase: rand() * 6, walk: 0, talk: 0, sit: 0, wave: 0, hop: 0, shown: 1, state: 'walk', part: null, left: 0, friends: [], voice: 0, shy: rand() * 20, skip: kid, lane: (0.2 + rand() * 0.75) * (rand() < 0.5 ? -1 : 1), stuck: 0, goal: 1e9, via: 0, host: null, speech: 0, quiet: false, look: 0, held: 0, bye: null, y: 0, skips: 0, spell: rand() * 6 - 2, room: -1, due: 0,
+      phase: rand() * 6, walk: 0, talk: 0, sit: 0, wave: 0, hop: 0, shown: 1, state: 'walk', part: null, left: 0, friends: [], voice: 0, shy: rand() * 20, skip: kid, lane: (0.2 + rand() * 0.75) * (rand() < 0.5 ? -1 : 1), stuck: 0, goal: 1e9, via: 0, keeps: null, visit: null, host: null, speech: 0, quiet: false, look: 0, held: 0, bye: null, y: 0, skips: 0, spell: rand() * 6 - 2, room: -1, due: 0,
     }
     everyone.push(w); settle(w)
     for (let k = 0; k < 200 && !(solid.free(w.x, w.z, ROOM) && !crowded(w, w.x, w.z)); k++) {
@@ -132,6 +134,29 @@ export function makePeople() {
     }
     settle(w); aim(w)
     w.turn = Math.atan2(w.tx - w.x, w.tz - w.z)
+  }
+  // ---- Somebody behind every stall, and now and then a customer in front ----
+  const beside = (o: Stand, a: number, b: number) => ({ x: o.x + a * Math.cos(o.turn) + b * Math.sin(o.turn), z: o.z - a * Math.sin(o.turn) + b * Math.cos(o.turn) })
+  /** What they stand on: a keeper has a step behind the counter. */
+  const under = (w: Who) => w.keeps ? w.keeps.h + STEP : ground(w.x, w.z)
+  const serving = new Map<Stand, { who: Who; guest: Who | null; wait: number }>(), helpers = everyone.filter((_, n) => n % 5 === 2 && n % 7 !== 3)
+  for (const o of STANDS) {
+    if (o.kind === 'hut') continue
+    const w = helpers[serving.size], at = [-0.9, -1.05, -1.2].map((b) => beside(o, 0.1, b)).find((p) => solid.free(p.x, p.z, ROOM) && !everyone.some((q) => q !== w && Math.hypot(q.x - p.x, q.z - p.z) < 0.5))
+    if (!w || !at) continue
+    Object.assign(w, at, { turn: o.turn, face: o.turn, state: 'rest', left: 1e9, keeps: o }); settle(w); serving.set(o, { who: w, guest: null, wait: rand() * 8 })
+  }
+  /** Whoever strolls past a stall may stop, look things over and have a word. */
+  function trade(dt: number) {
+    for (const [o, s] of serving) {
+      if (s.guest && s.guest.visit !== o) { s.guest = null; s.wait = 4 + Math.random() * 14 }
+      if (s.guest || dance.on || (s.wait -= dt) > 0) continue
+      s.wait = 0.5
+      const at = beside(o, (Math.random() - 0.5) * 0.9, 1.25)
+      if (!solid.free(at.x, at.z, ROOM)) continue
+      const w = everyone.find((w) => w.state === 'walk' && !w.via && !w.host && !w.visit && w.wave <= 0 && Math.hypot(w.x - at.x, w.z - at.z) < 4 && [0.25, 0.5, 0.75].every((t) => solid.free(mix(w.x, at.x, t), mix(w.z, at.z, t), ROOM)))
+      if (w) { s.guest = w; Object.assign(w, { visit: o, tx: at.x, tz: at.z, via: 2, goal: 1e9, stuck: 0 }) }
+    }
   }
   // some are already sitting, and some are already deep in conversation
   const sitters = everyone.filter((_, n) => n % 5 === 1 && n % 7 !== 3)
@@ -149,7 +174,7 @@ export function makePeople() {
       break
     }
   }
-  for (const w of everyone) w.y = ground(w.x, w.z)
+  for (const w of everyone) w.y = under(w)
   /** Would this spot put them on top of somebody? Stepping away from someone is always allowed. */
   function crowded(w: Who, x: number, z: number) {
     for (const o of close(x, z)) {
@@ -211,9 +236,9 @@ export function makePeople() {
     if (dance.on === on) return
     dance.on = on
     if (!on) { for (const w of everyone) if (w.part) { w.part = null; w.state = 'walk'; join(w); w.shy = 8 + Math.random() * 20; w.hold = 0 } return }
-    const free = everyone.filter((w) => !w.host && w.state !== 'sit'), near = (w: Who) => Math.hypot(w.x - PLAZA.x, w.z - PLAZA.z)
+    const free = everyone.filter((w) => !w.host && !w.keeps && w.state !== 'sit'), near = (w: Who) => Math.hypot(w.x - PLAZA.x, w.z - PLAZA.z)
     free.sort((a, b) => near(a) - near(b)) // whoever is close by comes first, so nobody is left standing in the way
-    const take = (kind: 'ring' | 'pair' | 'clap', a: number, x: number, z: number) => { const w = free.shift(); if (w) { for (const o of w.friends) if (o !== w && o.state === 'talk') { o.state = 'walk'; o.friends = []; o.voice = 0; join(o) } Object.assign(w, { state: 'dance', part: { kind, a, x, z }, friends: [], voice: 0, wave: 0, hold: 0, into: 0, x, z, skips: 0, walk: 0, pivot: 0, turn: Math.atan2(PLAZA.x - x, PLAZA.z - z) }); w.y = ground(x, z) } }
+    const take = (kind: 'ring' | 'pair' | 'clap', a: number, x: number, z: number) => { const w = free.shift(); if (w) { for (const o of w.friends) if (o !== w && o.state === 'talk') { o.state = 'walk'; o.friends = []; o.voice = 0; join(o) } Object.assign(w, { state: 'dance', part: { kind, a, x, z }, visit: null, friends: [], voice: 0, wave: 0, hold: 0, into: 0, x, z, skips: 0, walk: 0, pivot: 0, turn: Math.atan2(PLAZA.x - x, PLAZA.z - z) }); w.y = ground(x, z) } }
     for (let i = 0; i < 12; i++) { const a = (i / 12) * 6.28318; take('ring', a, PLAZA.x + Math.cos(a) * RING, PLAZA.z + Math.sin(a) * RING) }
     const spots: Spot[] = [], open = (x: number, z: number, r: number) => solid.free(x, z, r) && !blocked(x, z, 0.1) && spots.every((o) => Math.hypot(o.x - x, o.z - z) > r + 0.55) && animals.every(({ at, long }) => !at.shown || Math.hypot(at.x - x, at.z - z) > long + r) && everyone.every((o) => (!o.part && free.includes(o)) || Math.hypot(o.x - x, o.z - z) > r + 0.4)
     for (const [many, room, kind] of [[3, 0.8, 'pair'], [11, 0.3, 'clap']] as const) for (let i = 0, k = 0; i < many && k < 90; k++) {
@@ -319,6 +344,7 @@ export function makePeople() {
   function step(all: number, eye: { position: Vector3; quaternion: Quaternion }, visitor: Spot | null = null) {
     guest = visitor
     if (dance.on) conduct(all)
+    trade(all)
     said = 0; used.fill(0)
     frame++
     everyone.forEach((w, n) => {
@@ -349,7 +375,8 @@ export function makePeople() {
         const dx = w.tx - w.x, dz = w.tz - w.z, d = Math.hypot(dx, dz)
         if (d < w.goal - 0.05) { w.goal = d; w.stuck = 0 } else w.stuck += dt
         if (d < 0.4) {
-          if (w.via === 2) join(w)
+          if (w.visit) { w.state = 'rest'; w.left = 7 + Math.random() * 11; w.via = 0 }
+          else if (w.via === 2) join(w)
           else {
             if (!w.via) {
               w.leg += w.dir
@@ -358,7 +385,7 @@ export function makePeople() {
             }
             aim(w)
           }
-        } else if (w.stuck > 6) { w.dir = -w.dir; wander(w) }
+        } else if (w.stuck > 6) { w.visit = null; w.dir = -w.dir; wander(w) }
         else {
           head.x = dx / d; head.z = dz / d
           solid.steer(w, head, ROOM, 1.3)
@@ -403,7 +430,15 @@ export function makePeople() {
         if (w.voice > 0) { w.voice -= dt; if (w.voice <= 0) pass(w) }
         else if (!w.friends.some((o) => o.voice > 0 || o.host)) w.voice = 1 + Math.random() * 2 // picking up the thread again
         if (w.left <= 0) { join(w); w.state = 'walk'; w.shy = 15 + Math.random() * 25; w.voice = 0; if (Math.random() < 0.5) w.wave = 1.1; w.friends = [] }
-      } else if (w.state === 'rest') { w.left -= dt; if (w.left <= 0) w.state = 'walk' }
+      } else if (w.state === 'rest') {
+        const s = w.keeps && serving.get(w.keeps), o = s ? s.guest?.state === 'rest' ? s.guest : guest && Math.hypot(guest.x - w.x, guest.z - w.z) < 3.4 ? guest : null : w.visit && serving.get(w.visit)!.who
+        if (s) turnTo(w, o ? Math.atan2(o.x - w.x, o.z - w.z) : w.keeps!.turn, dt * 4)
+        else if (o) turnTo(w, Math.atan2(o.x - w.x, o.z - w.z), dt * 4)
+        // taking turns: first one talks, then the other
+        if (o && o !== guest && Math.sin(uniforms.uTime.value * 0.9 + (s ? 0 : Math.PI)) > 0.15) w.speech = Math.max(w.speech, 0.2)
+        w.left -= dt
+        if (w.left <= 0 && !w.keeps) { w.state = 'walk'; if (w.visit) { w.visit = null; join(w); w.shy = 12 } }
+      }
       const want = go
       if (w.part && (you || w.wave > 0)) w.skips = Math.max(0, w.skips - dt * 5)
       if (w.skip && !w.part) { // children skip for a while, walk for a while, and skip more the better things are
@@ -425,8 +460,8 @@ export function makePeople() {
       if (w.quiet && !w.host && !w.speech && w.talk < 0.1) w.quiet = false
       if (!own) gesture(w, dt, !!you, heal, by(was, w.turn))
       // you come very close to somebody who is standing about: they look up and step aside
-      if (guest && !w.host && !w.part && w.state !== 'sit' && w.walk < 0.3) { const gx = w.x - guest.x, gz = w.z - guest.z, d = Math.hypot(gx, gz); if (d < 1.5) { w.look += (clamp(by(w.turn, Math.atan2(-gx, -gz)), -1.1, 1.1) - w.look) * Math.min(1, dt * 6); w.held = Math.max(w.held, 0.9) } if (d < 0.85 && d > 0.01 && (guest.x - gone.x) * gx + (guest.z - gone.z) * gz > 0) { const s = dt * 1.1; if (shift(w, (gx / d) * s, (gz / d) * s) || shift(w, (-gz / d) * s, (gx / d) * s) || shift(w, (gz / d) * s, (-gx / d) * s)) { w.pivot = Math.max(w.pivot, 0.8); w.phase += dt * 8 } } }
-      w.y += clamp(ground(w.x, w.z) - w.y, -dt * 2.6, dt * 2.6)
+      if (guest && !w.host && !w.part && !w.keeps && w.state !== 'sit' && w.walk < 0.3) { const gx = w.x - guest.x, gz = w.z - guest.z, d = Math.hypot(gx, gz); if (d < 1.5) { w.look += (clamp(by(w.turn, Math.atan2(-gx, -gz)), -1.1, 1.1) - w.look) * Math.min(1, dt * 6); w.held = Math.max(w.held, 0.9) } if (d < 0.85 && d > 0.01 && (guest.x - gone.x) * gx + (guest.z - gone.z) * gz > 0) { const s = dt * 1.1; if (shift(w, (gx / d) * s, (gz / d) * s) || shift(w, (-gz / d) * s, (gx / d) * s) || shift(w, (gz / d) * s, (-gx / d) * s)) { w.pivot = Math.max(w.pivot, 0.8); w.phase += dt * 8 } } }
+      w.y += clamp(under(w) - w.y, -dt * 2.6, dt * 2.6)
       settle(w); draw(w, n)
     })
     if (guest) { gone.x = guest.x; gone.z = guest.z }

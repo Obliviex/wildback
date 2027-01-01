@@ -316,7 +316,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     town.turbines.forEach((t, i) => { t.rotor.rotation.z -= d * (1.1 + i * 0.13) * (still() ? 0.15 : 1) })
     town.wheels.forEach((w) => { w.m.rotation.z -= d * w.speed * (still() ? 0.2 : 1) * smooth(0.1, 0.6, clear) })
     traffic?.step(still() ? dt * 0.4 : dt, time, camera.position)
-    town.boats.forEach((b, i) => { stand(b.x, b.z, Math.sin(time * 1.1 + i * 2) * 0.14 - 0.05, b.turn, 1, 1, 1, afloat).decompose(b.m.position, b.m.quaternion, unit); b.m.rotateZ(Math.sin(time * 0.9 + i) * 0.06); b.m.rotateX(Math.sin(time * 0.7 + i * 3) * 0.04) })
+    town.boats.forEach((b, i) => { stand(b.x, b.z, Math.sin(time * 1.1 + i * 2) * 0.14 - 0.05, b.turn, 1, 1, 1, afloat).decompose(b.m.position, b.m.quaternion, unit); b.m.rotateZ(Math.sin(time * 0.9 + i) * 0.06); b.m.rotateX(Math.sin(time * 0.7 + i * 3) * 0.04); if (b.fine) b.fine.visible = camera.position.distanceToSquared(b.m.position) < (50 * uniforms.uReach.value) ** 2 })
     hour = hourOf(timeOfDay, Date.now()); light = lightAt(hour, side, round)
     lamps.step(light.lamps, time, still()); wade(); barge(Math.min(dt, 0.05)); drift(dt)
     life.step(still() ? d * 0.4 : d, count(), uniforms.uPointer.value.y > -900 ? { x: uniforms.uPointer.value.x, z: uniforms.uPointer.value.z } : null, camera, visit.on ? { x: visit.me.x, z: visit.me.z, noise: visit.noise, deep: visit.swim.on ? visit.swim.y : undefined } : null)
@@ -1104,7 +1104,7 @@ export function createWorld(canvas: HTMLCanvasElement, on: Events, still: () => 
     get count() { return count() },
     cities: cities.count,
     get place() { return work },
-    debug: { cover, town: town.group, screen(on: boolean) { standBehind(on ? cover : null) }, traffic: going, motes, slow() { drama = 0 }, knocked: loose, fest, piers: PIERS, plaza: PLAZA, home: HOME, scene, loose: junk.loose, reef, rides, avatar, house, shells, people: life.people.everyone, flocks: life.flocks, draw: () => { frames++; render() }, cam, goal, go, renderer, mirror, look: look_, get tier() { return tier }, set tier(v: Tier) { tier = v; judged = clock + 999 }, get sharp() { return sharp }, pin(v: number) { sharp = v || sharp; judged = v ? clock + 999 : clock; resize() }, get frames() { return frames } },
+    debug: { cover, town: town.group, boats: town.boats, screen(on: boolean) { standBehind(on ? cover : null) }, traffic: going, motes, slow() { drama = 0 }, knocked: loose, fest, piers: PIERS, plaza: PLAZA, home: HOME, scene, loose: junk.loose, reef, rides, avatar, house, shells, people: life.people.everyone, flocks: life.flocks, draw: () => { frames++; render() }, cam, goal, go, renderer, mirror, look: look_, get tier() { return tier }, set tier(v: Tier) { tier = v; judged = clock + 999 }, get sharp() { return sharp }, pin(v: number) { sharp = v || sharp; judged = v ? clock + 999 : clock; resize() }, get frames() { return frames } },
   }
 }
 export type World = ReturnType<typeof createWorld>

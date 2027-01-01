@@ -306,13 +306,28 @@ export function makeTown() {
   if (!plan.sea) group.remove(rig, derrickMesh) // only the open sea has oil under it
   else for (let i = 0; i < 34; i++) { const r = rng(i + 700); BEDS.push({ x: RIG.x + (r() - 0.5) * 7.6, z: RIG.z + (r() - 0.5) * 7.6, h: 5.8, size: 0.6 + r() * 0.6, kind: i % 3 === 0 ? 'tree' : i % 3 === 1 ? 'flowers' : 'bush', start: 0.4 + r() * 0.3 }) }
 
-  const boats: { m: Mesh; x: number; z: number; turn: number }[] = []
-  const moor = (c: string, x: number, z: number, i: number) => { const m = place(boat(c).add(sail(), i % 2 ? '#fffaf0' : c, [0.02, 1.2, 0.2]).add(sail(), '#fffaf0', [-0.02, 1.2, 0.5], [1, 0.8, -0.6]), x, z, 0, i * 1.7, 0.65); m.userData.sails = true; boats.push({ m, x, z, turn: i * 1.7 }) }
+  /** `fine` holds the little things on board, which are left out from far away; `tied` ones stay at the pier. */
+  const boats: { m: Mesh; x: number; z: number; turn: number; fine?: Mesh; tied?: boolean }[] = []
+  const RIGS = ['sloop', 'fishing', 'lateen', 'fishing'] as const
+  const moor = (c: string, x: number, z: number, i: number) => { afloat(RIGS[plan.kind === 'oasis' ? 2 : (i + plan.city) % 4], c, x, z, i * 1.7, 0.65) }
+  function afloat(kind: 'sloop' | 'fishing' | 'lateen' | 'rowing', c: string, x: number, z: number, turn: number, size: number, tied = false) {
+    const [whole, bits] = BOATS[kind](c), m = place(whole, x, z, 0, turn, size), fine = bits && place(bits, x, z, 0, turn, size)
+    m.userData.sails = true
+    if (fine) { fine.userData.sails = true; fine.position.set(0, 0, 0); fine.quaternion.identity(); m.add(fine) }
+    boats.push({ m, x, z, turn, fine: fine || undefined, tied })
+  }
   if (plan.kind === 'bay') ([[-14, 34, '#a85a4a'], [2, 42, '#5f8c86'], [-30, 38, '#c9a258'], [34, 38, '#5b7f96']] as const).forEach(([x, z, c], i) => moor(c, x * plan.side, z + plan.out, i))
   else if (plan.wet) for (let i = 0, n = plan.kind === 'oasis' ? 1 : 4; i < 300 && boats.length < n; i++) {
     const r = rng(i + 8100), at = beachAt(r(), -(plan.kind === 'oasis' ? 7 : plan.kind === 'island' ? 12 + r() * 14 : 8 + r() * 5))!
     if (Math.hypot(at.x, at.z) > 100 || shore(at.x, at.z) > -6 || PIERS.some((p) => Math.abs(p.x - at.x) < 8 && Math.abs(p.z + 5 - at.z) < 17) || BRIDGES.some((b) => b.some((q) => Math.hypot(q.x - at.x, q.z - at.z) < 6)) || boats.some((o) => Math.hypot(o.x - at.x, o.z - at.z) < 22) || (plan.sea && Math.hypot(at.x - RIG.x, at.z - RIG.z) < 12)) continue
     moor(['#a85a4a', '#5f8c86', '#c9a258', '#5b7f96'][boats.length], at.x, at.z, boats.length)
+  }
+  // and rowing boats tied up beside the piers
+  for (const [n, p] of PIERS.entries()) for (const [k, side] of [-1, 1].entries()) {
+    const at = [5.6, 7.4, 3.8].map((z) => ({ x: p.x + side * 2.25, z: p.z + z + k * 0.5 })).find((o) => [-1.2, 0, 1.2].every((d) => bed(o.x, o.z + d) < -0.7 && shore(o.x, o.z + d) < -1))
+    if (!at) continue
+    afloat('rowing', ['#5f8c86', '#b4604d', '#c89c56', '#64899a'][(n * 2 + k + plan.city) % 4], at.x, at.z, k ? 0.04 : Math.PI - 0.05, 0.56, true)
+    for (const d of [-0.75, 0, 0.75]) OBSTACLES.push({ x: at.x, z: at.z + d, r: 0.52 })
   }
   return { doors, group, stacks, turbines, wheels, rig, derrick: derrickMesh, boats }
 }
@@ -387,7 +402,60 @@ function parasol(b: Builder, c: string, what: number) {
   }
 }
 /** A small sailing boat: a planked hull with a proper bow, seats, a tiller and rigging. */
+/** Each kind of boat, and the small things on board where it has any. */
+const BOATS: Record<'sloop' | 'fishing' | 'lateen' | 'rowing', (c: string) => [Shape, Shape?]> = {
+  sloop: (c) => [boat(c).add(sail(), c, [0.02, 1.2, 0.2]).add(sail(), '#fffaf0', [-0.02, 1.2, 0.5], [1, 0.8, -0.6])],
+  // a small trawler: a wheelhouse aft, a mast with a boom, and nets, crates and floats on deck
+  fishing(c) {
+    const b = hull(c), f = new Shape(true), CREAM = '#fffaf0', WOOD = '#a97745', DARK = '#8f6444', iron = '#4a5654', G = '#5fa8bd'
+    b.as('wood').box(CREAM, [0, 1.16, -0.95], [1.16, 1.25, 1.15]).box(c, [0, 0.66, -0.95], [1.19, 0.26, 1.18]).box(darker(c, 0.9), [0, 1.84, -0.9], [1.42, 0.09, 1.5]).box(CREAM, [0, 1.9, -0.9], [1.3, 0.05, 1.38]).as('glass')
+    for (const x of [-0.28, 0.28]) b.box(G, [x, 1.45, -0.37], [0.42, 0.4, 0.02]); for (const k of [-1, 1]) b.box(G, [k * 0.585, 1.45, -0.75], [0.02, 0.38, 0.42]).box(G, [k * 0.585, 1.45, -1.25], [0.02, 0.38, 0.32])
+    b.as('plain').tube(WOOD, [0, 2, 0.55], 0.06, 3, 0.045, 8).box(WOOD, [0, 2.45, 1.25], [0.06, 0.06, 1.75], [-0.62, 0, 0]).tube(iron, [0.4, 2.2, -1.35], 0.07, 0.75, 0.07, 8).tube(iron, [0.4, 2.62, -1.35], 0.1, 0.12, 0.08, 8)
+    for (const [z, y] of [[2.25, 0.95], [-0.5, 1.9]]) { const dy = 3.45 - y, dz = z - 0.55; b.box('#e8dcc4', [0, (3.45 + y) / 2, 0.55 + dz / 2], [0.018, Math.hypot(dy, dz), 0.018], [-Math.atan2(dz, dy), 0, 0]) }
+    for (const x of [-0.28, 0.28]) { f.box(CREAM, [x, 1.66, -0.355], [0.48, 0.045, 0.04]).box(CREAM, [x, 1.24, -0.355], [0.48, 0.045, 0.04]); for (const k of [-0.23, 0.23]) f.box(CREAM, [x + k, 1.45, -0.355], [0.045, 0.44, 0.04]) }
+    for (const k of [-1, 1]) for (const z of [-0.53, -0.97, -1.09, -1.42]) f.box(CREAM, [k * 0.6, 1.45, z], [0.03, 0.42, 0.045])
+    // tyres along the side to keep her off the quay
+    for (const k of [-1, 1]) for (const z of [-1.2, -0.1, 1]) f.ring('#3b3a3c', [k * (z > 0.5 ? 0.9 : 1.02), 0.47, z], 0.17, 0.06, [0, Math.PI / 2 - k * (z > 0.5 ? 0.35 : 0), 0], 6, 14).box('#e8dcc4', [k * (z > 0.5 ? 0.9 : 1), 0.68, z], [0.02, 0.24, 0.02])
+    // a heap of net with its floats, fish crates, a lifebelt and a lamp
+    for (let i = 0; i < 13; i++) f.ball(i % 3 ? '#5f8a7c' : '#4f7569', [-0.3 + Math.sin(i * 2.4) * 0.26, 0.6 + (i % 4) * 0.06, 1.15 + Math.cos(i * 2.4) * 0.3], [0.2, 0.11, 0.17], [0, i, 0]); for (let i = 0; i < 9; i++) f.ball(i % 2 ? '#d98338' : '#e9d9b8', [-0.3 + Math.sin(i * 1.9) * 0.36, 0.72 + (i % 3) * 0.05, 1.15 + Math.cos(i * 1.9) * 0.36], [0.06, 0.05, 0.06])
+    f.as('wood'); for (const [x, y, z] of [[0.42, 0.55, 0.15], [0.42, 0.76, 0.17], [0.38, 0.55, 0.72]]) { f.box(DARK, [x, y - 0.07, z], [0.44, 0.03, 0.36]); for (const k of [-1, 1]) f.box('#c99a63', [x, y + 0.02, z + k * 0.17], [0.44, 0.14, 0.03]).box('#c99a63', [x + k * 0.21, y + 0.02, z], [0.03, 0.14, 0.34]); for (let i = 0; i < 4; i++) f.ball(i % 2 ? '#8ea5ab' : '#a9b9bc', [x - 0.13 + i * 0.09, y + 0.05, z], [0.035, 0.035, 0.13]) }
+    f.as('plain').ring('#fffaf0', [0.6, 0.98, -0.98], 0.15, 0.045, [0, Math.PI / 2, 0], 6, 16); for (let q = 0; q < 4; q++) f.box('#d9573b', [0.6, 0.98 + Math.sin(q * 1.571) * 0.15, -0.98 + Math.cos(q * 1.571) * 0.15], [0.1, 0.1, 0.1], [q * 1.571, 0, 0])
+    f.ball('#ffe9a8', [0, 2.02, -0.3], [0.08, 0.09, 0.08]).tube(iron, [0, 1.95, -0.3], 0.09, 0.05, 0.09, 8).ball('#c8503c', [-0.62, 1.97, -0.32], [0.05, 0.05, 0.05]).ball('#4f9a6c', [0.62, 1.97, -0.32], [0.05, 0.05, 0.05])
+    for (let i = 0; i < 3; i++) f.ring('#d8c6a0', [0.05, 0.56 + i * 0.045, 1.75], 0.15, 0.024, [Math.PI / 2, 0, 0], 5, 14)
+    f.box(c, [0, 3.38, 0.36], [0.02, 0.2, 0.36])
+    return [b, f]
+  },
+  // the old kind, with one long slanting yard and a striped sail that bellies out
+  lateen(c) {
+    const b = hull(c), lo = [0, 1.15, 2.35], hi = [0, 5.1, -1.5], clew = [0.5, 1.3, -1.75], n = 7, at = (u: number, v: number) => [0, 1, 2].map((k) => { const top = lo[k] + (hi[k] - lo[k]) * u, foot = lo[k] + (clew[k] - lo[k]) * u; return top + (foot - top) * v + (k ? 0 : 0.5 * Math.sin(u * Math.PI * 0.85) * Math.sin(v * Math.PI)) })
+    for (let i = 0; i < n; i++) { const p: number[] = []; for (let j = 0; j < 5; j++) { const A = at(i / n, j / 5), B = at((i + 1) / n, j / 5), C = at((i + 1) / n, (j + 1) / 5), D = at(i / n, (j + 1) / 5); p.push(...A, ...B, ...C, ...A, ...C, ...D, ...A, ...C, ...B, ...A, ...D, ...C) } const g = new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(p), 3)); g.computeVertexNormals(); b.add(g, i % 2 ? c : '#fffaf0') }
+    const dy = hi[1] - lo[1], dz = hi[2] - lo[2]
+    b.tube('#a97745', [0, 2, 0.5], 0.075, 3.1, 0.06, 8).tube('#b98a5e', [-0.05, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2], 0.05, Math.hypot(dy, dz) + 0.5, 0.035, 7, [Math.atan2(dz, dy), 0, 0])
+    for (const x of [-0.85, 0.85]) b.box('#e8dcc4', [x / 2, 2.05, 0.3], [0.018, Math.hypot(2.9, x), 0.018], [0.13, 0, Math.atan2(x, 2.9)])
+    b.box('#e8dcc4', [0.25, 1, -1.85], [0.016, 0.75, 0.016], [0, 0, -0.65])
+    const f = new Shape(true); f.as('plain'); for (let i = 0; i < 3; i++) f.ring('#d8c6a0', [0.1, 0.56 + i * 0.045, 1.6], 0.15, 0.024, [Math.PI / 2, 0, 0], 5, 14)
+    f.as('wood'); for (const x of [-0.3, -0.18]) f.tube('#b98a5e', [x, 0.72, -0.1], 0.03, 2.5, 0.03, 6, [Math.PI / 2 - 0.02, 0, 0]).box('#d9b98c', [x, 0.72, -1.25], [0.13, 0.03, 0.5]); f.as('plain')
+    f.tube('#a9824e', [0.4, 0.55, 0.3], 0.16, 0.24, 0.2, 12); for (let i = 0; i < 6; i++) f.ball('#8ea5ab', [0.4 + Math.cos(i * 2.4) * 0.09, 0.69, 0.3 + Math.sin(i * 2.4) * 0.08], [0.04, 0.035, 0.12], [0, i, 0])
+    return [b, f]
+  },
+  rowing(c) {
+    const b = hull(c), f = new Shape(true); f.as('wood')
+    for (const k of [-1, 1]) { f.tube('#c99a63', [k * 0.34, 0.8, 0.1], 0.036, 3, 0.03, 7, [Math.PI / 2, 0, k * 0.07]).box('#e6c08c', [k * 0.24, 0.8, -1.5], [0.2, 0.035, 0.62], [0, k * -0.07, 0]); f.box('#a97745', [k * 0.93, 0.78, 0.1], [0.07, 0.16, 0.3]) }
+    f.as('plain'); for (let i = 0; i < 3; i++) f.ring('#d8c6a0', [0, 0.5 + i * 0.05, 1.6], 0.2, 0.03, [Math.PI / 2, 0, 0], 5, 14)
+    f.tube('#a9b2ae', [0.45, 0.58, -0.75], 0.13, 0.26, 0.17, 12).ring('#7f8a86', [0.45, 0.7, -0.75], 0.17, 0.012, [Math.PI / 2, 0, 0], 4, 14)
+    // the rope that ties her up
+    for (let i = 0; i < 6; i++) { const t = i / 6, y = (q: number) => 0.95 + q * 0.9 - Math.sin(q * Math.PI) * 0.35, x = (q: number) => -q * 1.45; f.box('#e8dcc4', [x(t + 1 / 12), (y(t) + y(t + 1 / 6)) / 2, 2.15 - t * 0.6], [0.035, Math.hypot(x(1 / 6), y(t + 1 / 6) - y(t)) + 0.03, 0.035], [0, 0, Math.atan2(-x(1 / 6), y(t + 1 / 6) - y(t))]) }
+    return [b, f]
+  },
+}
+/** The sloop: a hull with a mast, a boom and a tiller. */
 function boat(color: string) {
+  const b = hull(color)
+  b.tube('#a97745', [0, 3, 0.3], 0.065, 5, 0.04, 8).tube('#a97745', [0, 1.12, -0.6], 0.045, 1.9, 0.045, 7, [Math.PI / 2, 0, 0]).box('#8f6444', [0, 0.95, -1.8], [0.05, 0.05, 0.8], [0.2, 0, 0])
+  for (const [x, z] of [[0, 2.3], [0.85, 0.2], [-0.85, 0.2]]) { const dy = 4.6, dz = z - 0.3, len = Math.hypot(x, dy, dz); b.box('#e8dcc4', [x / 2, 3.1, 0.3 + dz / 2], [0.018, len, 0.018], [-Math.atan2(dz, dy) , 0, Math.atan2(x, dy)]) }
+  return b.box(color, [0, 5.42, 0.12], [0.02, 0.2, 0.36])
+}
+function hull(color: string) {
   const b = new Shape(true), n = 10, rim: number[][][] = [], tri: number[][] = [], band: number[][] = []
   for (let i = 0; i <= n; i++) {
     const t = i / n, z = -2.1 + t * 4.5, w = 0.98 * Math.sqrt(Math.max(0, 1 - Math.max(0, (t - 0.32) / 0.68) ** 2.2)) * (0.78 + Math.min(t, 0.32) * 0.69), y = 0.66 + 0.32 * (t - 0.4) ** 2 * 2.2
@@ -401,9 +469,7 @@ function boat(color: string) {
   const mesh = (v: number[][]) => { v.reverse(); const g = new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(v.flat()), 3)); g.computeVertexNormals(); return g }
   b.as('wood').add(mesh(tri), '#fffaf0').add(mesh(deck), '#d2a06a').as('plain').add(mesh(band), color)
   for (const z of [-1.35, 0.95]) b.box('#b98a5e', [0, 0.62, z], [1.5, 0.07, 0.34])
-  b.tube('#a97745', [0, 3, 0.3], 0.065, 5, 0.04, 8).tube('#a97745', [0, 1.12, -0.6], 0.045, 1.9, 0.045, 7, [Math.PI / 2, 0, 0]).box('#8f6444', [0, 0.95, -1.8], [0.05, 0.05, 0.8], [0.2, 0, 0]).box('#8f6444', [0, 0.35, -2.2], [0.06, 1.1, 0.24])
-  for (const [x, z] of [[0, 2.3], [0.85, 0.2], [-0.85, 0.2]]) { const dy = 4.6, dz = z - 0.3, len = Math.hypot(x, dy, dz); b.box('#e8dcc4', [x / 2, 3.1, 0.3 + dz / 2], [0.018, len, 0.018], [-Math.atan2(dz, dy) , 0, Math.atan2(x, dy)]) }
-  return b.box(color, [0, 5.42, 0.12], [0.02, 0.2, 0.36])
+  return b.box('#8f6444', [0, 0.35, -2.2], [0.06, 1.1, 0.24])
 }
 /** A tall brick chimney with iron bands. */
 function chimneyStack() {

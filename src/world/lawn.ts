@@ -3,7 +3,7 @@ import { BufferAttribute, Color, DataTexture, DataUtils, DoubleSide, Group, Half
 import { brook, height, noise, PATCH, rng, shore, smooth } from './globe.ts'
 import { groundColor } from './ground.ts'
 import { material, uniforms } from './heal.ts'
-import { CHURCH, FACTORY, HOUSES, LIGHTHOUSE, PLAZA, ROADS, RUIN, TOWERS, blocked } from './layout.ts'
+import { CHURCH, FACTORY, HOUSES, LIGHTHOUSE, PLAZA, ROADS, RUIN, STANDS, TOWERS, atStand, blocked } from './layout.ts'
 import { plan } from './plan.ts'
 import { TREES } from './plants.ts'
 
@@ -27,6 +27,8 @@ export function paintGround() {
     shade[k] = Math.max(shade[k], smooth(1.5, 0, d) * 0.85); if (d < 0.2) full[k] = 1
   })
   for (const o of TOWERS) near(o.x, o.z, o.r + 2, (k, x, z) => { const d = Math.hypot(x - o.x, z - o.z) - o.r; shade[k] = Math.max(shade[k], smooth(1.8, 0, d) * 0.85); if (d < -0.2) full[k] = 1 })
+  // nothing grows under a stall, and it keeps the light off the ground
+  for (const o of STANDS) near(o.x, o.z, 3.4, (k, x, z) => { const cs = Math.cos(o.turn), sn = Math.sin(o.turn), dx = x - o.x, dz = z - o.z, hut = o.kind === 'hut', d = Math.hypot(Math.max(0, Math.abs(dx * cs - dz * sn) - (hut ? 1.3 : 1.05)), Math.max(0, Math.abs(dx * sn + dz * cs) - (hut ? 1.05 : 0.55))); shade[k] = Math.max(shade[k], smooth(0.9, 0, d) * 0.7); if (atStand(x, z, -0.2)) full[k] = 1 })
   // pools of olive shade under the trees, running into each other
   const under = new Float32Array(N * N)
   for (const t of TREES) near(t.x, t.z, 5, (k, x, z) => { under[k] = Math.max(under[k], smooth(4.7, 2.2, Math.hypot(x - t.x, z - t.z) + (noise(x * 0.8, 2, z * 0.8) - 0.5) * 3)) })

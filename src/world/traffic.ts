@@ -74,7 +74,7 @@ export const along = (t: Track, s: number, out: { x: number; z: number; turn: nu
 }
 
 export type Mover = { kind: 'bike' | 'boat'; x: number; z: number; turn: number; speed: number; shown: number; s: number; aside: number; want: number; wait: number; roll: number; track: Track }
-type Here = { solid: { free(x: number, z: number, r: number, where?: 'sea'): boolean }; /** People, animals and you, near this spot. */ near(x: number, z: number, reach: number): Spot[]; boats: { m: Object3D; x: number; z: number; turn: number }[]; /** Whether people cycle here yet. */ out?(x: number, z: number): boolean }
+type Here = { solid: { free(x: number, z: number, r: number, where?: 'sea'): boolean }; /** People, animals and you, near this spot. */ near(x: number, z: number, reach: number): Spot[]; boats: { m: Object3D; x: number; z: number; turn: number; tied?: boolean }[]; /** Whether people cycle here yet. */ out?(x: number, z: number): boolean }
 
 /** Finds the cyclists' lines: up a street on the right-hand side, round at the end, and back down on the other side. Separate from the drawing, so it can be tried out without a screen. */
 export function bikeTracks(solid: Here['solid'], many: number) {
@@ -133,7 +133,7 @@ export function makeTraffic(w: Here) {
   const wheels = count ? new InstancedMesh(wheel(), paint!, count * 2) : null, feet = count ? new InstancedMesh(cranks(), paint!, count) : null
   for (const o of [wheels, feet]) if (o) { o.frustumCulled = false; o.castShadow = true; group.add(o) }
   const water: Track[] = []
-  const sails = w.boats.map((b, i) => { const track = boatTrack(b, i, water); if (!track) return null; water.push(track); show(track, '#3df0ff', 0.3, () => 0); const o: Mover = { kind: 'boat', x: 0, z: 0, turn: 0, speed: 0, shown: 1, s: r() * track.n * STEP, aside: 0, want: 0, wait: 0, roll: 0, track }; along(track, o.s, o as never); o.speed = 0.6; movers.push(o); b.x = o.x; b.z = o.z; b.turn = o.turn; return { o, b } }).filter((o) => o !== null)
+  const sails = w.boats.map((b, i) => { if (b.tied) return null; const track = boatTrack(b, i, water); if (!track) return null; water.push(track); show(track, '#3df0ff', 0.3, () => 0); const o: Mover = { kind: 'boat', x: 0, z: 0, turn: 0, speed: 0, shown: 1, s: r() * track.n * STEP, aside: 0, want: 0, wait: 0, roll: 0, track }; along(track, o.s, o as never); o.speed = 0.6; movers.push(o); b.x = o.x; b.z = o.z; b.turn = o.turn; return { o, b } }).filter((o) => o !== null)
   group.add(lines)
 
   const ahead = { x: 0, z: 0, turn: 0, pace: 0 }, at = { x: 0, z: 0, turn: 0, pace: 0 }, others: Spot[] = []
